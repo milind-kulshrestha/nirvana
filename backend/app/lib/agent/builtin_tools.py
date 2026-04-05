@@ -367,6 +367,68 @@ async def handle_remove_from_watchlist(input: dict, ctx: ToolContext) -> ToolRes
     return ToolResult(output={"message": f"Removed {symbol}"})
 
 
+async def handle_get_etf_snapshot(input: dict, ctx: ToolContext) -> ToolResult:
+    """Return cached ETF snapshot."""
+    try:
+        from app.lib.market_cache import get_etf_snapshot
+        snapshot = get_etf_snapshot()
+        if snapshot is None:
+            return ToolResult(output={"groups": {}, "built_at": None, "message": "No ETF snapshot available yet"})
+        return ToolResult(output=snapshot)
+    except Exception as e:
+        return ToolResult(error=str(e))
+
+
+async def handle_get_etf_holdings(input: dict, ctx: ToolContext) -> ToolResult:
+    """Return ETF top holdings (cached 24h, lazy-fetched on miss)."""
+    symbol = input.get("symbol", "").upper()
+    if not symbol:
+        return ToolResult(error="symbol is required")
+    try:
+        from app.lib.market_cache import get_etf_holdings, save_etf_holdings
+        from app.lib.etf_engine import fetch_etf_holdings_sync
+        import asyncio
+
+        cached = get_etf_holdings(symbol)
+        if cached is not None:
+            return ToolResult(output=cached)
+
+        data = await asyncio.to_thread(fetch_etf_holdings_sync, symbol)
+        if data:
+            save_etf_holdings(symbol, data)
+        return ToolResult(output=data or {"message": f"No holdings data for {symbol}"})
+    except Exception as e:
+        return ToolResult(error=str(e))
+
+
+async def handle_add_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
+    """Add a custom ETF symbol to the dashboard."""
+    from app.models.etf_custom_symbol import EtfCustomSymbol
+    symbol = input.get("symbol", "").upper()
+    if not symbol:
+        return ToolResult(error="symbol is required")
+    existing = ctx.db.query(EtfCustomSymbol).filter_by(symbol=symbol).first()
+    if existing:
+        return ToolResult(output={"message": f"{symbol} already on ETF dashboard"})
+    ctx.db.add(EtfCustomSymbol(symbol=symbol))
+    ctx.db.commit()
+    return ToolResult(output={"symbol": symbol, "status": "added"})
+
+
+async def handle_remove_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
+    """Remove a custom ETF symbol from the dashboard."""
+    from app.models.etf_custom_symbol import EtfCustomSymbol
+    symbol = input.get("symbol", "").upper()
+    if not symbol:
+        return ToolResult(error="symbol is required")
+    row = ctx.db.query(EtfCustomSymbol).filter_by(symbol=symbol).first()
+    if not row:
+        return ToolResult(error=f"{symbol} not found on ETF dashboard")
+    ctx.db.delete(row)
+    ctx.db.commit()
+    return ToolResult(output={"symbol": symbol, "status": "removed"})
+
+
 async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
     """Load and return skill content for the agent to follow."""
     skill_name = input.get("skill", "")
@@ -411,6 +473,10 @@ def build_builtin_registry() -> ToolRegistry:
         ("add_to_watchlist", handle_add_to_watchlist, ToolClassification.WRITE),
         ("remove_from_watchlist", handle_remove_from_watchlist, ToolClassification.WRITE),
         ("delete_watchlist", handle_delete_watchlist, ToolClassification.DESTRUCTIVE),
+        ("get_etf_snapshot", handle_get_etf_snapshot, ToolClassification.READ),
+        ("get_etf_holdings", handle_get_etf_holdings, ToolClassification.READ),
+        ("add_etf_symbol", handle_add_etf_symbol, ToolClassification.WRITE),
+        ("remove_etf_symbol", handle_remove_etf_symbol, ToolClassification.WRITE),
     ]
 
     for name, handler, classification in tool_specs:

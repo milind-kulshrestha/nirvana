@@ -105,3 +105,21 @@ async def test_create_watchlist_rejects_empty_name(ctx):
     result = await reg.get("create_watchlist").handler({"name": ""}, ctx)
     assert result.is_error
     assert "required" in result.error.lower()
+
+
+def test_etf_tools_in_registry():
+    reg = build_builtin_registry()
+    for name in ("get_etf_snapshot", "get_etf_holdings", "add_etf_symbol", "remove_etf_symbol"):
+        assert reg.get(name) is not None, f"Missing tool: {name}"
+
+
+def test_etf_read_tools_classified():
+    reg = build_builtin_registry()
+    for name in ("get_etf_snapshot", "get_etf_holdings"):
+        assert reg.get(name).classification == ToolClassification.READ
+
+
+def test_etf_write_tools_classified():
+    reg = build_builtin_registry()
+    for name in ("add_etf_symbol", "remove_etf_symbol"):
+        assert reg.get(name).classification == ToolClassification.WRITE

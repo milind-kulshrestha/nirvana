@@ -287,6 +287,44 @@ TOOL_DEFINITIONS = [
             "required": ["watchlist_id", "symbol"],
         },
     },
+    {
+        "name": "get_etf_snapshot",
+        "description": "Get the ETF dashboard snapshot with all tracked ETFs grouped by category",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "get_etf_holdings",
+        "description": "Get top holdings for a specific ETF",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "ETF ticker symbol (e.g., SPY, QQQ)"},
+            },
+            "required": ["symbol"],
+        },
+    },
+    {
+        "name": "add_etf_symbol",
+        "description": "Add a custom ETF symbol to the ETF dashboard",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "ETF ticker symbol to add"},
+            },
+            "required": ["symbol"],
+        },
+    },
+    {
+        "name": "remove_etf_symbol",
+        "description": "Remove a custom ETF symbol from the ETF dashboard",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {"type": "string", "description": "ETF ticker symbol to remove"},
+            },
+            "required": ["symbol"],
+        },
+    },
 ]
 
 
