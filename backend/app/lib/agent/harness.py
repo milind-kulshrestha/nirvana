@@ -146,7 +146,7 @@ class InvestmentAgent:
         else:
             query_text = str(raw_content)
 
-        scratchpad = Scratchpad(query_text)
+        scratchpad = Scratchpad(query_text, conversation_id=self.conversation_id)
 
         # Prior conversation turns are static context; we rebuild the last user turn each iteration
         context_messages = list(messages[:-1])

@@ -18,26 +18,41 @@ _NIRVANA_DIR = Path.home() / ".nirvana"
 
 
 class Scratchpad:
-    """Append-only JSONL log of agent work on a single query.
+    """Append-only JSONL log of agent work, scoped to a conversation session.
 
-    File: ~/.nirvana/scratchpad/{timestamp}_{md5_12}.jsonl
-    Context clearing is in-memory only — file is never modified.
+    File: ~/.nirvana/scratchpad/conv_{id}.jsonl  (session-scoped)
+       or ~/.nirvana/scratchpad/{timestamp}_{md5_12}.jsonl  (ad-hoc fallback)
+
+    On init, replays existing log to restore state (crash recovery).
+    Context clearing is persisted as ``context_clear`` entries.
     """
 
     _max_calls_per_tool: int = 3
     _similarity_threshold: float = 0.7
 
-    def __init__(self, query: str):
-        self._scratchpad_dir = _NIRVANA_DIR / "scratchpad"
+    def __init__(
+        self,
+        query: str,
+        conversation_id: int | None = None,
+        scratchpad_dir: Path | None = None,
+    ):
+        self._scratchpad_dir = scratchpad_dir or (_NIRVANA_DIR / "scratchpad")
         self._scratchpad_dir.mkdir(parents=True, exist_ok=True)
 
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-        query_hash = md5(query.encode()).hexdigest()[:12]
-        self._filepath = self._scratchpad_dir / f"{timestamp}_{query_hash}.jsonl"
+        if conversation_id is not None:
+            self._filepath = self._scratchpad_dir / f"conv_{conversation_id}.jsonl"
+        else:
+            timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            query_hash = md5(query.encode()).hexdigest()[:12]
+            self._filepath = self._scratchpad_dir / f"{timestamp}_{query_hash}.jsonl"
 
         self._tool_call_counts: dict[str, int] = {}
         self._tool_queries: dict[str, list[str]] = {}
         self._cleared_tool_indices: set[int] = set()
+
+        # Replay existing log to restore state (session continuity)
+        if self._filepath.exists():
+            self._replay_log()
 
         self._append({
             "type": "init",
@@ -156,16 +171,11 @@ class Scratchpad:
         return "\n".join(lines)
 
     def clear_oldest_tool_results(self, keep_count: int) -> int:
-        """Clear oldest tool results from context (in-memory only).
+        """Clear oldest tool results from context and persist to log.
 
         Returns count of entries cleared.
         """
         entries = self._read_entries()
-        tool_result_entries = [
-            (i, e) for i, e in enumerate(
-                e for e in entries if e.get("type") == "tool_result"
-            )
-        ]
 
         active = [(i, e) for i, e in enumerate(
             e for e in entries if e.get("type") == "tool_result"
@@ -177,12 +187,19 @@ class Scratchpad:
         if to_clear == 0:
             return 0
 
-        cleared = 0
+        newly_cleared: set[int] = set()
         for i, _ in active[:to_clear]:
             self._cleared_tool_indices.add(i)
-            cleared += 1
+            newly_cleared.add(i)
 
-        return cleared
+        if newly_cleared:
+            self._append({
+                "type": "context_clear",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "cleared_indices": sorted(newly_cleared),
+            })
+
+        return len(newly_cleared)
 
     def has_executed_skill(self, skill_name: str) -> bool:
         """Check if a skill has already been invoked in this session."""
@@ -211,6 +228,30 @@ class Scratchpad:
             return int((len(system_prompt) + len(query) + len(tool_results)) / 3.5)
 
     # --- Private helpers ---
+
+    def _replay_log(self) -> None:
+        """Replay existing log entries to restore state after restart."""
+        entries = self._read_entries()
+        for entry in entries:
+            entry_type = entry.get("type")
+            if entry_type == "tool_result":
+                tool_name = entry.get("toolName", "")
+                self._tool_call_counts[tool_name] = self._tool_call_counts.get(tool_name, 0) + 1
+                # Restore tool queries for similarity tracking
+                args = entry.get("args", {})
+                query_arg = None
+                for key in ("query", "search", "question", "q", "text", "input", "symbol"):
+                    val = args.get(key)
+                    if isinstance(val, str):
+                        query_arg = val
+                        break
+                if query_arg:
+                    if tool_name not in self._tool_queries:
+                        self._tool_queries[tool_name] = []
+                    self._tool_queries[tool_name].append(query_arg)
+            elif entry_type == "context_clear":
+                for idx in entry.get("cleared_indices", []):
+                    self._cleared_tool_indices.add(idx)
 
     def _append(self, entry: dict) -> None:
         """Append a JSON entry to the scratchpad file."""
