@@ -32,6 +32,23 @@ def test_read_tools_classified_correctly():
         assert tool.classification == ToolClassification.READ, f"{name} should be READ"
 
 
+def test_new_watchlist_tools_in_registry():
+    reg = build_builtin_registry()
+    for name in ("create_watchlist", "delete_watchlist", "add_to_watchlist", "remove_from_watchlist"):
+        assert reg.get(name) is not None, f"Missing tool: {name}"
+
+
+def test_delete_watchlist_is_destructive():
+    reg = build_builtin_registry()
+    assert reg.get("delete_watchlist").classification == ToolClassification.DESTRUCTIVE
+
+
+def test_watchlist_write_tools_classified():
+    reg = build_builtin_registry()
+    for name in ("create_watchlist", "add_to_watchlist", "remove_from_watchlist"):
+        assert reg.get(name).classification == ToolClassification.WRITE
+
+
 def test_write_tools_classified_correctly():
     reg = build_builtin_registry()
     write_tools = {"propose_action", "create_monitor", "export_report", "heartbeat"}
@@ -68,3 +85,23 @@ async def test_get_watchlists_handler(ctx):
     assert not result.is_error
     assert result.output[0]["name"] == "Tech"
     assert result.output[0]["item_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_create_watchlist_handler(ctx):
+    reg = build_builtin_registry()
+    ctx.db.query.return_value.filter.return_value.scalar.return_value = 0
+    ctx.db.refresh = MagicMock(side_effect=lambda x: setattr(x, 'id', 1))
+
+    result = await reg.get("create_watchlist").handler({"name": "Tech"}, ctx)
+    assert not result.is_error
+    ctx.db.add.assert_called_once()
+    ctx.db.commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_create_watchlist_rejects_empty_name(ctx):
+    reg = build_builtin_registry()
+    result = await reg.get("create_watchlist").handler({"name": ""}, ctx)
+    assert result.is_error
+    assert "required" in result.error.lower()

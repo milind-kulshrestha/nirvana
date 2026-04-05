@@ -241,6 +241,52 @@ TOOL_DEFINITIONS = [
             "required": ["skill"],
         },
     },
+    {
+        "name": "create_watchlist",
+        "description": "Create a new watchlist with a given name",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Name for the new watchlist"},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "add_to_watchlist",
+        "description": "Add a stock symbol to an existing watchlist",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "watchlist_id": {"type": "integer", "description": "The watchlist ID"},
+                "symbol": {"type": "string", "description": "Stock ticker symbol (e.g., AAPL)"},
+            },
+            "required": ["watchlist_id", "symbol"],
+        },
+    },
+    {
+        "name": "delete_watchlist",
+        "description": "Delete a watchlist by ID (permanently removes the watchlist and all its items)",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "watchlist_id": {"type": "integer", "description": "The watchlist ID to delete"},
+            },
+            "required": ["watchlist_id"],
+        },
+    },
+    {
+        "name": "remove_from_watchlist",
+        "description": "Remove a stock symbol from a watchlist",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "watchlist_id": {"type": "integer", "description": "The watchlist ID"},
+                "symbol": {"type": "string", "description": "Stock ticker symbol to remove"},
+            },
+            "required": ["watchlist_id", "symbol"],
+        },
+    },
 ]
 
 

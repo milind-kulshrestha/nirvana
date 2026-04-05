@@ -294,6 +294,79 @@ async def handle_heartbeat(input: dict, ctx: ToolContext) -> ToolResult:
         return ToolResult(error=str(e))
 
 
+async def handle_create_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
+    """Create a new watchlist with a given name."""
+    from sqlalchemy import func
+    name = input.get("name", "").strip()
+    if not name:
+        return ToolResult(error="Watchlist name is required")
+    existing_count = ctx.db.query(func.count(Watchlist.id)).filter(
+        Watchlist.user_id == ctx.user_id
+    ).scalar()
+    if existing_count >= 10:
+        return ToolResult(error="Maximum watchlist limit (10) reached")
+    wl = Watchlist(name=name, user_id=ctx.user_id)
+    ctx.db.add(wl)
+    ctx.db.commit()
+    ctx.db.refresh(wl)
+    return ToolResult(output={"id": wl.id, "name": wl.name, "status": "created"})
+
+
+async def handle_add_to_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
+    """Add a stock symbol to an existing watchlist."""
+    watchlist_id = input.get("watchlist_id")
+    symbol = input.get("symbol", "").upper()
+    if not watchlist_id or not symbol:
+        return ToolResult(error="watchlist_id and symbol are required")
+    wl = ctx.db.query(Watchlist).filter(
+        Watchlist.id == watchlist_id, Watchlist.user_id == ctx.user_id
+    ).first()
+    if not wl:
+        return ToolResult(error="Watchlist not found")
+    existing = ctx.db.query(WatchlistItem).filter(
+        WatchlistItem.watchlist_id == watchlist_id, WatchlistItem.symbol == symbol
+    ).first()
+    if existing:
+        return ToolResult(output={"message": f"{symbol} already in {wl.name}"})
+    item = WatchlistItem(watchlist_id=watchlist_id, symbol=symbol)
+    ctx.db.add(item)
+    ctx.db.commit()
+    return ToolResult(output={"message": f"Added {symbol} to {wl.name}"})
+
+
+async def handle_delete_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
+    """Delete a watchlist by ID (permanently removes the watchlist and all its items)."""
+    watchlist_id = input.get("watchlist_id")
+    if not watchlist_id:
+        return ToolResult(error="watchlist_id is required")
+    wl = ctx.db.query(Watchlist).filter(
+        Watchlist.id == watchlist_id, Watchlist.user_id == ctx.user_id
+    ).first()
+    if not wl:
+        return ToolResult(error="Watchlist not found")
+    name = wl.name
+    ctx.db.delete(wl)
+    ctx.db.commit()
+    return ToolResult(output={"message": f"Deleted watchlist '{name}'"})
+
+
+async def handle_remove_from_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
+    """Remove a stock symbol from a watchlist."""
+    watchlist_id = input.get("watchlist_id")
+    symbol = input.get("symbol", "").upper()
+    if not watchlist_id or not symbol:
+        return ToolResult(error="watchlist_id and symbol are required")
+    item = ctx.db.query(WatchlistItem).filter(
+        WatchlistItem.watchlist_id == watchlist_id,
+        WatchlistItem.symbol == symbol,
+    ).join(Watchlist).filter(Watchlist.user_id == ctx.user_id).first()
+    if not item:
+        return ToolResult(error=f"{symbol} not found in watchlist")
+    ctx.db.delete(item)
+    ctx.db.commit()
+    return ToolResult(output={"message": f"Removed {symbol}"})
+
+
 async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
     """Load and return skill content for the agent to follow."""
     skill_name = input.get("skill", "")
@@ -334,6 +407,10 @@ def build_builtin_registry() -> ToolRegistry:
         ("propose_action", handle_propose_action, ToolClassification.WRITE),
         ("create_monitor", handle_create_monitor, ToolClassification.WRITE),
         ("export_report", handle_export_report, ToolClassification.WRITE),
+        ("create_watchlist", handle_create_watchlist, ToolClassification.WRITE),
+        ("add_to_watchlist", handle_add_to_watchlist, ToolClassification.WRITE),
+        ("remove_from_watchlist", handle_remove_from_watchlist, ToolClassification.WRITE),
+        ("delete_watchlist", handle_delete_watchlist, ToolClassification.DESTRUCTIVE),
     ]
 
     for name, handler, classification in tool_specs:
