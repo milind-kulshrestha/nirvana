@@ -247,6 +247,13 @@ TOOL_DEFINITIONS = [
 _HEARTBEAT_PATH = _NIRVANA_DIR / "HEARTBEAT.md"
 
 
+def _get_readonly_connection():
+    """Get a read-only DuckDB connection (defense-in-depth layer 2)."""
+    from app.lib.market_cache import _DB_PATH
+    import duckdb
+    return duckdb.connect(str(_DB_PATH), read_only=True)
+
+
 class ToolExecutor:
     """Executes tool calls from the AI agent."""
 
@@ -491,7 +498,7 @@ class ToolExecutor:
 
         # Block dangerous keywords even within CTEs
         dangerous = re.search(
-            r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE)\b",
+            r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|ATTACH|PRAGMA|COPY|EXPORT)\b",
             query,
             re.IGNORECASE,
         )
@@ -499,9 +506,7 @@ class ToolExecutor:
             return {"error": f"Query contains forbidden keyword: {dangerous.group(0)}. Only read-only queries are allowed."}
 
         try:
-            from app.lib.market_cache import _get_connection
-
-            conn = _get_connection()
+            conn = _get_readonly_connection()
             result = conn.execute(query).fetchall()
             columns = [desc[0] for desc in conn.description()]
 
