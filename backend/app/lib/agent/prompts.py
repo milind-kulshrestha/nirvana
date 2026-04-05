@@ -51,11 +51,10 @@ TOOL_PROSE: dict[str, str] = {
     ),
     "propose_action": (
         "Creates a pending action that requires explicit user confirmation before executing. "
-        "Use this whenever you want to modify the user's data: adding a stock to a watchlist, "
-        "removing a stock, or creating a price alert. "
-        "Always explain what the action will do in plain language before calling this tool. "
-        "Never call propose_action speculatively — only when the user clearly intends the change. "
-        "One propose_action call per intent; do not propose the same action twice."
+        "Most write tools (create_watchlist, add_to_watchlist, etc.) now automatically propose "
+        "actions for confirmation — you only need propose_action for custom actions like "
+        "create_alert that don't have a dedicated tool. "
+        "Always explain what the action will do in plain language before calling this tool."
     ),
     "get_user_memory": (
         "Retrieves remembered facts about the current user: preferences, strategies, "
@@ -98,6 +97,48 @@ TOOL_PROSE: dict[str, str] = {
         "Do not invoke a skill that has already been invoked for the current query. "
         "After receiving the skill content, follow its instructions exactly — "
         "the skill may direct you to call other tools in a specific order."
+    ),
+    "create_watchlist": (
+        "Creates a new watchlist with the given name. "
+        "Use this when the user asks to create, make, or start a new watchlist. "
+        "Watchlist names should be descriptive (e.g., 'Tech Stocks', 'Dividend Portfolio'). "
+        "Maximum 10 watchlists per user."
+    ),
+    "add_to_watchlist": (
+        "Adds a stock symbol to an existing watchlist. "
+        "Use this when the user says 'add X to my watchlist' or 'track X'. "
+        "You need the watchlist_id — call get_watchlists first if you don't have it. "
+        "Always upper-case the symbol before calling."
+    ),
+    "delete_watchlist": (
+        "Permanently deletes a watchlist and all its items. "
+        "Use this only when the user explicitly asks to delete or remove an entire watchlist. "
+        "Always confirm the watchlist name with the user before calling this — it cannot be undone."
+    ),
+    "remove_from_watchlist": (
+        "Removes a stock symbol from a watchlist. "
+        "Use this when the user says 'remove X from my watchlist' or 'stop tracking X'. "
+        "You need the watchlist_id — call get_watchlists first if you don't have it."
+    ),
+    "get_etf_snapshot": (
+        "Returns the ETF dashboard snapshot with all tracked ETFs grouped by category. "
+        "Use this when the user asks about their ETF dashboard, ETF performance overview, "
+        "or wants to see all tracked ETFs at a glance. "
+        "Call this once — the data is a cached snapshot."
+    ),
+    "get_etf_holdings": (
+        "Returns the top holdings for a specific ETF. "
+        "Use this when the user asks what an ETF holds, its top positions, or its composition. "
+        "Data is cached for 24 hours and lazy-fetched on cache miss."
+    ),
+    "add_etf_symbol": (
+        "Adds a custom ETF symbol to the ETF dashboard for tracking. "
+        "Use this when the user says 'add X to my ETF dashboard' or 'track this ETF'. "
+        "The ETF will appear in the dashboard on the next refresh."
+    ),
+    "remove_etf_symbol": (
+        "Removes a custom ETF symbol from the ETF dashboard. "
+        "Use this when the user says 'remove X from my ETF dashboard' or 'stop tracking this ETF'."
     ),
     "heartbeat": (
         "Views or updates the periodic monitoring checklist stored at ~/.nirvana/HEARTBEAT.md. "
@@ -178,6 +219,16 @@ Example: "watch AAPL for me", "what's my heartbeat doing?", "add TSLA to my watc
 - Use propose_action to suggest: create_alert, add_to_watchlist, remove_stock.
 - Always explain what the action will do before proposing it.
 - The user must approve before any action executes.
+
+## Write Tool Behavior
+
+When you call a tool that modifies user data (create_watchlist, add_to_watchlist,
+delete_watchlist, remove_from_watchlist, add_etf_symbol, remove_etf_symbol,
+create_monitor, export_report, heartbeat update), the action is automatically
+proposed for user confirmation. You do not need to call propose_action separately.
+
+Explain what you intend to do before calling the write tool. The user will see
+a confirmation prompt and can approve or reject the action.
 
 ## Component Context
 
