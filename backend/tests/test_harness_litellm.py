@@ -46,3 +46,51 @@ async def test_stream_yields_token_and_done():
     assert "token" in types
     assert "done" in types
     assert any(e["content"] == "Hello" for e in events if e["type"] == "token")
+
+
+@pytest.mark.asyncio
+async def test_agent_stops_after_max_iterations():
+    """Agent loop should stop after MAX_ITERATIONS even if model keeps calling tools."""
+    from app.lib.agent.harness import InvestmentAgent, MAX_ITERATIONS
+
+    call_count = 0
+
+    async def fake_acompletion(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        tc = MagicMock()
+        tc.index = 0
+        tc.id = f"call_{call_count}"
+        tc.function = MagicMock()
+        tc.function.name = "get_quote"
+        tc.function.arguments = '{"symbol":"AAPL"}'
+
+        async def _gen():
+            yield _make_chunk(tool_calls=[tc])
+            yield _make_chunk(finish_reason="tool_calls")
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion):
+        with patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]):
+            agent = InvestmentAgent.__new__(InvestmentAgent)
+            agent.user_id = 1
+            agent.db = db
+            agent.conversation_id = None
+            agent.model = "anthropic/claude-sonnet-4-6"
+            agent.system_prompt = "You are helpful."
+            agent.tool_executor = MagicMock()
+            agent.tool_executor.execute = AsyncMock(return_value='{"price": 150}')
+            agent.skill_manager = MagicMock()
+            agent.skill_manager.get_skills_for_prompt.return_value = ""
+
+            events = []
+            async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+                events.append(event)
+
+    assert call_count <= MAX_ITERATIONS
+    error_events = [e for e in events if e["type"] == "error"]
+    assert any("iteration limit" in e["message"].lower() for e in error_events)

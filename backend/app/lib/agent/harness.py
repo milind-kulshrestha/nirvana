@@ -10,6 +10,7 @@ import litellm
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.lib.agent.circuit_breaker import CircuitBreaker
 from app.lib.agent.prompts import build_system_prompt, build_iteration_prompt
 from app.lib.agent.scratchpad import Scratchpad
 from app.lib.agent.tools import TOOL_DEFINITIONS, ToolExecutor
@@ -27,6 +28,7 @@ CONTEXT_THRESHOLD = 100_000    # tokens; trigger context clearing
 KEEP_TOOL_USES = 5             # most recent results to keep at threshold
 MAX_OVERFLOW_RETRIES = 2       # on hard context overflow errors
 OVERFLOW_KEEP_TOOL_USES = 3   # keep even fewer on hard overflow
+MAX_ITERATIONS = 15            # hard cap on agent loop iterations
 
 
 def _get_api_key_for_model(model_id: str) -> str | None:
@@ -131,8 +133,9 @@ class InvestmentAgent:
         current_prompt = query_text  # iteration 1: raw query
         overflow_retries = 0
         iteration = 0
+        tool_breaker = CircuitBreaker(max_consecutive=3, max_total=10)
 
-        while True:
+        while iteration < MAX_ITERATIONS:
             iteration += 1
             full_response_text = ""
 
@@ -239,7 +242,13 @@ class InvestmentAgent:
                 if tool_name == "propose_action" and self.conversation_id:
                     tool_input["_conversation_id"] = self.conversation_id
 
-                result = await self.tool_executor.execute(tool_name, tool_input)
+                try:
+                    result = await self.tool_executor.execute(tool_name, tool_input)
+                    tool_breaker.record_success()
+                except Exception as tool_err:
+                    tool_breaker.record_failure()
+                    result = json.dumps({"error": str(tool_err)})
+                    logger.warning(f"Tool {tool_name} failed: {tool_err}")
 
                 # Record in scratchpad
                 scratchpad.record_tool_call(tool_name, query_arg)
@@ -268,6 +277,14 @@ class InvestmentAgent:
                     "tool_use_id": tool_use_id,
                 }
 
+            # Circuit breaker check after processing all tool calls
+            if tool_breaker.should_stop():
+                yield {
+                    "type": "error",
+                    "message": "Too many tool failures — stopping to avoid a loop.",
+                }
+                return
+
             # Context threshold management
             if scratchpad.estimate_tokens(self.system_prompt, query_text) > CONTEXT_THRESHOLD:
                 cleared = scratchpad.clear_oldest_tool_results(KEEP_TOOL_USES)
@@ -287,6 +304,12 @@ class InvestmentAgent:
             overflow_retries = 0  # reset on successful iteration
 
             logger.debug(f"Iteration {iteration} complete, prompt[:200]: {current_prompt[:200]}")
+
+        # Iteration cap reached
+        yield {
+            "type": "error",
+            "message": f"Iteration limit ({MAX_ITERATIONS}) reached — stopping agent loop.",
+        }
 
 
 def _extract_query_from_args(args: dict) -> str | None:
