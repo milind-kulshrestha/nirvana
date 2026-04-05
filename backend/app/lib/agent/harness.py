@@ -192,6 +192,11 @@ class InvestmentAgent:
                                     pending_tool_calls[idx]["arguments"] += tc.function.arguments
 
                 usage = getattr(last_chunk, "usage", None) if last_chunk else None
+                response_cost = None
+                if last_chunk:
+                    hidden = getattr(last_chunk, '_hidden_params', None)
+                    if hidden:
+                        response_cost = hidden.get("response_cost")
 
             except litellm.ContextWindowExceededError as e:
                 if overflow_retries < MAX_OVERFLOW_RETRIES:
@@ -219,6 +224,7 @@ class InvestmentAgent:
                     "usage": {
                         "input_tokens": usage.prompt_tokens if usage else 0,
                         "output_tokens": usage.completion_tokens if usage else 0,
+                        "cost_usd": response_cost,
                     },
                 }
                 return
@@ -341,7 +347,7 @@ class InvestmentAgent:
                 return
 
             # Context threshold management
-            if scratchpad.estimate_tokens(self.system_prompt, query_text) > CONTEXT_THRESHOLD:
+            if scratchpad.estimate_tokens(self.system_prompt, query_text, model=self.model) > CONTEXT_THRESHOLD:
                 cleared = scratchpad.clear_oldest_tool_results(KEEP_TOOL_USES)
                 if cleared > 0:
                     yield {

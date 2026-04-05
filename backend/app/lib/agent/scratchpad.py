@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from hashlib import md5
 from pathlib import Path
 
+import litellm
+
 logger = logging.getLogger(__name__)
 
 _NIRVANA_DIR = Path.home() / ".nirvana"
@@ -195,11 +197,18 @@ class Scratchpad:
                 return True
         return False
 
-    def estimate_tokens(self, system_prompt: str, query: str) -> int:
-        """Rough token estimate based on character count."""
-        return int(
-            (len(system_prompt) + len(query) + len(self.get_tool_results())) / 3.5
-        )
+    def estimate_tokens(self, system_prompt: str, query: str, model: str = "anthropic/claude-sonnet-4-6") -> int:
+        """Estimate token count using LiteLLM's model-specific tokenizer."""
+        tool_results = self.get_tool_results()
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": f"{query}\n\n{tool_results}"},
+        ]
+        try:
+            return litellm.token_counter(model=model, messages=messages)
+        except Exception:
+            # Fallback to rough estimate if tokenizer unavailable
+            return int((len(system_prompt) + len(query) + len(tool_results)) / 3.5)
 
     # --- Private helpers ---
 
