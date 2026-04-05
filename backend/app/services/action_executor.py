@@ -17,7 +17,7 @@ class ActionExecutor:
         self.db = db
         self.user_id = user_id
 
-    def execute(self, action_id: int) -> dict:
+    async def execute(self, action_id: int) -> dict:
         """Execute a pending action after user confirmation."""
         action = self.db.query(PendingAction).filter(
             PendingAction.id == action_id,
@@ -30,9 +30,8 @@ class ActionExecutor:
 
         handler = getattr(self, f"_execute_{action.action_type}", None)
         if not handler:
-            action.status = "rejected"
-            self.db.commit()
-            return {"error": f"Unknown action type: {action.action_type}"}
+            # Try tool-based execution for agent-proposed actions
+            return await self._execute_tool_action(action)
 
         try:
             result = handler(action.action_payload)
@@ -114,6 +113,39 @@ class ActionExecutor:
     def _execute_create_alert(self, payload: dict) -> dict:
         """Create an alert -- placeholder for Phase 4."""
         return {"message": "Alert creation will be available in a future update"}
+
+    async def _execute_tool_action(self, action: PendingAction) -> dict:
+        """Execute a tool-based pending action after user confirmation."""
+        from app.lib.agent.builtin_tools import build_builtin_registry
+        from app.lib.agent.tool_protocol import ToolContext
+
+        registry = build_builtin_registry()
+        tool = registry.get(action.action_type)
+        if not tool:
+            action.status = "rejected"
+            action.resolved_at = datetime.utcnow()
+            self.db.commit()
+            return {"error": f"Unknown tool: {action.action_type}"}
+
+        ctx = ToolContext(
+            db=self.db,
+            user_id=self.user_id,
+            conversation_id=action.conversation_id,
+        )
+        tool_input = action.action_payload.get("tool_input", {})
+
+        try:
+            result = await tool.handler(tool_input, ctx)
+            action.status = "executed"
+            action.resolved_at = datetime.utcnow()
+            self.db.commit()
+            return {"success": True, "result": str(result)}
+        except Exception as e:
+            logger.error(f"Tool action execution failed: {e}")
+            action.status = "rejected"
+            action.resolved_at = datetime.utcnow()
+            self.db.commit()
+            return {"error": str(e)}
 
     def get_pending_actions(self) -> list[dict]:
         """Get all pending actions for the user."""

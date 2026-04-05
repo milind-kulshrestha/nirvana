@@ -262,9 +262,39 @@ class InvestmentAgent:
                 if tool is None:
                     result = json.dumps({"error": f"Unknown tool: {tool_name}"})
                     tool_breaker.record_failure()
-                else:
+                elif not tool.is_read_only and tool_name != "propose_action":
+                    # WRITE/DESTRUCTIVE tool → route through confirmation (P3)
+                    from app.models.pending_action import PendingAction
                     try:
-                        # Inject conversation_id for propose_action
+                        action = PendingAction(
+                            user_id=self.tool_context.user_id,
+                            conversation_id=self.tool_context.conversation_id,
+                            action_type=tool_name,
+                            action_payload={"tool_input": tool_input},
+                            status="pending",
+                        )
+                        self.tool_context.db.add(action)
+                        self.tool_context.db.commit()
+                        self.tool_context.db.refresh(action)
+
+                        yield {
+                            "type": "action_proposed",
+                            "action_id": action.id,
+                            "action_type": tool_name,
+                            "description": f"Agent wants to: {tool_name} with {json.dumps(tool_input)}",
+                        }
+                        result = json.dumps({
+                            "status": "pending_confirmation",
+                            "message": f"Action proposed (ID: {action.id}). Waiting for user confirmation.",
+                        })
+                        tool_breaker.record_success()
+                    except Exception as tool_err:
+                        tool_breaker.record_failure()
+                        result = json.dumps({"error": str(tool_err)})
+                        logger.warning(f"Failed to propose action for {tool_name}: {tool_err}")
+                else:
+                    # READ tool or propose_action — execute immediately
+                    try:
                         if tool_name == "propose_action" and self.conversation_id:
                             tool_input["_conversation_id"] = self.conversation_id
                         result_obj = await tool.handler(tool_input, self.tool_context)

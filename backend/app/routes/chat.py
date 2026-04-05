@@ -166,7 +166,7 @@ async def confirm_action(
 ):
     """Confirm and execute a pending action."""
     executor = ActionExecutor(db, current_user.id)
-    result = executor.execute(action_id)
+    result = await executor.execute(action_id)
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
     return result
