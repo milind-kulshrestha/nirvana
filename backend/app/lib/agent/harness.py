@@ -13,7 +13,8 @@ from app.config import settings
 from app.lib.agent.circuit_breaker import CircuitBreaker
 from app.lib.agent.prompts import build_system_prompt, build_iteration_prompt
 from app.lib.agent.scratchpad import Scratchpad
-from app.lib.agent.tools import TOOL_DEFINITIONS, ToolExecutor
+from app.lib.agent.builtin_tools import build_builtin_registry
+from app.lib.agent.tool_protocol import ToolContext, ToolResult
 from app.lib.agent.tool_adapter import anthropic_tools_to_openai, convert_messages_to_openai
 from app.lib.agent.models import DEFAULT_MODEL, MEMORY_EXTRACTION_MODEL, MODEL_IDS, MODEL_REGISTRY
 from app.lib.fmp_mcp import fmp_mcp
@@ -57,7 +58,12 @@ class InvestmentAgent:
         self.model = model if model and model in MODEL_IDS else DEFAULT_MODEL
 
         self.skill_manager = SkillManager(db, user_id)
-        self.tool_executor = ToolExecutor(db, user_id, skill_manager=self.skill_manager)
+        self.registry = build_builtin_registry()
+        self.tool_context = ToolContext(
+            db=db, user_id=user_id,
+            conversation_id=conversation_id,
+            skill_manager=self.skill_manager,
+        )
 
         # Build system prompt with memory and available skills
         memory_facts = self._get_memory_facts()
@@ -113,7 +119,21 @@ class InvestmentAgent:
         """
         # Merge native tools with any FMP MCP tools that are available
         fmp_tools = await fmp_mcp.get_tools()
-        all_tools = TOOL_DEFINITIONS + fmp_tools
+        if fmp_tools:
+            from app.lib.agent.tool_protocol import Tool, ToolClassification
+            external = []
+            for t in fmp_tools:
+                async def _fmp_handler(input, ctx, _name=t["name"]):
+                    raw = await fmp_mcp.call_tool(_name, input)
+                    return ToolResult(output=raw)
+                external.append(Tool(
+                    name=t["name"], description=t.get("description", ""),
+                    input_schema=t.get("input_schema", {}),
+                    classification=ToolClassification.READ,
+                    handler=_fmp_handler,
+                ))
+            self.registry.merge(external)
+        all_tool_schemas = self.registry.to_api_schemas()
 
         # Extract query from last user message
         last_message = messages[-1]
@@ -140,7 +160,7 @@ class InvestmentAgent:
             full_response_text = ""
 
             api_messages = context_messages + [{"role": "user", "content": current_prompt}]
-            kwargs = self._build_litellm_kwargs(api_messages, all_tools)
+            kwargs = self._build_litellm_kwargs(api_messages, all_tool_schemas)
 
             try:
                 response_stream = await litellm.acompletion(**kwargs)
@@ -238,17 +258,22 @@ class InvestmentAgent:
                         "blocked": False,
                     }
 
-                # Inject conversation_id for propose_action
-                if tool_name == "propose_action" and self.conversation_id:
-                    tool_input["_conversation_id"] = self.conversation_id
-
-                try:
-                    result = await self.tool_executor.execute(tool_name, tool_input)
-                    tool_breaker.record_success()
-                except Exception as tool_err:
+                tool = self.registry.get(tool_name)
+                if tool is None:
+                    result = json.dumps({"error": f"Unknown tool: {tool_name}"})
                     tool_breaker.record_failure()
-                    result = json.dumps({"error": str(tool_err)})
-                    logger.warning(f"Tool {tool_name} failed: {tool_err}")
+                else:
+                    try:
+                        # Inject conversation_id for propose_action
+                        if tool_name == "propose_action" and self.conversation_id:
+                            tool_input["_conversation_id"] = self.conversation_id
+                        result_obj = await tool.handler(tool_input, self.tool_context)
+                        result = str(result_obj)
+                        tool_breaker.record_success()
+                    except Exception as tool_err:
+                        tool_breaker.record_failure()
+                        result = json.dumps({"error": str(tool_err)})
+                        logger.warning(f"Tool {tool_name} failed: {tool_err}")
 
                 # Record in scratchpad
                 scratchpad.record_tool_call(tool_name, query_arg)

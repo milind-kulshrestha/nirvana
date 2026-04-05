@@ -34,9 +34,13 @@ async def test_stream_yields_token_and_done():
             agent.conversation_id = None
             agent.model = "anthropic/claude-sonnet-4-6"
             agent.system_prompt = "You are helpful."
-            agent.tool_executor = MagicMock()
             agent.skill_manager = MagicMock()
             agent.skill_manager.get_skills_for_prompt.return_value = ""
+
+            from app.lib.agent.tool_registry import ToolRegistry
+            from app.lib.agent.tool_protocol import ToolContext
+            agent.registry = ToolRegistry()
+            agent.tool_context = ToolContext(db=db, user_id=1)
 
             events = []
             async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
@@ -82,10 +86,23 @@ async def test_agent_stops_after_max_iterations():
             agent.conversation_id = None
             agent.model = "anthropic/claude-sonnet-4-6"
             agent.system_prompt = "You are helpful."
-            agent.tool_executor = MagicMock()
-            agent.tool_executor.execute = AsyncMock(return_value='{"price": 150}')
             agent.skill_manager = MagicMock()
             agent.skill_manager.get_skills_for_prompt.return_value = ""
+
+            from app.lib.agent.tool_registry import ToolRegistry
+            from app.lib.agent.tool_protocol import Tool, ToolContext, ToolClassification, ToolResult
+            registry = ToolRegistry()
+            async def mock_get_quote(input, ctx):
+                return ToolResult(output={"price": 150})
+            registry.register(Tool(
+                name="get_quote",
+                description="Get quote",
+                input_schema={"type": "object", "properties": {"symbol": {"type": "string"}}},
+                classification=ToolClassification.READ,
+                handler=mock_get_quote,
+            ))
+            agent.registry = registry
+            agent.tool_context = ToolContext(db=db, user_id=1)
 
             events = []
             async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
