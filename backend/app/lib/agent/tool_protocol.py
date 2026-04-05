@@ -1,0 +1,71 @@
+"""Typed tool protocol for the agent harness (P1).
+
+Every tool is a Tool dataclass with behavioral metadata, a typed handler,
+and a structured ToolResult return type.
+"""
+import json
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Awaitable, Callable
+
+
+class ToolClassification(Enum):
+    READ = "read"
+    WRITE = "write"
+    DESTRUCTIVE = "destructive"
+
+
+@dataclass
+class ToolContext:
+    """Runtime context passed to every tool handler."""
+    db: Any  # SQLAlchemy Session
+    user_id: int
+    conversation_id: int | None = None
+    skill_manager: Any = None
+
+
+@dataclass
+class ToolResult:
+    """Structured result from a tool execution."""
+    output: Any = None
+    error: str | None = None
+
+    @property
+    def is_error(self) -> bool:
+        return self.error is not None
+
+    def __str__(self) -> str:
+        if self.error:
+            return f"Error: {self.error}"
+        if isinstance(self.output, str):
+            return self.output
+        return json.dumps(self.output, indent=2, default=str)
+
+
+ToolHandler = Callable[[dict, ToolContext], Awaitable[ToolResult]]
+
+
+@dataclass
+class Tool:
+    """A single agent tool with behavioral metadata (P1)."""
+    name: str
+    description: str
+    input_schema: dict
+    classification: ToolClassification
+    handler: ToolHandler
+    max_result_tokens: int = 4000
+
+    @property
+    def is_read_only(self) -> bool:
+        return self.classification == ToolClassification.READ
+
+    @property
+    def is_destructive(self) -> bool:
+        return self.classification == ToolClassification.DESTRUCTIVE
+
+    def to_api_schema(self) -> dict:
+        return {
+            "name": self.name,
+            "description": self.description,
+            "input_schema": self.input_schema,
+        }
