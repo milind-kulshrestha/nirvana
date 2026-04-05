@@ -1,0 +1,349 @@
+"""Builtin tool handlers ported to the Tool protocol (P1).
+
+Each handler is a standalone async function registered into a ToolRegistry
+via build_builtin_registry().
+"""
+import json
+import logging
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+from app.lib.agent.tool_protocol import Tool, ToolResult, ToolClassification, ToolContext
+from app.lib.agent.tool_registry import ToolRegistry
+from app.models.watchlist import Watchlist
+from app.models.watchlist_item import WatchlistItem
+from app.models.pending_action import PendingAction
+from app.models.memory_fact import MemoryFact
+from app.lib.openbb import get_quote, get_history, get_ma_200, SymbolNotFoundError, OpenBBTimeoutError
+
+logger = logging.getLogger(__name__)
+
+_NIRVANA_DIR = Path.home() / ".nirvana"
+_HEARTBEAT_PATH = _NIRVANA_DIR / "HEARTBEAT.md"
+
+
+def _get_readonly_connection():
+    """Get a read-only DuckDB connection (defense-in-depth layer 2)."""
+    from app.lib.market_cache import _DB_PATH
+    import duckdb
+    return duckdb.connect(str(_DB_PATH), read_only=True)
+
+
+# ---------------------------------------------------------------------------
+# Handlers
+# ---------------------------------------------------------------------------
+
+async def handle_get_quote(input: dict, ctx: ToolContext) -> ToolResult:
+    """Get real-time quote with 200-day moving average."""
+    symbol = input["symbol"].upper()
+    try:
+        quote = get_quote(symbol)
+        ma200 = get_ma_200(symbol)
+        return ToolResult(output={**quote, "symbol": symbol, "ma_200": ma200})
+    except (SymbolNotFoundError, OpenBBTimeoutError) as e:
+        return ToolResult(error=str(e))
+
+
+async def handle_get_watchlists(input: dict, ctx: ToolContext) -> ToolResult:
+    """List user's watchlists with item counts."""
+    watchlists = (
+        ctx.db.query(Watchlist)
+        .filter(Watchlist.user_id == ctx.user_id)
+        .all()
+    )
+    return ToolResult(output=[
+        {
+            "id": w.id,
+            "name": w.name,
+            "item_count": len(w.items),
+            "created_at": w.created_at.isoformat(),
+        }
+        for w in watchlists
+    ])
+
+
+async def handle_get_watchlist_items(input: dict, ctx: ToolContext) -> ToolResult:
+    """Get all stocks in a watchlist with current quotes."""
+    watchlist_id = input["watchlist_id"]
+    watchlist = (
+        ctx.db.query(Watchlist)
+        .filter(
+            Watchlist.id == watchlist_id,
+            Watchlist.user_id == ctx.user_id,
+        )
+        .first()
+    )
+    if not watchlist:
+        return ToolResult(error="Watchlist not found")
+
+    items = []
+    for item in watchlist.items:
+        try:
+            quote = get_quote(item.symbol)
+            items.append({"symbol": item.symbol, **quote})
+        except Exception:
+            items.append({"symbol": item.symbol, "error": "Failed to fetch quote"})
+    return ToolResult(output=items)
+
+
+async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
+    """Get 6-month price history for charting."""
+    symbol = input["symbol"].upper()
+    try:
+        history = get_history(symbol)
+        return ToolResult(output={"symbol": symbol, "data": history, "count": len(history)})
+    except (SymbolNotFoundError, OpenBBTimeoutError) as e:
+        return ToolResult(error=str(e))
+
+
+async def handle_get_financial_ratios(input: dict, ctx: ToolContext) -> ToolResult:
+    """Placeholder -- will be implemented with openbb_fundamentals.py in Phase 2."""
+    symbol = input["symbol"].upper()
+    return ToolResult(output={
+        "symbol": symbol,
+        "message": "Financial ratios not yet available. Coming in Phase 2.",
+    })
+
+
+async def handle_search_symbol(input: dict, ctx: ToolContext) -> ToolResult:
+    """Search for symbols using OpenBB."""
+    query = input["query"]
+    try:
+        from openbb import obb
+        results = obb.equity.search(query=query, provider="fmp")
+        if results and results.results:
+            return ToolResult(output=[
+                {"symbol": r.symbol, "name": getattr(r, "name", "")}
+                for r in results.results[:10]
+            ])
+        return ToolResult(output={"results": [], "message": "No results found"})
+    except Exception as e:
+        return ToolResult(error=f"Search failed: {str(e)}")
+
+
+async def handle_propose_action(input: dict, ctx: ToolContext) -> ToolResult:
+    """Create a pending action that requires user confirmation."""
+    try:
+        action = PendingAction(
+            user_id=ctx.user_id,
+            conversation_id=input.get("_conversation_id"),
+            action_type=input["action_type"],
+            action_payload=input["payload"],
+            status="pending",
+        )
+        ctx.db.add(action)
+        ctx.db.commit()
+        ctx.db.refresh(action)
+        return ToolResult(output={
+            "pending_action_id": action.id,
+            "requires_confirmation": True,
+            "description": input["description"],
+            "action_type": input["action_type"],
+        })
+    except Exception as e:
+        return ToolResult(error=str(e))
+
+
+async def handle_get_user_memory(input: dict, ctx: ToolContext) -> ToolResult:
+    """Get remembered facts about the user."""
+    facts = (
+        ctx.db.query(MemoryFact)
+        .filter(MemoryFact.user_id == ctx.user_id)
+        .all()
+    )
+    return ToolResult(output=[
+        {"type": f.fact_type, "content": f.content, "confidence": f.confidence}
+        for f in facts
+    ])
+
+
+async def handle_create_monitor(input: dict, ctx: ToolContext) -> ToolResult:
+    """Create a background price monitor and persist to monitors.json."""
+    try:
+        symbol = input["symbol"].upper()
+        condition = input["condition"]
+        threshold = input["threshold"]
+        message = input.get("message", f"{symbol} is {condition} {threshold}")
+
+        monitors_path = _NIRVANA_DIR / "monitors.json"
+        _NIRVANA_DIR.mkdir(parents=True, exist_ok=True)
+
+        # Load existing monitors
+        monitors = []
+        if monitors_path.exists():
+            try:
+                monitors = json.loads(monitors_path.read_text())
+            except (json.JSONDecodeError, OSError):
+                monitors = []
+
+        monitor = {
+            "id": len(monitors) + 1,
+            "user_id": ctx.user_id,
+            "symbol": symbol,
+            "condition": condition,
+            "threshold": threshold,
+            "message": message,
+            "active": True,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        monitors.append(monitor)
+        monitors_path.write_text(json.dumps(monitors, indent=2))
+
+        return ToolResult(output={
+            "monitor_id": monitor["id"],
+            "symbol": symbol,
+            "condition": condition,
+            "threshold": threshold,
+            "message": message,
+            "status": "created",
+        })
+    except Exception as e:
+        return ToolResult(error=str(e))
+
+
+async def handle_export_report(input: dict, ctx: ToolContext) -> ToolResult:
+    """Export a markdown analysis report to disk."""
+    try:
+        title = input["title"]
+        content = input["content"]
+        filename = input.get("filename")
+
+        if not filename:
+            safe_title = re.sub(r"[^\w\s-]", "", title).strip().replace(" ", "_")
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            filename = f"{safe_title}_{timestamp}.md"
+
+        # Ensure filename is safe (no path traversal)
+        filename = Path(filename).name
+
+        exports_dir = _NIRVANA_DIR / "exports"
+        exports_dir.mkdir(parents=True, exist_ok=True)
+
+        file_path = exports_dir / filename
+        report_content = f"# {title}\n\n*Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*\n\n{content}"
+        file_path.write_text(report_content)
+
+        return ToolResult(output={
+            "filename": filename,
+            "path": str(file_path),
+            "size_bytes": file_path.stat().st_size,
+            "status": "exported",
+        })
+    except Exception as e:
+        return ToolResult(error=str(e))
+
+
+async def handle_query_market_data(input: dict, ctx: ToolContext) -> ToolResult:
+    """Execute a read-only SQL query against the DuckDB market data cache."""
+    query = input["query"].strip()
+
+    # Only allow SELECT queries
+    first_keyword = query.split()[0].upper() if query else ""
+    if first_keyword not in ("SELECT", "WITH", "EXPLAIN"):
+        return ToolResult(error="Only SELECT queries are allowed. INSERT/UPDATE/DELETE/DROP are not permitted.")
+
+    # Block dangerous keywords even within CTEs
+    dangerous = re.search(
+        r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|ATTACH|PRAGMA|COPY|EXPORT)\b",
+        query,
+        re.IGNORECASE,
+    )
+    if dangerous:
+        return ToolResult(error=f"Query contains forbidden keyword: {dangerous.group(0)}. Only read-only queries are allowed.")
+
+    try:
+        conn = _get_readonly_connection()
+        result = conn.execute(query).fetchall()
+        columns = [desc[0] for desc in conn.description()]
+
+        rows = []
+        for row in result[:500]:  # Limit to 500 rows
+            row_dict = {}
+            for col, val in zip(columns, row):
+                if hasattr(val, "isoformat"):
+                    val = val.isoformat()
+                row_dict[col] = val
+            rows.append(row_dict)
+
+        return ToolResult(output={
+            "columns": columns,
+            "rows": rows,
+            "row_count": len(rows),
+            "truncated": len(result) > 500,
+        })
+    except Exception as e:
+        return ToolResult(error=f"Query failed: {str(e)}")
+
+
+async def handle_heartbeat(input: dict, ctx: ToolContext) -> ToolResult:
+    """View or update the heartbeat monitoring checklist."""
+    action = input["action"]
+    try:
+        if action == "view":
+            if not _HEARTBEAT_PATH.exists():
+                return ToolResult(output="No heartbeat configured yet. Use 'update' action to create one.")
+            return ToolResult(output=_HEARTBEAT_PATH.read_text())
+        elif action == "update":
+            content = input.get("content", "")
+            _NIRVANA_DIR.mkdir(parents=True, exist_ok=True)
+            _HEARTBEAT_PATH.write_text(content)
+            return ToolResult(output=f"Heartbeat checklist updated ({len(content)} chars).")
+        return ToolResult(error=f"Unknown heartbeat action: {action}")
+    except Exception as e:
+        return ToolResult(error=str(e))
+
+
+async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
+    """Load and return skill content for the agent to follow."""
+    skill_name = input.get("skill", "")
+    if not ctx.skill_manager:
+        return ToolResult(error="Skill system not available.")
+    content = ctx.skill_manager.load_skill_content(skill_name)
+    if content is None:
+        return ToolResult(error=f"Skill '{skill_name}' not found.")
+    return ToolResult(output=content)
+
+
+# ---------------------------------------------------------------------------
+# Registry builder
+# ---------------------------------------------------------------------------
+
+def build_builtin_registry() -> ToolRegistry:
+    """Build and return a ToolRegistry with all builtin tools registered."""
+    registry = ToolRegistry()
+
+    # Import TOOL_DEFINITIONS for schemas
+    from app.lib.agent.tools import TOOL_DEFINITIONS
+
+    # Build a lookup of name -> definition for input_schema/description
+    defs = {d["name"]: d for d in TOOL_DEFINITIONS}
+
+    # (name, handler, classification) tuples
+    tool_specs = [
+        ("get_quote", handle_get_quote, ToolClassification.READ),
+        ("get_watchlists", handle_get_watchlists, ToolClassification.READ),
+        ("get_watchlist_items", handle_get_watchlist_items, ToolClassification.READ),
+        ("get_price_history", handle_get_price_history, ToolClassification.READ),
+        ("get_financial_ratios", handle_get_financial_ratios, ToolClassification.READ),
+        ("search_symbol", handle_search_symbol, ToolClassification.READ),
+        ("get_user_memory", handle_get_user_memory, ToolClassification.READ),
+        ("query_market_data", handle_query_market_data, ToolClassification.READ),
+        ("skill", handle_skill, ToolClassification.READ),
+        ("heartbeat", handle_heartbeat, ToolClassification.WRITE),
+        ("propose_action", handle_propose_action, ToolClassification.WRITE),
+        ("create_monitor", handle_create_monitor, ToolClassification.WRITE),
+        ("export_report", handle_export_report, ToolClassification.WRITE),
+    ]
+
+    for name, handler, classification in tool_specs:
+        defn = defs[name]
+        registry.register(Tool(
+            name=name,
+            description=defn["description"],
+            input_schema=defn["input_schema"],
+            classification=classification,
+            handler=handler,
+        ))
+
+    return registry
