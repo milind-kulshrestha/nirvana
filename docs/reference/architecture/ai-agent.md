@@ -1,6 +1,6 @@
 # AI Agent Architecture
 
-**Last Updated:** 2026-03-19
+**Last Updated:** 2026-04-05
 
 The AI agent system provides conversational intelligence for stock analysis, portfolio management, and investment research. It supports 8 LLM models across 4 providers via LiteLLM, with a model selector in the chat sidebar.
 
@@ -79,34 +79,48 @@ The AI agent is a full-stack feature that enables users to:
 ├─────────────────────────────────────────────────────────────┤
 │  InvestmentAgent (app/agent/harness.py)                     │
 │  ├─ LiteLLM-backed streaming (multi-provider)               │
-│  ├─ model param: validates against MODEL_IDS registry       │
-│  ├─ _build_litellm_kwargs(): OpenAI-format msgs + tools     │
-│  ├─ Scratchpad-backed loop: static context + rebuilt prompt │
-│  ├─ Tool call fragment accumulation (delta.tool_calls[idx]) │
-│  ├─ Soft tool limits + context overflow recovery            │
-│  ├─ Memory fact extraction (MEMORY_EXTRACTION_MODEL)        │
-│  └─ Multi-turn conversation handling                        │
+│  ├─ ToolRegistry-based dispatch (replaces getattr)          │
+│  ├─ CircuitBreaker: 3 consecutive / 10 total failure cap   │
+│  ├─ MAX_ITERATIONS = 15 hard loop cap                       │
+│  ├─ WRITE tools → auto PendingAction + action_proposed     │
+│  ├─ READ tools → execute immediately                        │
+│  ├─ litellm.token_counter() for context budgeting           │
+│  ├─ cost_usd tracking via response._hidden_params           │
+│  └─ Session-scoped Scratchpad (conv_{id}.jsonl)             │
+│                                                              │
+│  Tool Protocol (app/agent/tool_protocol.py)                 │
+│  ├─ ToolClassification: READ / WRITE / DESTRUCTIVE          │
+│  ├─ Tool: name, schema, classification, handler             │
+│  ├─ ToolResult: structured output/error return type         │
+│  └─ ToolContext: db, user_id, conversation_id               │
+│                                                              │
+│  ToolRegistry (app/agent/tool_registry.py)                  │
+│  ├─ register(tool) — raises on duplicates                   │
+│  ├─ merge(tools) — for FMP MCP external tools               │
+│  ├─ get(name) → Tool | None                                 │
+│  └─ to_api_schemas() → Anthropic-format dicts               │
+│                                                              │
+│  Builtin Tools (app/agent/builtin_tools.py) — 21 tools     │
+│  ├─ READ: get_quote, get_watchlists, get_watchlist_items,   │
+│  │   get_price_history, get_financial_ratios, search_symbol,│
+│  │   get_user_memory, query_market_data, skill,             │
+│  │   get_etf_snapshot, get_etf_holdings                     │
+│  ├─ WRITE: propose_action, create_monitor, export_report,   │
+│  │   heartbeat, create_watchlist, add_to_watchlist,         │
+│  │   add_etf_symbol, remove_etf_symbol,                    │
+│  │   remove_from_watchlist                                  │
+│  └─ DESTRUCTIVE: delete_watchlist                           │
+│                                                              │
+│  CircuitBreaker (app/agent/circuit_breaker.py)              │
+│  ├─ record_failure() / record_success()                     │
+│  └─ should_stop() — consecutive OR total threshold          │
 │                                                              │
 │  Scratchpad (app/agent/scratchpad.py)                       │
-│  ├─ JSONL log at ~/.nirvana/scratchpad/                     │
-│  ├─ Tool call counting + Jaccard similarity dedup           │
-│  ├─ clear_oldest_tool_results() - in-memory context mgmt   │
-│  ├─ has_executed_skill() - skill deduplication             │
-│  └─ estimate_tokens() - context threshold check            │
-│                                                              │
-│  ToolExecutor (app/agent/tools.py)                          │
-│  ├─ get_quote() - Real-time quote                           │
-│  ├─ get_price_history() - Historical price data             │
-│  ├─ get_financial_ratios() - Valuation multiples            │
-│  ├─ search_symbol() - Symbol lookup                         │
-│  ├─ get_watchlists() / get_watchlist_items()                │
-│  ├─ propose_action() - Create pending action                │
-│  ├─ get_user_memory() - Fetch memory facts                  │
-│  ├─ create_monitor() - Background price monitor             │
-│  ├─ export_report() - Save analysis to disk                 │
-│  ├─ query_market_data() - DuckDB SQL queries                │
-│  ├─ heartbeat() - View/update HEARTBEAT.md checklist        │
-│  └─ skill() - Invoke registered skill workflow              │
+│  ├─ Session-scoped: ~/.nirvana/scratchpad/conv_N.jsonl      │
+│  ├─ Typed entries: init, tool_result, context_clear         │
+│  ├─ _replay_log() — crash recovery on restart               │
+│  ├─ estimate_tokens() — litellm.token_counter() + fallback  │
+│  └─ Tool call counting + Jaccard similarity dedup           │
 │                                                              │
 │  SkillManager (app/agent/skills.py)                         │
 │  ├─ get_skills_for_prompt() - metadata for system prompt   │
@@ -115,8 +129,8 @@ The AI agent is a full-stack feature that enables users to:
 │  └─ Load user skills from database                          │
 │                                                              │
 │  Prompts (app/agent/prompts.py)                             │
-│  ├─ TOOL_PROSE - rich per-tool descriptions (13 tools)      │
-│  ├─ build_system_prompt(memory, skills) - structured prompt │
+│  ├─ TOOL_PROSE - rich per-tool descriptions (21 tools)      │
+│  ├─ build_system_prompt() — includes Write Tool Behavior    │
 │  └─ build_iteration_prompt(query, results, usage) - loop   │
 │                                                              │
 │  Model Registry (app/agent/models.py)                       │
@@ -258,34 +272,54 @@ DELETE /api/skills/:id                   # Delete user skill
 
 #### InvestmentAgent (`backend/app/lib/agent/harness.py`)
 - Uses LiteLLM for multi-provider streaming; model validated against `MODEL_IDS`
-- `_build_litellm_kwargs()`: converts messages + tools to OpenAI format, injects per-provider `api_key`
-- Loop architecture (Dexter port):
-  1. Extract `query_text` from last user message; create `Scratchpad`
-  2. `context_messages` = prior turns (static); `current_prompt` rebuilt each iteration
-  3. Stream via `litellm.acompletion(**kwargs)`; accumulate `delta.tool_calls[n]` fragments by index
-  4. On `ContextWindowExceededError`: clear oldest results, retry (max 2 times)
-  5. For each tool call: check soft limits, execute, record in scratchpad
-  6. After all tool calls: check `CONTEXT_THRESHOLD`; rebuild `current_prompt` via `build_iteration_prompt`
-  7. Loop until no tool calls in response (`pending_tool_calls` empty)
-- Constants: `CONTEXT_THRESHOLD=100_000`, `KEEP_TOOL_USES=5`, `OVERFLOW_KEEP_TOOL_USES=3`, `MAX_OVERFLOW_RETRIES=2`
-- SSE events emitted: `token`, `tool_call`, `tool_result`, `action_proposed`, `tool_limit`, `context_cleared`, `done`, `error`
+- `ToolRegistry`-based dispatch: `self.registry.get(name).handler(input, ctx)`
+- **Safety mechanisms:**
+  - `CircuitBreaker(max_consecutive=3, max_total=10)` — stops after repeated tool failures
+  - `MAX_ITERATIONS = 15` — hard cap prevents infinite loops
+- **Permission routing:**
+  - READ tools execute immediately
+  - WRITE/DESTRUCTIVE tools auto-create `PendingAction` + emit `action_proposed` event
+  - `propose_action` is exempt (it IS the confirmation mechanism)
+- **Context management:**
+  - `litellm.token_counter(model, messages)` for accurate budget estimation
+  - `response._hidden_params["response_cost"]` → `cost_usd` in done event
+  - Session-scoped `Scratchpad(conversation_id=N)` for crash recovery
+- Constants: `CONTEXT_THRESHOLD=100_000`, `KEEP_TOOL_USES=5`, `MAX_ITERATIONS=15`
+- SSE events: `token`, `tool_call`, `tool_result`, `action_proposed`, `tool_limit`, `context_cleared`, `done` (with `cost_usd`), `error`
+
+#### Tool Protocol (`backend/app/lib/agent/tool_protocol.py`)
+- `ToolClassification` enum: `READ`, `WRITE`, `DESTRUCTIVE`
+- `Tool` dataclass: `name`, `description`, `input_schema`, `classification`, `handler`, `max_result_tokens`
+  - Properties: `is_read_only`, `is_destructive`
+  - `to_api_schema()` — produces Anthropic-format dict
+- `ToolResult`: structured return with `output`/`error`, `is_error` property, `__str__` serialization
+- `ToolContext`: runtime context (`db`, `user_id`, `conversation_id`, `skill_manager`)
+
+#### ToolRegistry (`backend/app/lib/agent/tool_registry.py`)
+- Session-scoped tool pool, frozen after assembly
+- `register(tool)` — raises `ValueError` on duplicates
+- `merge(tools)` — for FMP MCP external tools (skips duplicates)
+- `get(name) → Tool | None`, `names → set[str]`, `to_api_schemas() → list[dict]`
+
+#### Builtin Tools (`backend/app/lib/agent/builtin_tools.py`)
+- 21 standalone async handler functions: `async def handle_*(input, ctx) -> ToolResult`
+- `build_builtin_registry() -> ToolRegistry` — registers all tools with correct classifications
+- **READ (11):** get_quote, get_watchlists, get_watchlist_items, get_price_history, get_financial_ratios, search_symbol, get_user_memory, query_market_data, skill, get_etf_snapshot, get_etf_holdings
+- **WRITE (9):** propose_action, create_monitor, export_report, heartbeat, create_watchlist, add_to_watchlist, remove_from_watchlist, add_etf_symbol, remove_etf_symbol
+- **DESTRUCTIVE (1):** delete_watchlist
+- `query_market_data` uses read-only DuckDB connection + expanded keyword blocklist
+
+#### CircuitBreaker (`backend/app/lib/agent/circuit_breaker.py`)
+- Dataclass: `max_consecutive`, `max_total`, `consecutive_failures`, `total_failures`
+- `record_failure()` / `record_success()` / `should_stop()`
 
 #### Scratchpad (`backend/app/lib/agent/scratchpad.py`)
-- Append-only JSONL file at `~/.nirvana/scratchpad/{timestamp}_{md5_12}.jsonl`
-- `add_tool_result(name, args, result)` — records parsed JSON or raw string
-- `can_call_tool(name, query)` — warns (never blocks) when count ≥ 3 or similar query seen
-- `record_tool_call(name, query)` — increments counters, stores queries for dedup
-- `get_tool_results()` — formats active results as `### tool(args)\nresult`; cleared entries show placeholder
-- `clear_oldest_tool_results(keep_count)` — marks oldest entries as cleared (in-memory only)
-- `has_executed_skill(name)` — scans JSONL for prior skill invocations
-- `estimate_tokens(system, query)` — rough estimate via `len / 3.5`
-
-#### ToolExecutor (`backend/app/lib/agent/tools.py`)
-- 13 built-in tool definitions + FMP MCP tools injected dynamically at runtime
-- Native handlers: `get_quote`, `get_watchlists`, `get_watchlist_items`, `get_price_history`, `get_financial_ratios`, `search_symbol`, `propose_action`, `get_user_memory`, `create_monitor`, `export_report`, `query_market_data`
-- `heartbeat(action, content)` — reads/writes `~/.nirvana/HEARTBEAT.md`
-- `skill(skill)` — calls `skill_manager.load_skill_content(name)`, returns SKILL.md content
-- FMP dispatch: `if fmp_mcp.is_fmp_tool(name): return await fmp_mcp.call_tool(name, args)`
+- **Session-scoped:** `~/.nirvana/scratchpad/conv_{conversation_id}.jsonl` (falls back to timestamp-hash without conversation_id)
+- **Typed entries:** `init`, `tool_result`, `context_clear`
+- **Crash recovery:** `_replay_log()` restores `_tool_call_counts`, `_tool_queries`, `_cleared_tool_indices` on restart
+- `estimate_tokens(system, query, model)` — uses `litellm.token_counter()` with `chars/3.5` fallback
+- `clear_oldest_tool_results(keep)` — persists `context_clear` entries to JSONL
+- Tool call counting + Jaccard similarity deduplication
 
 #### FMPMCPManager (`backend/app/lib/fmp_mcp.py`)
 - Spawns `npx financial-modeling-prep-mcp-server` subprocess on app startup

@@ -6,6 +6,34 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [2026-04-05] - Agent Harness Redesign (Primitives-Based)
+
+### Added
+- **Tool Protocol** — `Tool` dataclass with `ToolClassification` (READ/WRITE/DESTRUCTIVE), `ToolResult` structured return type, `ToolContext` runtime context
+  - `tool_protocol.py`: `Tool`, `ToolResult`, `ToolClassification`, `ToolContext`
+  - `tool_registry.py`: `ToolRegistry` — session-scoped, immutable after assembly
+  - `builtin_tools.py`: All 21 tool handlers as standalone async functions + `build_builtin_registry()`
+- **Circuit Breaker** — `CircuitBreaker` dataclass prevents runaway tool failure loops (3 consecutive or 10 total failures)
+- **Iteration Cap** — `MAX_ITERATIONS = 15` hard cap on agent loop prevents infinite loops
+- **Write Tool Confirmation** — WRITE/DESTRUCTIVE tools auto-create `PendingAction` + emit `action_proposed` SSE event; only executes after user confirmation
+- **LiteLLM Token Counting** — `litellm.token_counter()` replaces crude `chars/3.5` estimation; model-specific tokenization with fallback
+- **Cost Tracking** — `response._hidden_params["response_cost"]` extracted and included as `cost_usd` in `done` SSE event
+- **Session-Scoped Scratchpad** — Scratchpad keyed by `conversation_id` (`conv_{id}.jsonl`); replays log on init for crash recovery; persists clearing state as `context_clear` entries
+- **Watchlist CRUD Tools** — `create_watchlist` (WRITE), `add_to_watchlist` (WRITE), `delete_watchlist` (DESTRUCTIVE), `remove_from_watchlist` (WRITE)
+- **ETF Dashboard Tools** — `get_etf_snapshot` (READ), `get_etf_holdings` (READ), `add_etf_symbol` (WRITE), `remove_etf_symbol` (WRITE)
+- **21 tool descriptions** in `TOOL_PROSE` (up from 13) with Write Tool Behavior section in system prompt
+
+### Changed
+- **Harness dispatch** — Replaced `getattr(f"_handle_{name}")` string dispatch with `ToolRegistry.get(name).handler()` protocol-based dispatch
+- **Tool pool assembly** — `TOOL_DEFINITIONS` flat list replaced by `build_builtin_registry()` + `registry.merge()` for FMP MCP tools
+- **ActionExecutor** — Now `async`; falls back to `_execute_tool_action()` for agent-proposed tool actions
+- **SQL query tool** — DuckDB read-only connection (defense layer 2) + expanded keyword blocklist (ATTACH, PRAGMA, COPY, EXPORT)
+- **`propose_action` prose** — Updated to note most write tools now auto-route through confirmation
+
+### Removed
+- **`ToolExecutor` class** — Replaced by `builtin_tools.py` standalone handlers + `ToolRegistry`
+- **`TOOL_DEFINITIONS` usage in harness** — Replaced by `registry.to_api_schemas()`
+
 ## [2026-03-29] - Agent-Native UI Redesign
 
 ### Added

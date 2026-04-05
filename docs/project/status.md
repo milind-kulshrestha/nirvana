@@ -1,12 +1,24 @@
 # Project Status
 
-**Last Updated:** 2026-03-29
+**Last Updated:** 2026-04-05
 
-## Current Status: Agent-Native UI Redesign (In Progress)
+## Current Status: Agent Harness Redesign (Complete)
 
-Nirvana is transitioning to an agent-native interface where the AI agent is the primary interaction surface. The new AppShell layout replaces the floating sidebar with a canvas-based workspace, compose bar, and contextual right rail.
+The AI agent harness has been redesigned around typed tool primitives, layered permissions, and session-scoped logging. The agent now has full CRUD access to watchlists and ETF dashboard, with write tools routed through user confirmation. Next focus: portfolio tracking, index pages, country pages.
 
-### Latest Accomplishments (2026-03-29)
+### Latest Accomplishments (2026-04-05)
+- ✅ **Tool Protocol** — `Tool` dataclass with READ/WRITE/DESTRUCTIVE classification, `ToolResult`, `ToolContext`, `ToolRegistry`
+- ✅ **Circuit Breaker** — Stops agent after 3 consecutive or 10 total tool failures
+- ✅ **Iteration Cap** — `MAX_ITERATIONS=15` prevents infinite agent loops
+- ✅ **Write Tool Confirmation** — WRITE/DESTRUCTIVE tools auto-create PendingAction, require user approval
+- ✅ **LiteLLM Token Counting** — `litellm.token_counter()` with model-specific tokenization + cost tracking
+- ✅ **Session-Scoped Scratchpad** — Keyed by conversation_id, crash-recoverable via log replay
+- ✅ **Watchlist CRUD Tools** — create, add, delete (DESTRUCTIVE), remove — full agent control
+- ✅ **ETF Dashboard Tools** — snapshot, holdings, add/remove custom symbols
+- ✅ **SQL Hardening** — Read-only DuckDB connection + expanded keyword blocklist
+- ✅ **21 Tool Descriptions** — Updated system prompt with all new tools + Write Tool Behavior section
+
+### Previous Accomplishments (2026-03-29)
 - ✅ **AppShell layout** — `LeftSidebar` + `RightRail` + `TopBar` + `ComposeBar` replaces old floating `AISidebar`/`AIToggleButton` pattern
 - ✅ **Agent Hub** — New home page (`/`) as the AI agent workspace with canvas for streaming artifacts
 - ✅ **Canvas system** — `CanvasBlock`, `CanvasStream`, `WelcomeState` components + `canvasStore.js` for agent-generated content
