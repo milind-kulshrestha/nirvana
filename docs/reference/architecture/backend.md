@@ -23,14 +23,18 @@ backend/
 │   │   ├── message.py         # Chat messages
 │   │   ├── memory_fact.py     # User memory
 │   │   ├── pending_action.py  # Actions awaiting approval
-│   │   └── skill.py           # AI agent skills
+│   │   ├── skill.py           # AI agent skills
+│   │   ├── etf_custom_symbol.py  # Custom ETF symbols
+│   │   └── portfolio_position.py # Imported brokerage positions
 │   ├── routes/          # API endpoints
 │   │   ├── auth.py      # Authentication endpoints
 │   │   ├── watchlists.py # Watchlist CRUD
 │   │   ├── securities.py # Market data
 │   │   ├── chat.py      # AI chat SSE streaming
 │   │   ├── skills.py    # AI skills CRUD
-│   │   └── settings.py  # Settings API + first-run detection
+│   │   ├── settings.py  # Settings API + first-run detection
+│   │   ├── etf.py       # ETF dashboard endpoints
+│   │   └── portfolio.py # Portfolio import + positions
 │   ├── services/        # Business logic
 │   │   ├── chat_service.py     # Chat orchestration
 │   │   └── action_executor.py  # Action execution
@@ -51,6 +55,7 @@ backend/
 │   │   ├── market_cache.py # DuckDB market data cache
 │   │   ├── scheduler.py # Background data refresh (APScheduler)
 │   │   ├── config_manager.py # ~/.nirvana/config.json manager
+│   │   ├── portfolio_csv.py # Fidelity CSV parser
 │   │   └── validators.py # Input validation
 │   ├── config.py        # Settings
 │   ├── database.py      # DB connection

@@ -104,7 +104,8 @@ The AI agent is a full-stack feature that enables users to:
 │  ├─ READ: get_quote, get_watchlists, get_watchlist_items,   │
 │  │   get_price_history, get_financial_ratios, search_symbol,│
 │  │   get_user_memory, query_market_data, skill,             │
-│  │   get_etf_snapshot, get_etf_holdings                     │
+│  │   get_etf_snapshot, get_etf_holdings,                    │
+│  │   get_portfolio_positions, get_portfolio_summary         │
 │  ├─ WRITE: propose_action, create_monitor, export_report,   │
 │  │   heartbeat, create_watchlist, add_to_watchlist,         │
 │  │   add_etf_symbol, remove_etf_symbol,                    │
@@ -304,7 +305,7 @@ DELETE /api/skills/:id                   # Delete user skill
 #### Builtin Tools (`backend/app/lib/agent/builtin_tools.py`)
 - 21 standalone async handler functions: `async def handle_*(input, ctx) -> ToolResult`
 - `build_builtin_registry() -> ToolRegistry` — registers all tools with correct classifications
-- **READ (11):** get_quote, get_watchlists, get_watchlist_items, get_price_history, get_financial_ratios, search_symbol, get_user_memory, query_market_data, skill, get_etf_snapshot, get_etf_holdings
+- **READ (13):** get_quote, get_watchlists, get_watchlist_items, get_price_history, get_financial_ratios, search_symbol, get_user_memory, query_market_data, skill, get_etf_snapshot, get_etf_holdings, get_portfolio_positions, get_portfolio_summary
 - **WRITE (9):** propose_action, create_monitor, export_report, heartbeat, create_watchlist, add_to_watchlist, remove_from_watchlist, add_etf_symbol, remove_etf_symbol
 - **DESTRUCTIVE (1):** delete_watchlist
 - `query_market_data` uses read-only DuckDB connection + expanded keyword blocklist

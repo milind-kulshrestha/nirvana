@@ -8,6 +8,7 @@ import WatchlistDetail from './pages/WatchlistDetail';
 import Settings from './pages/Settings';
 import Discover from './pages/Discover';
 import ETFDashboard from './pages/ETFDashboard';
+import Portfolio from './pages/Portfolio';
 import AppShell from './components/layout/AppShell';
 import StartupScreen from './components/StartupScreen';
 import OnboardingWizard from './components/OnboardingWizard';
@@ -101,6 +102,7 @@ function App() {
           <Route path="watchlists/:id" element={<WatchlistDetail />} />
           <Route path="discover" element={<Discover />} />
           <Route path="etf" element={<ETFDashboard />} />
+          <Route path="portfolio" element={<Portfolio />} />
           <Route path="settings" element={<Settings />} />
         </Route>
       </Routes>

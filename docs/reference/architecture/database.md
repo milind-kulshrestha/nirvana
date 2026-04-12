@@ -19,6 +19,8 @@ User (1) ──────< (many) Watchlist (1) ──────< (many) Wat
  ├─────< (many) PendingAction
  │
  └─────< (many) Skill
+
+PortfolioPosition (standalone — no user FK, desktop single-user)
 ```
 
 ## Tables
@@ -218,6 +220,34 @@ INDEX idx_skills_is_system ON skills(is_system)
 - compare-stocks
 - earnings-preview
 - watchlist-scan
+
+### portfolio_positions
+```sql
+account_number  VARCHAR  -- composite PK part 1
+symbol          VARCHAR  -- composite PK part 2
+account_name    VARCHAR
+description     VARCHAR
+position_type   VARCHAR          -- stock / ETF / cash / mutual fund
+quantity        FLOAT
+avg_cost_basis  FLOAT
+cost_basis_total FLOAT
+broker_price    FLOAT            -- last price from CSV snapshot
+broker_price_change FLOAT
+current_value   FLOAT
+today_gain_loss_dollar  FLOAT
+today_gain_loss_pct     FLOAT
+total_gain_loss_dollar  FLOAT
+total_gain_loss_pct     FLOAT
+percent_of_account      FLOAT
+imported_at     TIMESTAMP DEFAULT NOW()
+
+PRIMARY KEY (account_number, symbol)
+```
+
+**Notes:**
+- No user FK — designed for desktop single-user mode
+- Composite PK enables delete+replace import: extract accounts from CSV → delete existing rows for those accounts → bulk insert
+- Supports importing from multiple brokerages without clobbering each other (keyed by account_number)
 
 ## SQLAlchemy Models
 

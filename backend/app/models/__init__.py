@@ -8,6 +8,7 @@ from app.models.memory_fact import MemoryFact
 from app.models.pending_action import PendingAction
 from app.models.skill import Skill
 from app.models.etf_custom_symbol import EtfCustomSymbol
+from app.models.portfolio_position import PortfolioPosition
 
 __all__ = [
     "User",
@@ -19,4 +20,5 @@ __all__ = [
     "PendingAction",
     "Skill",
     "EtfCustomSymbol",
+    "PortfolioPosition",
 ]

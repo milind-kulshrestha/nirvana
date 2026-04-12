@@ -6,6 +6,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [2026-04-11] - Portfolio Tracking Page
+
+### Added
+- **Portfolio positions model** — `PortfolioPosition` with composite PK `(account_number, symbol)` for brokerage CSV imports
+- **Fidelity CSV parser** — `portfolio_csv.py` handles junk header/footer rows, accounting negatives `(1234.56)`, currency/percent stripping
+- **Portfolio API routes** — `POST /api/portfolio/import` (CSV upload), `GET /api/portfolio/positions`, `DELETE /api/portfolio/positions`
+- **Portfolio page** (`/portfolio`) — Summary cards (total value, day P&L, total P&L), account tabs, sortable 12-column positions table
+- **Live price overlay** — Parallel quote fetches for tradeable symbols; green dot when live, grey when showing broker snapshot
+- **PortfolioRow component** — Collapsed row with portfolio columns + inline StockRow expansion (6-tab detail: Chart, Fundamentals, Earnings, Analysts, Valuation, Insiders)
+- **portfolioStore.js** — Zustand store with positions fetch, live quote overlay, CSV import, account filtering
+- **Agent tools** — `get_portfolio_positions` (READ, optional account filter + live quotes), `get_portfolio_summary` (READ, totals by account)
+- **Navigation** — Briefcase icon in LeftSidebar under Market section
+
 ## [2026-04-05] - Agent Harness Redesign (Primitives-Based)
 
 ### Added

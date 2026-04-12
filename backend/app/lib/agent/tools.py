@@ -325,6 +325,29 @@ TOOL_DEFINITIONS = [
             "required": ["symbol"],
         },
     },
+    {
+        "name": "get_portfolio_positions",
+        "description": "Get all portfolio positions with live values and account breakdown. Returns positions imported from brokerage CSV exports.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "account_number": {
+                    "type": "string",
+                    "description": "Optional: filter to a specific account number",
+                },
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "get_portfolio_summary",
+        "description": "Get portfolio summary: total value, day P&L, total P&L, broken down by account",
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+        },
+    },
 ]
 
 
@@ -612,3 +635,77 @@ class ToolExecutor:
             }
         except Exception as e:
             return {"error": f"Query failed: {str(e)}"}
+
+    async def _handle_get_portfolio_positions(self, input: dict) -> dict:
+        """Return portfolio positions with live quotes."""
+        from app.models.portfolio_position import PortfolioPosition
+
+        query = self.db.query(PortfolioPosition)
+        account_number = input.get("account_number")
+        if account_number:
+            query = query.filter(PortfolioPosition.account_number == account_number)
+        rows = query.order_by(PortfolioPosition.account_number, PortfolioPosition.symbol).all()
+
+        if not rows:
+            return {"positions": [], "message": "No portfolio positions found."}
+
+        positions = []
+        for r in rows:
+            pos = {
+                "account_number": r.account_number,
+                "account_name": r.account_name,
+                "symbol": r.symbol,
+                "description": r.description,
+                "position_type": r.position_type,
+                "quantity": r.quantity,
+                "cost_basis_total": r.cost_basis_total,
+                "current_value": r.current_value,
+            }
+            ptype = (r.position_type or "").lower()
+            if "cash" not in ptype and "money market" not in ptype and r.symbol and "**" not in r.symbol:
+                try:
+                    quote_data = get_quote(r.symbol)
+                    live_price = quote_data.get("price", 0)
+                    qty = r.quantity or 0
+                    live_value = qty * live_price
+                    pos["live_price"] = live_price
+                    pos["live_value"] = live_value
+                    if r.cost_basis_total:
+                        pos["total_gain_loss"] = live_value - r.cost_basis_total
+                except Exception:
+                    pos["live_price"] = None
+            positions.append(pos)
+
+        return {"positions": positions, "count": len(positions)}
+
+    async def _handle_get_portfolio_summary(self, input: dict) -> dict:
+        """Return portfolio summary with totals by account."""
+        from app.models.portfolio_position import PortfolioPosition
+
+        rows = self.db.query(PortfolioPosition).all()
+        if not rows:
+            return {"message": "No portfolio positions found."}
+
+        by_account = {}
+        for r in rows:
+            acct = by_account.setdefault(r.account_number, {
+                "account_name": r.account_name, "total_value": 0,
+                "cost_basis": 0, "day_gain_loss": 0, "positions": 0,
+            })
+            acct["total_value"] += r.current_value or 0
+            acct["cost_basis"] += r.cost_basis_total or 0
+            acct["day_gain_loss"] += r.today_gain_loss_dollar or 0
+            acct["positions"] += 1
+
+        grand_value = sum(a["total_value"] for a in by_account.values())
+        grand_cost = sum(a["cost_basis"] for a in by_account.values())
+        grand_day = sum(a["day_gain_loss"] for a in by_account.values())
+        grand_pnl = grand_value - grand_cost
+
+        return {
+            "total_value": round(grand_value, 2),
+            "total_pnl": round(grand_pnl, 2),
+            "total_pnl_pct": round((grand_pnl / grand_cost * 100) if grand_cost else 0, 2),
+            "day_gain_loss": round(grand_day, 2),
+            "accounts_count": len(by_account),
+        }

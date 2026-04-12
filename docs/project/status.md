@@ -1,12 +1,22 @@
 # Project Status
 
-**Last Updated:** 2026-04-05
+**Last Updated:** 2026-04-11
 
-## Current Status: Agent Harness Redesign (Complete)
+## Current Status: Portfolio Tracking (Complete)
 
-The AI agent harness has been redesigned around typed tool primitives, layered permissions, and session-scoped logging. The agent now has full CRUD access to watchlists and ETF dashboard, with write tools routed through user confirmation. Next focus: portfolio tracking, index pages, country pages.
+Portfolio tracking page implemented with brokerage CSV import (Fidelity format), live price overlay, multi-account views, and agent tools. Next focus: index pages, country pages, Schwab CSV support.
 
-### Latest Accomplishments (2026-04-05)
+### Latest Accomplishments (2026-04-11)
+- ✅ **Portfolio positions model** — `PortfolioPosition` with composite PK `(account_number, symbol)`, delete+replace import strategy
+- ✅ **Fidelity CSV parser** — Handles junk headers/footers, accounting negatives, currency/percent stripping
+- ✅ **Portfolio API** — `POST /import` (CSV upload), `GET /positions`, `DELETE /positions`
+- ✅ **Portfolio page** — Summary cards, account tabs, sortable 12-column table, live price overlay with green/grey dot indicators
+- ✅ **PortfolioRow + StockRow expansion** — Inline 6-tab detail panel (Chart, Fundamentals, Earnings, Analysts, Valuation, Insiders)
+- ✅ **portfolioStore.js** — Zustand store with parallel quote fetches, CSV import, account filtering
+- ✅ **Agent tools** — `get_portfolio_positions` (READ), `get_portfolio_summary` (READ) with live quotes and account breakdown
+- ✅ **Navigation** — `/portfolio` route + Briefcase icon in sidebar
+
+### Previous Accomplishments (2026-04-05)
 - ✅ **Tool Protocol** — `Tool` dataclass with READ/WRITE/DESTRUCTIVE classification, `ToolResult`, `ToolContext`, `ToolRegistry`
 - ✅ **Circuit Breaker** — Stops agent after 3 consecutive or 10 total tool failures
 - ✅ **Iteration Cap** — `MAX_ITERATIONS=15` prevents infinite agent loops
@@ -133,6 +143,13 @@ The AI agent harness has been redesigned around typed tool primitives, layered p
   - ✅ Upcoming calendar: earnings and dividends
   - ✅ Watchlist-filtered and market-wide views
   - ✅ Discover page with integrated calendar sidebar
+- ✅ **Portfolio Tracking**
+  - ✅ Brokerage CSV import (Fidelity format)
+  - ✅ Multi-account views with aggregate and per-account tabs
+  - ✅ Live price overlay (parallel quote fetches, green/grey dot indicators)
+  - ✅ Sortable 12-column positions table
+  - ✅ Inline StockRow expansion (6-tab detail panel)
+  - ✅ Agent tools (positions + summary with live quotes)
 - ✅ **ETF Dashboard**
   - ✅ ~180 preset ETFs across 6 categories (Indices, S&P Style, Sectors, Industries, Countries)
   - ✅ Technical indicators: ABC Rating, ATR%, ATRx, VARS percentile rank
@@ -196,6 +213,16 @@ The AI agent harness has been redesigned around typed tool primitives, layered p
 ## Milestone History
 
 ### Completed Milestones
+
+#### Milestone 12: Portfolio Tracking (Apr 11, 2026) ✅
+- New `/portfolio` page: brokerage CSV import with Fidelity format parsing
+- `PortfolioPosition` model: composite PK `(account_number, symbol)`, delete+replace import strategy
+- `portfolio_csv.py`: junk header/footer scanner, accounting negative conversion, currency/percent stripping
+- `routes/portfolio.py`: 3 endpoints (import, positions, delete)
+- `Portfolio.jsx`: summary cards (total value, day P&L, total P&L), account tabs, sortable 12-column table
+- `PortfolioRow.jsx`: collapsed portfolio columns + inline StockRow expansion (6-tab detail)
+- `portfolioStore.js`: Zustand store with parallel live quote overlay, CSV import, account filtering
+- Agent tools: `get_portfolio_positions` (READ), `get_portfolio_summary` (READ)
 
 #### Milestone 10: ETF Dashboard (Mar 16, 2026) ✅
 - New `/etf` page: preset screener for ~180 ETFs across 6 categories + Custom group

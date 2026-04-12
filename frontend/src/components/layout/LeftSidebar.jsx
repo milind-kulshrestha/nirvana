@@ -6,6 +6,7 @@ import {
   BarChart3,
   Compass,
   PieChart,
+  Briefcase,
   Settings,
   PanelLeftClose,
   PanelLeftOpen,
@@ -17,6 +18,7 @@ const NAV_ITEMS = [
   { label: 'Watchlists', icon: BarChart3, path: '/watchlists', group: 'market' },
   { label: 'Discover', icon: Compass, path: '/discover', group: 'market' },
   { label: 'ETF', icon: PieChart, path: '/etf', group: 'market' },
+  { label: 'Portfolio', icon: Briefcase, path: '/portfolio', group: 'market' },
 ];
 
 const BOTTOM_ITEMS = [

@@ -429,6 +429,112 @@ async def handle_remove_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
     return ToolResult(output={"symbol": symbol, "status": "removed"})
 
 
+async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolResult:
+    """Return portfolio positions with live quotes."""
+    from app.models.portfolio_position import PortfolioPosition
+
+    query = ctx.db.query(PortfolioPosition)
+    account_number = input.get("account_number")
+    if account_number:
+        query = query.filter(PortfolioPosition.account_number == account_number)
+    rows = query.order_by(PortfolioPosition.account_number, PortfolioPosition.symbol).all()
+
+    if not rows:
+        return ToolResult(output={"positions": [], "message": "No portfolio positions found. Import a brokerage CSV first."})
+
+    positions = []
+    for r in rows:
+        pos = {
+            "account_number": r.account_number,
+            "account_name": r.account_name,
+            "symbol": r.symbol,
+            "description": r.description,
+            "position_type": r.position_type,
+            "quantity": r.quantity,
+            "cost_basis_total": r.cost_basis_total,
+            "avg_cost_basis": r.avg_cost_basis,
+            "current_value": r.current_value,
+        }
+        # Try to get live quote for tradeable positions
+        ptype = (r.position_type or "").lower()
+        if "cash" not in ptype and "money market" not in ptype and r.symbol and "**" not in r.symbol:
+            try:
+                quote = get_quote(r.symbol)
+                live_price = quote.get("price", 0)
+                qty = r.quantity or 0
+                live_value = qty * live_price
+                pos["live_price"] = live_price
+                pos["live_value"] = live_value
+                if r.cost_basis_total:
+                    pos["total_gain_loss"] = live_value - r.cost_basis_total
+                    pos["total_gain_loss_pct"] = ((live_value - r.cost_basis_total) / r.cost_basis_total) * 100
+            except Exception:
+                pos["live_price"] = None
+        positions.append(pos)
+
+    accounts = list({r.account_number: r.account_name for r in rows}.items())
+    return ToolResult(output={
+        "accounts": [{"number": n, "name": nm} for n, nm in accounts],
+        "positions": positions,
+        "count": len(positions),
+    })
+
+
+async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolResult:
+    """Return portfolio summary with totals by account."""
+    from app.models.portfolio_position import PortfolioPosition
+
+    rows = ctx.db.query(PortfolioPosition).all()
+    if not rows:
+        return ToolResult(output={"message": "No portfolio positions found. Import a brokerage CSV first."})
+
+    # Group by account
+    by_account = {}
+    for r in rows:
+        acct = by_account.setdefault(r.account_number, {
+            "account_name": r.account_name,
+            "total_value": 0,
+            "cost_basis": 0,
+            "day_gain_loss": 0,
+            "positions": 0,
+        })
+        acct["total_value"] += r.current_value or 0
+        acct["cost_basis"] += r.cost_basis_total or 0
+        acct["day_gain_loss"] += r.today_gain_loss_dollar or 0
+        acct["positions"] += 1
+
+    summary_accounts = []
+    grand_value = 0
+    grand_cost = 0
+    grand_day = 0
+    for num, acct in by_account.items():
+        total_pnl = acct["total_value"] - acct["cost_basis"]
+        total_pnl_pct = (total_pnl / acct["cost_basis"] * 100) if acct["cost_basis"] else 0
+        summary_accounts.append({
+            "account_number": num,
+            "account_name": acct["account_name"],
+            "total_value": round(acct["total_value"], 2),
+            "total_pnl": round(total_pnl, 2),
+            "total_pnl_pct": round(total_pnl_pct, 2),
+            "day_gain_loss": round(acct["day_gain_loss"], 2),
+            "positions_count": acct["positions"],
+        })
+        grand_value += acct["total_value"]
+        grand_cost += acct["cost_basis"]
+        grand_day += acct["day_gain_loss"]
+
+    grand_pnl = grand_value - grand_cost
+    grand_pnl_pct = (grand_pnl / grand_cost * 100) if grand_cost else 0
+
+    return ToolResult(output={
+        "total_value": round(grand_value, 2),
+        "total_pnl": round(grand_pnl, 2),
+        "total_pnl_pct": round(grand_pnl_pct, 2),
+        "day_gain_loss": round(grand_day, 2),
+        "accounts": summary_accounts,
+    })
+
+
 async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
     """Load and return skill content for the agent to follow."""
     skill_name = input.get("skill", "")
@@ -477,6 +583,8 @@ def build_builtin_registry() -> ToolRegistry:
         ("get_etf_holdings", handle_get_etf_holdings, ToolClassification.READ),
         ("add_etf_symbol", handle_add_etf_symbol, ToolClassification.WRITE),
         ("remove_etf_symbol", handle_remove_etf_symbol, ToolClassification.WRITE),
+        ("get_portfolio_positions", handle_get_portfolio_positions, ToolClassification.READ),
+        ("get_portfolio_summary", handle_get_portfolio_summary, ToolClassification.READ),
     ]
 
     for name, handler, classification in tool_specs:

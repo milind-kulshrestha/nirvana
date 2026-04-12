@@ -39,6 +39,7 @@ frontend/src/
 │   │   └── ContextChips.jsx       # Display attached contexts
 │   ├── CommandPalette.jsx  # ⌘K command launcher
 │   ├── ErrorBoundary.jsx   # Error boundary wrapper
+│   ├── PortfolioRow.jsx    # Portfolio position row with StockRow expansion
 │   ├── StockRow.jsx        # Stock display with 6-tab expandable detail
 │   ├── CandlestickChart.jsx # TradingView Lightweight Charts
 │   ├── SendToAIButton.jsx  # Context capture button
@@ -50,6 +51,7 @@ frontend/src/
 │   ├── WatchlistDetail.jsx # Watchlist view with stocks
 │   ├── Discover.jsx        # Market movers (gainers/losers/active)
 │   ├── ETFDashboard.jsx    # ETF screening dashboard
+│   ├── Portfolio.jsx       # Portfolio tracking (CSV import, live overlay)
 │   └── Settings.jsx        # API keys & preferences
 ├── stores/
 │   ├── authStore.js        # Zustand auth state
@@ -57,6 +59,7 @@ frontend/src/
 │   ├── aiContextStore.js   # Context chips + component registry
 │   ├── canvasStore.js      # Canvas blocks state
 │   ├── layoutStore.js      # Panel visibility state
+│   ├── portfolioStore.js   # Portfolio positions + live quotes
 │   ├── chatStore.js        # Chat UI state
 │   └── etfStore.js         # ETF dashboard state
 ├── hooks/
