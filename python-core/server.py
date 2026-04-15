@@ -1,93 +1,46 @@
-"""
-Sidecar wrapper for the Nirvana FastAPI backend.
+"""Nirvana Python backend sidecar entry point.
 
-Launched by Tauri to run the Python backend as a child process.
-Binds to 127.0.0.1:6900 (localhost only) in single-user desktop mode.
-
-Usage:
-    python python-core/server.py          # from project root
-    python server.py                      # from python-core/
-
-Tauri will launch this script and watch stdout for the readiness signal:
-    NIRVANA_BACKEND_READY
+Launched by the Tauri shell plugin. Starts the FastAPI server on port 6900
+in single-user (desktop) mode and prints the NIRVANA_BACKEND_READY sentinel
+so the Rust host knows the backend is accepting connections.
 """
 
 import os
-import signal
 import sys
 
-# ---------------------------------------------------------------------------
-# 1. Path setup  --  ensure the backend package is importable regardless of
-#    the working directory Tauri uses when spawning this process.
-# ---------------------------------------------------------------------------
-_this_dir = os.path.dirname(os.path.abspath(__file__))
-_project_root = os.path.dirname(_this_dir)
-_backend_dir = os.path.join(_project_root, "backend")
+# Ensure the backend package is importable.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BACKEND = os.path.join(ROOT, "backend")
+if BACKEND not in sys.path:
+    sys.path.insert(0, BACKEND)
 
-if _backend_dir not in sys.path:
-    sys.path.insert(0, _backend_dir)
-
-# ---------------------------------------------------------------------------
-# 2. Environment defaults  --  set *before* any backend module is imported
-#    so that app.config.Settings picks them up.
-# ---------------------------------------------------------------------------
+# Desktop mode defaults.
 os.environ.setdefault("SINGLE_USER_MODE", "true")
-os.environ.setdefault(
-    "DATABASE_URL",
-    "sqlite:///" + os.path.join(os.path.expanduser("~"), ".nirvana", "nirvana.db"),
-)
-# Allow the Tauri frontend (dev + production) to reach the API.
-os.environ.setdefault("CORS_ORIGINS", "http://localhost:5173,tauri://localhost,https://tauri.localhost")
 
-# ---------------------------------------------------------------------------
-# 3. Configuration
-# ---------------------------------------------------------------------------
-HOST = "127.0.0.1"
-PORT = int(os.environ.get("NIRVANA_PORT", "6900"))
+import uvicorn  # noqa: E402
 
 
-def _handle_signal(signum, _frame):
-    """Graceful shutdown on SIGINT / SIGTERM."""
-    print(f"\n[nirvana-sidecar] Received signal {signum}, shutting down...")
-    sys.exit(0)
+class _ReadyFilter:
+    """Uvicorn log filter that emits the ready sentinel once."""
 
+    _sent = False
 
-def main():
-    """Start the uvicorn server."""
-    import uvicorn  # imported here so path/env setup is done first
-
-    # Register signal handlers for graceful shutdown from Tauri.
-    signal.signal(signal.SIGINT, _handle_signal)
-    signal.signal(signal.SIGTERM, _handle_signal)
-
-    print(f"[nirvana-sidecar] Starting backend on {HOST}:{PORT}")
-    print(f"[nirvana-sidecar] SINGLE_USER_MODE={os.environ.get('SINGLE_USER_MODE')}")
-    print(f"[nirvana-sidecar] DATABASE_URL={os.environ.get('DATABASE_URL')}")
-
-    # Uvicorn config -- run programmatically so we can hook the startup event.
-    config = uvicorn.Config(
-        "app.main:app",
-        host=HOST,
-        port=PORT,
-        log_level="info",
-        # Disable reload in production sidecar; Tauri manages the lifecycle.
-        reload=False,
-    )
-    server = uvicorn.Server(config)
-
-    # Patch the startup handler to emit the readiness signal *after* the
-    # ASGI app (and its @on_event("startup") hooks) have finished.
-    _original_startup = server.startup
-
-    async def _startup_with_signal(*args, **kwargs):
-        await _original_startup(*args, **kwargs)
-        # This line is the readiness signal that Tauri watches for on stdout.
-        print("NIRVANA_BACKEND_READY", flush=True)
-
-    server.startup = _startup_with_signal
-
-    server.run()
+    def filter(self, record):
+        if not self._sent and "Started server process" in record.getMessage():
+            self._sent = True
+            # Flush so the Rust host sees the line immediately.
+            print("NIRVANA_BACKEND_READY", flush=True)
+        return True
 
 
 if __name__ == "__main__":
-    main()
+    import logging
+
+    logging.getLogger("uvicorn").addFilter(_ReadyFilter())
+
+    uvicorn.run(
+        "app.main:app",
+        host="127.0.0.1",
+        port=6900,
+        log_level="info",
+    )
