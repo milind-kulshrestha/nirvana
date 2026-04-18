@@ -111,7 +111,13 @@ async def handle_get_watchlist_items(input: dict, ctx: ToolContext) -> ToolResul
             items.append({"symbol": item.symbol, **quote})
         except Exception:
             items.append({"symbol": item.symbol, "error": "Failed to fetch quote"})
-    return ToolResult(output=items)
+
+    return ToolResult(output=wrap_market_result(
+        data=items,
+        symbol="watchlist",
+        source="fmp",
+        ttl_seconds=_QUOTE_TTL_SECONDS,
+    ))
 
 
 async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
@@ -119,7 +125,15 @@ async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
     symbol = input["symbol"].upper()
     try:
         history = get_history(symbol)
-        return ToolResult(output={"symbol": symbol, "data": history, "count": len(history)})
+        data = {"symbol": symbol, "data": history, "count": len(history)}
+        fetched_at = _get_market_fetched_at(symbol, "quote")
+        return ToolResult(output=wrap_market_result(
+            data=data,
+            symbol=symbol,
+            source="fmp",
+            ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
+            fetched_at=fetched_at,
+        ))
     except (SymbolNotFoundError, OpenBBTimeoutError) as e:
         return ToolResult(error=str(e))
 
@@ -401,7 +415,12 @@ async def handle_get_etf_snapshot(input: dict, ctx: ToolContext) -> ToolResult:
         snapshot = get_etf_snapshot()
         if snapshot is None:
             return ToolResult(output={"groups": {}, "built_at": None, "message": "No ETF snapshot available yet"})
-        return ToolResult(output=snapshot)
+        return ToolResult(output=wrap_market_result(
+            data=snapshot,
+            symbol="etf_dashboard",
+            source="cache",
+            ttl_seconds=_QUOTE_TTL_SECONDS,
+        ))
     except Exception as e:
         return ToolResult(error=str(e))
 
@@ -418,12 +437,22 @@ async def handle_get_etf_holdings(input: dict, ctx: ToolContext) -> ToolResult:
 
         cached = get_etf_holdings(symbol)
         if cached is not None:
-            return ToolResult(output=cached)
+            return ToolResult(output=wrap_market_result(
+                data=cached,
+                symbol=symbol,
+                source="cache",
+                ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
+            ))
 
         data = await asyncio.to_thread(fetch_etf_holdings_sync, symbol)
         if data:
             save_etf_holdings(symbol, data)
-        return ToolResult(output=data or {"message": f"No holdings data for {symbol}"})
+        return ToolResult(output=wrap_market_result(
+            data=data or {"message": f"No holdings data for {symbol}"},
+            symbol=symbol,
+            source="fmp",
+            ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
+        ))
     except Exception as e:
         return ToolResult(error=str(e))
 
@@ -500,11 +529,17 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
         positions.append(pos)
 
     accounts = list({r.account_number: r.account_name for r in rows}.items())
-    return ToolResult(output={
+    data = {
         "accounts": [{"number": n, "name": nm} for n, nm in accounts],
         "positions": positions,
         "count": len(positions),
-    })
+    }
+    return ToolResult(output=wrap_market_result(
+        data=data,
+        symbol="portfolio",
+        source="fmp",
+        ttl_seconds=_QUOTE_TTL_SECONDS,
+    ))
 
 
 async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolResult:
