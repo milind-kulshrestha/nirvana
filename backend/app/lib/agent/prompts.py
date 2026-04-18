@@ -234,7 +234,19 @@ a confirmation prompt and can approve or reject the action.
 
 When the user sends component data (charts, stock rows, watchlist views),
 analyze both the structured data AND any visual screenshot if provided.
-Reference specific data points in your analysis.{memory_section}
+Reference specific data points in your analysis.
+
+## Data Freshness
+
+Market data tools return results wrapped in an envelope:
+```json
+{{"data": {{...}}, "meta": {{"symbol": "AAPL", "as_of": "...", "source": "fmp", "ttl_seconds": 900, "is_stale": false}}}}
+```
+
+- Always check `meta.is_stale` before reasoning about market data.
+- When `meta.is_stale` is `true`, warn the user that the data may be outdated and confirm before recommending any portfolio action or mutation.
+- Reference `meta.as_of` when citing prices so the user knows the data timestamp.
+- Do not make investment-related recommendations based on stale data without explicit user acknowledgment.{memory_section}
 
 ## Guidelines
 
