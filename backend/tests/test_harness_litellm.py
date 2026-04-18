@@ -36,6 +36,8 @@ async def test_stream_yields_token_and_done():
             agent.system_prompt = "You are helpful."
             agent.skill_manager = MagicMock()
             agent.skill_manager.get_skills_for_prompt.return_value = ""
+            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+            agent.config = DEFAULT_HARNESS_CONFIG
 
             from app.lib.agent.tool_registry import ToolRegistry
             from app.lib.agent.tool_protocol import ToolContext
@@ -54,8 +56,9 @@ async def test_stream_yields_token_and_done():
 
 @pytest.mark.asyncio
 async def test_agent_stops_after_max_iterations():
-    """Agent loop should stop after MAX_ITERATIONS even if model keeps calling tools."""
-    from app.lib.agent.harness import InvestmentAgent, MAX_ITERATIONS
+    """Agent loop should stop after max_iterations even if model keeps calling tools."""
+    from app.lib.agent.harness import InvestmentAgent
+    from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
 
     call_count = 0
 
@@ -88,6 +91,8 @@ async def test_agent_stops_after_max_iterations():
             agent.system_prompt = "You are helpful."
             agent.skill_manager = MagicMock()
             agent.skill_manager.get_skills_for_prompt.return_value = ""
+            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+            agent.config = DEFAULT_HARNESS_CONFIG
 
             from app.lib.agent.tool_registry import ToolRegistry
             from app.lib.agent.tool_protocol import Tool, ToolContext, ToolClassification, ToolResult
@@ -108,6 +113,24 @@ async def test_agent_stops_after_max_iterations():
             async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
                 events.append(event)
 
-    assert call_count <= MAX_ITERATIONS
+    assert call_count <= DEFAULT_HARNESS_CONFIG.max_iterations
     error_events = [e for e in events if e["type"] == "error"]
     assert any("iteration limit" in e["message"].lower() for e in error_events)
+
+
+def test_harness_loads_permissions_from_config():
+    """InvestmentAgent should load permissions_config from config_manager."""
+    from app.lib.agent.harness import InvestmentAgent
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    fake_config = {"permissions": {"deny": ["get_quote"]}, "fmp_api_key": "x"}
+
+    with patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]):
+        with patch("app.lib.config_manager.config_manager") as mock_cm:
+            mock_cm.get_all.return_value = fake_config
+            agent = InvestmentAgent(user_id=1, db=db)
+
+    assert agent.config.permissions_config == fake_config

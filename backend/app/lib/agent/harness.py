@@ -59,6 +59,17 @@ class InvestmentAgent:
         self.model = model if model and model in MODEL_IDS else DEFAULT_MODEL
         self.config = config or DEFAULT_HARNESS_CONFIG
 
+        # Load user permission config from ~/.nirvana/config.json
+        if not self.config.permissions_config:
+            try:
+                from app.lib.config_manager import config_manager
+                user_config = config_manager.get_all()
+                if user_config.get("permissions"):
+                    from dataclasses import replace
+                    self.config = replace(self.config, permissions_config=user_config)
+            except Exception:
+                pass  # Config unavailable — use defaults
+
         self.skill_manager = SkillManager(db, user_id)
         self.registry = build_builtin_registry()
         self.tool_context = ToolContext(
