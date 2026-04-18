@@ -39,7 +39,7 @@ def init_db():
     from app.models import (
         User, Watchlist, WatchlistItem, Conversation,
         Message, MemoryFact, PendingAction, Skill, EtfCustomSymbol,
-        PortfolioPosition,
+        PortfolioPosition, StateLog,
     )
     Base.metadata.create_all(bind=engine)
 

@@ -9,6 +9,7 @@ from app.models.pending_action import PendingAction
 from app.models.skill import Skill
 from app.models.etf_custom_symbol import EtfCustomSymbol
 from app.models.portfolio_position import PortfolioPosition
+from app.models.state_log import StateLog
 
 __all__ = [
     "User",
@@ -21,4 +22,5 @@ __all__ = [
     "Skill",
     "EtfCustomSymbol",
     "PortfolioPosition",
+    "StateLog",
 ]
