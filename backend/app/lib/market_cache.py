@@ -167,6 +167,22 @@ def cache_quote(symbol: str, data: dict[str, Any]) -> None:
     )
 
 
+def get_quote_fetched_at(symbol: str) -> datetime | None:
+    """Return the fetched_at timestamp for a cached quote, ignoring TTL.
+
+    Used by the MarketEnvelope to compute data freshness.
+    Returns a timezone-aware UTC datetime, or None if not cached.
+    """
+    conn = _get_connection()
+    result = conn.execute(
+        "SELECT fetched_at FROM quotes_cache WHERE symbol = ?",
+        [symbol.upper()],
+    ).fetchone()
+    if result is None:
+        return None
+    return result[0].replace(tzinfo=timezone.utc)
+
+
 # ---------------------------------------------------------------------------
 # Daily price history cache
 # ---------------------------------------------------------------------------
@@ -268,6 +284,22 @@ def cache_fundamentals(symbol: str, data: dict[str, Any]) -> None:
         """,
         [symbol.upper(), json.dumps(data), now],
     )
+
+
+def get_fundamentals_fetched_at(symbol: str) -> datetime | None:
+    """Return the fetched_at timestamp for cached fundamentals, ignoring TTL.
+
+    Used by the MarketEnvelope to compute data freshness.
+    Returns a timezone-aware UTC datetime, or None if not cached.
+    """
+    conn = _get_connection()
+    result = conn.execute(
+        "SELECT fetched_at FROM fundamentals WHERE symbol = ?",
+        [symbol.upper()],
+    ).fetchone()
+    if result is None:
+        return None
+    return result[0].replace(tzinfo=timezone.utc)
 
 
 # ---------------------------------------------------------------------------
