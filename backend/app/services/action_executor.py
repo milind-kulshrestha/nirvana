@@ -35,6 +35,17 @@ class ActionExecutor:
 
         try:
             result = handler(action.action_payload)
+            from app.lib.agent.state_log import record as log_record
+            log_record(
+                self.db,
+                user_id=self.user_id,
+                conversation_id=action.conversation_id,
+                action_type=action.action_type,
+                before_snapshot=None,
+                after_snapshot=result,
+                pending_action_id=action.id,
+                source="action_executor",
+            )
             action.status = "executed"
             action.resolved_at = datetime.utcnow()
             self.db.commit()
@@ -136,6 +147,17 @@ class ActionExecutor:
 
         try:
             result = await tool.handler(tool_input, ctx)
+            from app.lib.agent.state_log import record as log_record
+            log_record(
+                self.db,
+                user_id=self.user_id,
+                conversation_id=action.conversation_id,
+                action_type=action.action_type,
+                before_snapshot=None,
+                after_snapshot=str(result),
+                pending_action_id=action.id,
+                source="action_executor",
+            )
             action.status = "executed"
             action.resolved_at = datetime.utcnow()
             self.db.commit()
