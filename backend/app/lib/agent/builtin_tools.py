@@ -11,6 +11,7 @@ from pathlib import Path
 
 from app.lib.agent.tool_protocol import Tool, ToolResult, ToolClassification, ToolContext
 from app.lib.agent.tool_registry import ToolRegistry
+from app.lib.agent.market_envelope import wrap_market_result
 from app.models.watchlist import Watchlist
 from app.models.watchlist_item import WatchlistItem
 from app.models.pending_action import PendingAction
@@ -30,6 +31,24 @@ def _get_readonly_connection():
     return duckdb.connect(str(_DB_PATH), read_only=True)
 
 
+# TTL constants matching market_cache.py
+_QUOTE_TTL_SECONDS = 900           # 15 minutes
+_FUNDAMENTALS_TTL_SECONDS = 86400  # 24 hours
+
+
+def _get_market_fetched_at(symbol: str, cache_type: str = "quote") -> datetime | None:
+    """Look up when market data was last fetched from cache."""
+    try:
+        if cache_type == "quote":
+            from app.lib.market_cache import get_quote_fetched_at
+            return get_quote_fetched_at(symbol)
+        else:
+            from app.lib.market_cache import get_fundamentals_fetched_at
+            return get_fundamentals_fetched_at(symbol)
+    except Exception:
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Handlers
 # ---------------------------------------------------------------------------
@@ -40,7 +59,15 @@ async def handle_get_quote(input: dict, ctx: ToolContext) -> ToolResult:
     try:
         quote = get_quote(symbol)
         ma200 = get_ma_200(symbol)
-        return ToolResult(output={**quote, "symbol": symbol, "ma_200": ma200})
+        data = {**quote, "symbol": symbol, "ma_200": ma200}
+        fetched_at = _get_market_fetched_at(symbol, "quote")
+        return ToolResult(output=wrap_market_result(
+            data=data,
+            symbol=symbol,
+            source="fmp",
+            ttl_seconds=_QUOTE_TTL_SECONDS,
+            fetched_at=fetched_at,
+        ))
     except (SymbolNotFoundError, OpenBBTimeoutError) as e:
         return ToolResult(error=str(e))
 
