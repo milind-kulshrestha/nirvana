@@ -66,8 +66,10 @@ async def test_get_quote_handler(ctx):
         with patch("app.lib.agent.builtin_tools.get_ma_200", return_value=145.0):
             result = await tool.handler({"symbol": "AAPL"}, ctx)
     assert not result.is_error
-    assert result.output["price"] == 150.0
-    assert result.output["ma_200"] == 145.0
+    assert result.output["data"]["price"] == 150.0
+    assert result.output["data"]["ma_200"] == 145.0
+    assert result.output["meta"]["symbol"] == "AAPL"
+    assert "is_stale" in result.output["meta"]
 
 
 @pytest.mark.asyncio
