@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.lib.agent.circuit_breaker import CircuitBreaker
+from app.lib.agent.config import DEFAULT_HARNESS_CONFIG, HarnessConfig
 from app.lib.agent.prompts import build_system_prompt, build_iteration_prompt
 from app.lib.agent.scratchpad import Scratchpad
 from app.lib.agent.builtin_tools import build_builtin_registry
@@ -23,13 +24,6 @@ from app.models.memory_fact import MemoryFact
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
-
-# Context management constants (matching Dexter exactly)
-CONTEXT_THRESHOLD = 100_000    # tokens; trigger context clearing
-KEEP_TOOL_USES = 5             # most recent results to keep at threshold
-MAX_OVERFLOW_RETRIES = 2       # on hard context overflow errors
-OVERFLOW_KEEP_TOOL_USES = 3   # keep even fewer on hard overflow
-MAX_ITERATIONS = 15            # hard cap on agent loop iterations
 
 
 def _get_api_key_for_model(model_id: str) -> str | None:
@@ -51,11 +45,19 @@ def _get_api_key_for_model(model_id: str) -> str | None:
 class InvestmentAgent:
     """Manages agent lifecycle for a user session."""
 
-    def __init__(self, user_id: int, db: Session, conversation_id: int | None = None, model: str | None = None):
+    def __init__(
+        self,
+        user_id: int,
+        db: Session,
+        conversation_id: int | None = None,
+        model: str | None = None,
+        config: HarnessConfig | None = None,
+    ):
         self.user_id = user_id
         self.db = db
         self.conversation_id = conversation_id
         self.model = model if model and model in MODEL_IDS else DEFAULT_MODEL
+        self.config = config or DEFAULT_HARNESS_CONFIG
 
         self.skill_manager = SkillManager(db, user_id)
         self.registry = build_builtin_registry()
@@ -69,6 +71,41 @@ class InvestmentAgent:
         memory_facts = self._get_memory_facts()
         available_skills = self.skill_manager.get_skills_for_prompt()
         self.system_prompt = build_system_prompt(memory_facts, available_skills)
+
+    def _log_extra(self, iteration: int | None = None) -> dict:
+        """Structured logging context attached to every harness log record."""
+        extra = {
+            "user_id": self.user_id,
+            "conversation_id": self.conversation_id,
+        }
+        if iteration is not None:
+            extra["iteration"] = iteration
+        return extra
+
+    async def _assemble_tool_pool(self) -> None:
+        """Merge external MCP tools then freeze the registry (IP5 invariant).
+
+        Called once per stream_response invocation. After this, the tool pool
+        is immutable for the remainder of the session.
+        """
+        if self.registry.is_frozen:
+            return
+        fmp_tools = await fmp_mcp.get_tools()
+        if fmp_tools:
+            from app.lib.agent.tool_protocol import Tool, ToolClassification
+            external = []
+            for t in fmp_tools:
+                async def _fmp_handler(input, ctx, _name=t["name"]):
+                    raw = await fmp_mcp.call_tool(_name, input)
+                    return ToolResult(output=raw)
+                external.append(Tool(
+                    name=t["name"], description=t.get("description", ""),
+                    input_schema=t.get("input_schema", {}),
+                    classification=ToolClassification.READ,
+                    handler=_fmp_handler,
+                ))
+            self.registry.merge(external)
+        self.registry.freeze()
 
     def _get_memory_facts(self) -> list[dict]:
         """Get user's memory facts for system prompt injection."""
@@ -91,7 +128,7 @@ class InvestmentAgent:
         kwargs: dict = {
             "model": self.model,
             "messages": openai_messages,
-            "max_tokens": 4096,
+            "max_tokens": self.config.max_tokens_per_reply,
             "stream": True,
         }
         if api_key:
@@ -117,22 +154,8 @@ class InvestmentAgent:
         - {"type": "done", "content": "...", "usage": {...}}
         - {"type": "error", "message": "..."}
         """
-        # Merge native tools with any FMP MCP tools that are available
-        fmp_tools = await fmp_mcp.get_tools()
-        if fmp_tools:
-            from app.lib.agent.tool_protocol import Tool, ToolClassification
-            external = []
-            for t in fmp_tools:
-                async def _fmp_handler(input, ctx, _name=t["name"]):
-                    raw = await fmp_mcp.call_tool(_name, input)
-                    return ToolResult(output=raw)
-                external.append(Tool(
-                    name=t["name"], description=t.get("description", ""),
-                    input_schema=t.get("input_schema", {}),
-                    classification=ToolClassification.READ,
-                    handler=_fmp_handler,
-                ))
-            self.registry.merge(external)
+        # Assemble external tools then freeze the pool for the session (IP5).
+        await self._assemble_tool_pool()
         all_tool_schemas = self.registry.to_api_schemas()
 
         # Extract query from last user message
@@ -153,9 +176,12 @@ class InvestmentAgent:
         current_prompt = query_text  # iteration 1: raw query
         overflow_retries = 0
         iteration = 0
-        tool_breaker = CircuitBreaker(max_consecutive=3, max_total=10)
+        tool_breaker = CircuitBreaker(
+            max_consecutive=self.config.tool_breaker_max_consecutive,
+            max_total=self.config.tool_breaker_max_total,
+        )
 
-        while iteration < MAX_ITERATIONS:
+        while iteration < self.config.max_iterations:
             iteration += 1
             full_response_text = ""
 
@@ -199,10 +225,14 @@ class InvestmentAgent:
                         response_cost = hidden.get("response_cost")
 
             except litellm.ContextWindowExceededError as e:
-                if overflow_retries < MAX_OVERFLOW_RETRIES:
+                if overflow_retries < self.config.max_overflow_retries:
                     overflow_retries += 1
-                    logger.warning(f"Context overflow (retry {overflow_retries}): {e}")
-                    scratchpad.clear_oldest_tool_results(OVERFLOW_KEEP_TOOL_USES)
+                    logger.warning(
+                        "Context overflow (retry %d): %s",
+                        overflow_retries, e,
+                        extra=self._log_extra(iteration),
+                    )
+                    scratchpad.clear_oldest_tool_results(self.config.overflow_keep_tool_uses)
                     current_prompt = build_iteration_prompt(
                         query_text,
                         scratchpad.get_tool_results(),
@@ -213,6 +243,7 @@ class InvestmentAgent:
                     yield {"type": "error", "message": f"Context overflow after retries: {str(e)}"}
                     return
             except Exception as e:
+                logger.exception("API error", extra=self._log_extra(iteration))
                 yield {"type": "error", "message": f"API error: {str(e)}"}
                 return
 
@@ -250,7 +281,10 @@ class InvestmentAgent:
                 if tool_name == "skill":
                     skill_name = tool_input.get("skill", "")
                     if scratchpad.has_executed_skill(skill_name):
-                        logger.debug(f"Skipping already-executed skill: {skill_name}")
+                        logger.debug(
+                            "Skipping already-executed skill: %s", skill_name,
+                            extra=self._log_extra(iteration),
+                        )
                         continue
 
                 # Soft limit check
@@ -268,48 +302,72 @@ class InvestmentAgent:
                 if tool is None:
                     result = json.dumps({"error": f"Unknown tool: {tool_name}"})
                     tool_breaker.record_failure()
-                elif not tool.is_read_only and tool_name != "propose_action":
-                    # WRITE/DESTRUCTIVE tool → route through confirmation (P3)
-                    from app.models.pending_action import PendingAction
-                    try:
-                        action = PendingAction(
-                            user_id=self.tool_context.user_id,
-                            conversation_id=self.tool_context.conversation_id,
-                            action_type=tool_name,
-                            action_payload={"tool_input": tool_input},
-                            status="pending",
-                        )
-                        self.tool_context.db.add(action)
-                        self.tool_context.db.commit()
-                        self.tool_context.db.refresh(action)
-
-                        yield {
-                            "type": "action_proposed",
-                            "action_id": action.id,
-                            "action_type": tool_name,
-                            "description": f"Agent wants to: {tool_name} with {json.dumps(tool_input)}",
-                        }
-                        result = json.dumps({
-                            "status": "pending_confirmation",
-                            "message": f"Action proposed (ID: {action.id}). Waiting for user confirmation.",
-                        })
-                        tool_breaker.record_success()
-                    except Exception as tool_err:
-                        tool_breaker.record_failure()
-                        result = json.dumps({"error": str(tool_err)})
-                        logger.warning(f"Failed to propose action for {tool_name}: {tool_err}")
+                    yield {
+                        "type": "permission_decision",
+                        "tool": tool_name,
+                        "decision": "deny",
+                        "source": "unknown_tool",
+                    }
                 else:
-                    # READ tool or propose_action — execute immediately
-                    try:
-                        if tool_name == "propose_action" and self.conversation_id:
-                            tool_input["_conversation_id"] = self.conversation_id
-                        result_obj = await tool.handler(tool_input, self.tool_context)
-                        result = str(result_obj)
-                        tool_breaker.record_success()
-                    except Exception as tool_err:
-                        tool_breaker.record_failure()
-                        result = json.dumps({"error": str(tool_err)})
-                        logger.warning(f"Tool {tool_name} failed: {tool_err}")
+                    from app.lib.agent.permissions import resolve as resolve_permission, Allow, Ask, Deny
+                    decision = resolve_permission(tool, tool_input, config=self.config.permissions_config)
+
+                    yield {
+                        "type": "permission_decision",
+                        "tool": tool_name,
+                        "decision": "allow" if isinstance(decision, Allow) else ("ask" if isinstance(decision, Ask) else "deny"),
+                        "source": decision.source,
+                    }
+
+                    if isinstance(decision, Deny):
+                        result = json.dumps({"error": f"Tool denied: {decision.message}"})
+                    elif isinstance(decision, Ask):
+                        from app.models.pending_action import PendingAction
+                        try:
+                            action = PendingAction(
+                                user_id=self.tool_context.user_id,
+                                conversation_id=self.tool_context.conversation_id,
+                                action_type=tool_name,
+                                action_payload={"tool_input": tool_input},
+                                status="pending",
+                            )
+                            self.tool_context.db.add(action)
+                            self.tool_context.db.commit()
+                            self.tool_context.db.refresh(action)
+
+                            yield {
+                                "type": "action_proposed",
+                                "action_id": action.id,
+                                "action_type": tool_name,
+                                "description": f"Agent wants to: {tool_name} with {json.dumps(tool_input)}",
+                            }
+                            result = json.dumps({
+                                "status": "pending_confirmation",
+                                "message": f"Action proposed (ID: {action.id}). Waiting for user confirmation.",
+                            })
+                            tool_breaker.record_success()
+                        except Exception as tool_err:
+                            tool_breaker.record_failure()
+                            result = json.dumps({"error": str(tool_err)})
+                            logger.warning(
+                                "Failed to propose action for %s: %s", tool_name, tool_err,
+                                extra=self._log_extra(iteration),
+                            )
+                    else:
+                        # Allow — execute immediately
+                        try:
+                            if tool_name == "propose_action" and self.conversation_id:
+                                tool_input["_conversation_id"] = self.conversation_id
+                            result_obj = await tool.handler(tool_input, self.tool_context)
+                            result = str(result_obj)
+                            tool_breaker.record_success()
+                        except Exception as tool_err:
+                            tool_breaker.record_failure()
+                            result = json.dumps({"error": str(tool_err)})
+                            logger.warning(
+                                "Tool %s failed: %s", tool_name, tool_err,
+                                extra=self._log_extra(iteration),
+                            )
 
                 # Record in scratchpad
                 scratchpad.record_tool_call(tool_name, query_arg)
@@ -347,13 +405,13 @@ class InvestmentAgent:
                 return
 
             # Context threshold management
-            if scratchpad.estimate_tokens(self.system_prompt, query_text, model=self.model) > CONTEXT_THRESHOLD:
-                cleared = scratchpad.clear_oldest_tool_results(KEEP_TOOL_USES)
+            if scratchpad.estimate_tokens(self.system_prompt, query_text, model=self.model) > self.config.context_threshold:
+                cleared = scratchpad.clear_oldest_tool_results(self.config.keep_tool_uses)
                 if cleared > 0:
                     yield {
                         "type": "context_cleared",
                         "cleared_count": cleared,
-                        "kept_count": KEEP_TOOL_USES,
+                        "kept_count": self.config.keep_tool_uses,
                     }
 
             # Rebuild iteration prompt with accumulated tool results
@@ -364,12 +422,15 @@ class InvestmentAgent:
             )
             overflow_retries = 0  # reset on successful iteration
 
-            logger.debug(f"Iteration {iteration} complete, prompt[:200]: {current_prompt[:200]}")
+            logger.debug(
+                "Iteration complete, prompt[:200]: %s", current_prompt[:200],
+                extra=self._log_extra(iteration),
+            )
 
         # Iteration cap reached
         yield {
             "type": "error",
-            "message": f"Iteration limit ({MAX_ITERATIONS}) reached — stopping agent loop.",
+            "message": f"Iteration limit ({self.config.max_iterations}) reached — stopping agent loop.",
         }
 
 

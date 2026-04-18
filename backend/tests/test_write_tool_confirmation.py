@@ -100,6 +100,8 @@ async def test_write_tool_emits_action_proposed():
             agent.registry = registry
             agent.tool_context = ctx
             agent.skill_manager = MagicMock()
+            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+            agent.config = DEFAULT_HARNESS_CONFIG
 
             events = []
             async for event in agent.stream_response(
@@ -190,6 +192,8 @@ async def test_read_tool_executes_directly():
             agent.registry = registry
             agent.tool_context = ctx
             agent.skill_manager = MagicMock()
+            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+            agent.config = DEFAULT_HARNESS_CONFIG
 
             events = []
             async for event in agent.stream_response(
@@ -275,6 +279,8 @@ async def test_destructive_tool_routes_through_confirmation():
             agent.registry = registry
             agent.tool_context = ctx
             agent.skill_manager = MagicMock()
+            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+            agent.config = DEFAULT_HARNESS_CONFIG
 
             events = []
             async for event in agent.stream_response(
@@ -287,3 +293,181 @@ async def test_destructive_tool_routes_through_confirmation():
     proposed = next(e for e in events if e["type"] == "action_proposed")
     assert proposed["action_type"] == "delete_watchlist"
     assert proposed["action_id"] == 99
+
+
+@pytest.mark.asyncio
+async def test_permission_decision_event_emitted_for_read():
+    """Every tool call should emit a permission_decision event."""
+    from app.lib.agent.harness import InvestmentAgent
+    from app.lib.agent.config import HarnessConfig
+
+    call_count = 0
+
+    async def fake_acompletion_multi(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            tc = MagicMock()
+            tc.index = 0
+            tc.id = "call_1"
+            tc.function = MagicMock()
+            tc.function.name = "get_quote"
+            tc.function.arguments = json.dumps({"symbol": "AAPL"})
+
+            async def _gen():
+                yield _make_chunk(tool_calls=[tc])
+                yield _make_chunk(finish_reason="tool_calls")
+
+            return _gen()
+        else:
+
+            async def _gen():
+                yield _make_chunk(content="Done.")
+                yield _make_chunk(finish_reason="stop")
+
+            return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    registry = ToolRegistry()
+
+    async def mock_quote_handler(input, ctx):
+        return ToolResult(output={"price": 150})
+
+    registry.register(
+        Tool(
+            name="get_quote",
+            description="Get quote",
+            input_schema={},
+            classification=ToolClassification.READ,
+            handler=mock_quote_handler,
+        )
+    )
+
+    ctx = ToolContext(db=db, user_id=1, conversation_id=1)
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion",
+        side_effect=fake_acompletion_multi,
+    ):
+        with patch(
+            "app.lib.agent.harness.fmp_mcp.get_tools",
+            new_callable=AsyncMock,
+            return_value=[],
+        ):
+            agent = InvestmentAgent.__new__(InvestmentAgent)
+            agent.user_id = 1
+            agent.db = db
+            agent.conversation_id = 1
+            agent.model = "anthropic/claude-sonnet-4-6"
+            agent.system_prompt = "You are helpful."
+            agent.registry = registry
+            agent.tool_context = ctx
+            agent.skill_manager = MagicMock()
+            agent.config = HarnessConfig()
+
+            events = []
+            async for event in agent.stream_response(
+                [{"role": "user", "content": "quote AAPL"}]
+            ):
+                events.append(event)
+
+    event_types = [e["type"] for e in events]
+    assert "permission_decision" in event_types
+    perm_event = next(e for e in events if e["type"] == "permission_decision")
+    assert perm_event["tool"] == "get_quote"
+    assert perm_event["decision"] == "allow"
+
+
+@pytest.mark.asyncio
+async def test_config_deny_blocks_tool():
+    """Config deny list should block tool execution and emit deny decision."""
+    from app.lib.agent.harness import InvestmentAgent
+    from app.lib.agent.config import HarnessConfig
+
+    call_count = 0
+
+    async def fake_acompletion_multi(**kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            tc = MagicMock()
+            tc.index = 0
+            tc.id = "call_1"
+            tc.function = MagicMock()
+            tc.function.name = "get_quote"
+            tc.function.arguments = json.dumps({"symbol": "AAPL"})
+
+            async def _gen():
+                yield _make_chunk(tool_calls=[tc])
+                yield _make_chunk(finish_reason="tool_calls")
+
+            return _gen()
+        else:
+
+            async def _gen():
+                yield _make_chunk(content="Done.")
+                yield _make_chunk(finish_reason="stop")
+
+            return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    registry = ToolRegistry()
+    handler_called = False
+
+    async def mock_quote_handler(input, ctx):
+        nonlocal handler_called
+        handler_called = True
+        return ToolResult(output={"price": 150})
+
+    registry.register(
+        Tool(
+            name="get_quote",
+            description="Get quote",
+            input_schema={},
+            classification=ToolClassification.READ,
+            handler=mock_quote_handler,
+        )
+    )
+
+    ctx = ToolContext(db=db, user_id=1, conversation_id=1)
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion",
+        side_effect=fake_acompletion_multi,
+    ):
+        with patch(
+            "app.lib.agent.harness.fmp_mcp.get_tools",
+            new_callable=AsyncMock,
+            return_value=[],
+        ):
+            agent = InvestmentAgent.__new__(InvestmentAgent)
+            agent.user_id = 1
+            agent.db = db
+            agent.conversation_id = 1
+            agent.model = "anthropic/claude-sonnet-4-6"
+            agent.system_prompt = "You are helpful."
+            agent.registry = registry
+            agent.tool_context = ctx
+            agent.skill_manager = MagicMock()
+            agent.config = HarnessConfig(
+                permissions_config={"permissions": {"deny": ["get_quote"]}}
+            )
+
+            events = []
+            async for event in agent.stream_response(
+                [{"role": "user", "content": "quote AAPL"}]
+            ):
+                events.append(event)
+
+    event_types = [e["type"] for e in events]
+    assert "permission_decision" in event_types
+    perm_event = next(e for e in events if e["type"] == "permission_decision")
+    assert perm_event["tool"] == "get_quote"
+    assert perm_event["decision"] == "deny"
+    assert not handler_called, "Denied tool handler should not be called"
