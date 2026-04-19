@@ -1,6 +1,6 @@
 # backend/tests/test_tool_registry.py
 import pytest
-from app.lib.agent.tool_registry import ToolRegistry
+from app.lib.agent.tool_registry import ToolRegistry, RegistryFrozenError
 from app.lib.agent.tool_protocol import Tool, ToolResult, ToolClassification
 
 
@@ -64,3 +64,41 @@ def test_merge():
     reg.merge([external])
     assert reg.get("fmp_news") is external
     assert len(reg.to_api_schemas()) == 2
+
+
+def test_freeze_blocks_register():
+    reg = ToolRegistry()
+    reg.register(Tool(
+        name="a", description="a", input_schema={},
+        classification=ToolClassification.READ, handler=_dummy_handler,
+    ))
+    reg.freeze()
+    assert reg.is_frozen
+    with pytest.raises(RegistryFrozenError):
+        reg.register(Tool(
+            name="b", description="b", input_schema={},
+            classification=ToolClassification.READ, handler=_dummy_handler,
+        ))
+
+
+def test_freeze_blocks_merge():
+    reg = ToolRegistry()
+    reg.freeze()
+    external = Tool(
+        name="ext", description="ext", input_schema={},
+        classification=ToolClassification.READ, handler=_dummy_handler,
+    )
+    with pytest.raises(RegistryFrozenError):
+        reg.merge([external])
+
+
+def test_freeze_allows_reads():
+    reg = ToolRegistry()
+    reg.register(Tool(
+        name="a", description="a", input_schema={},
+        classification=ToolClassification.READ, handler=_dummy_handler,
+    ))
+    reg.freeze()
+    assert reg.get("a") is not None
+    assert "a" in reg.names
+    assert len(reg.to_api_schemas()) == 1
