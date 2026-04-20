@@ -16,6 +16,8 @@ from app.lib.agent.prompts import build_system_prompt, build_iteration_prompt
 from app.lib.agent.scratchpad import Scratchpad
 from app.lib.agent.builtin_tools import build_builtin_registry
 from app.lib.agent.tool_protocol import ToolContext, ToolResult
+from app.lib.agent.tool_executor import execute_tool_batch
+from app.lib.agent.permissions import resolve as resolve_permission, Allow, Ask, Deny
 from app.lib.agent.tool_adapter import anthropic_tools_to_openai, convert_messages_to_openai
 from app.lib.agent.models import DEFAULT_MODEL, MEMORY_EXTRACTION_MODEL, MODEL_IDS, MODEL_REGISTRY
 from app.lib.fmp_mcp import fmp_mcp
@@ -271,7 +273,8 @@ class InvestmentAgent:
                 }
                 return
 
-            # Process tool calls
+            # ── Parse all pending tool calls ────────────────────────────
+            parsed_calls = []
             for idx in sorted(pending_tool_calls.keys()):
                 tc = pending_tool_calls[idx]
                 tool_name = tc["name"]
@@ -280,15 +283,33 @@ class InvestmentAgent:
                     tool_input = json.loads(tc["arguments"]) if tc["arguments"] else {}
                 except json.JSONDecodeError:
                     tool_input = {}
+                parsed_calls.append({
+                    "idx": idx,
+                    "tool_name": tool_name,
+                    "tool_use_id": tool_use_id,
+                    "tool_input": tool_input,
+                })
 
+            # ── Emit tool_call events for all calls up front ─────────
+            for pc in parsed_calls:
                 yield {
                     "type": "tool_call",
-                    "tool": tool_name,
-                    "input": tool_input,
-                    "tool_use_id": tool_use_id,
+                    "tool": pc["tool_name"],
+                    "input": pc["tool_input"],
+                    "tool_use_id": pc["tool_use_id"],
                 }
 
-                # Skill deduplication (matches Dexter tool-executor.ts pattern)
+            # ── Pre-process: skill dedup, soft limits, permission ────
+            # Results dict keyed by original index position
+            results: dict[int, str | None] = {}
+            read_batch: list[tuple[int, dict]] = []  # (position, parsed_call)
+            serial_queue: list[tuple[int, dict]] = []  # (position, parsed_call)
+
+            for pos, pc in enumerate(parsed_calls):
+                tool_name = pc["tool_name"]
+                tool_input = pc["tool_input"]
+
+                # Skill deduplication
                 if tool_name == "skill":
                     skill_name = tool_input.get("skill", "")
                     if scratchpad.has_executed_skill(skill_name):
@@ -296,10 +317,12 @@ class InvestmentAgent:
                             "Skipping already-executed skill: %s", skill_name,
                             extra=self._log_extra(iteration),
                         )
+                        results[pos] = None  # sentinel: skip
                         continue
 
                 # Soft limit check
                 query_arg = _extract_query_from_args(tool_input)
+                pc["_query_arg"] = query_arg
                 limit_check = scratchpad.can_call_tool(tool_name, query_arg)
                 if limit_check.get("warning"):
                     yield {
@@ -311,7 +334,7 @@ class InvestmentAgent:
 
                 tool = self.registry.get(tool_name)
                 if tool is None:
-                    result = json.dumps({"error": f"Unknown tool: {tool_name}"})
+                    results[pos] = json.dumps({"error": f"Unknown tool: {tool_name}"})
                     tool_breaker.record_failure()
                     yield {
                         "type": "permission_decision",
@@ -319,66 +342,127 @@ class InvestmentAgent:
                         "decision": "deny",
                         "source": "unknown_tool",
                     }
+                    continue
+
+                pc["_tool"] = tool
+                decision = resolve_permission(tool, tool_input, config=self.config.permissions_config)
+                pc["_decision"] = decision
+
+                yield {
+                    "type": "permission_decision",
+                    "tool": tool_name,
+                    "decision": "allow" if isinstance(decision, Allow) else ("ask" if isinstance(decision, Ask) else "deny"),
+                    "source": decision.source,
+                }
+
+                if isinstance(decision, Deny):
+                    results[pos] = json.dumps({"error": f"Tool denied: {decision.message}"})
+                elif isinstance(decision, Ask):
+                    # Ask must run serially (needs DB interaction)
+                    serial_queue.append((pos, pc))
+                elif isinstance(decision, Allow) and tool.is_read_only:
+                    read_batch.append((pos, pc))
                 else:
-                    from app.lib.agent.permissions import resolve as resolve_permission, Allow, Ask, Deny
-                    decision = resolve_permission(tool, tool_input, config=self.config.permissions_config)
+                    # Allow but non-read (WRITE/DESTRUCTIVE) — serial
+                    serial_queue.append((pos, pc))
 
-                    yield {
-                        "type": "permission_decision",
-                        "tool": tool_name,
-                        "decision": "allow" if isinstance(decision, Allow) else ("ask" if isinstance(decision, Ask) else "deny"),
-                        "source": decision.source,
-                    }
+            # ── Execute read batch in parallel ───────────────────────
+            if read_batch:
+                batch_calls = []
+                for _pos, pc in read_batch:
+                    tool_input = pc["tool_input"]
+                    tool_name = pc["tool_name"]
+                    if tool_name == "propose_action" and self.conversation_id:
+                        tool_input["_conversation_id"] = self.conversation_id
+                    batch_calls.append({
+                        "tool": pc["_tool"],
+                        "input": tool_input,
+                        "tool_use_id": pc["tool_use_id"],
+                    })
 
-                    if isinstance(decision, Deny):
-                        result = json.dumps({"error": f"Tool denied: {decision.message}"})
-                    elif isinstance(decision, Ask):
-                        from app.models.pending_action import PendingAction
-                        try:
-                            action = PendingAction(
-                                user_id=self.tool_context.user_id,
-                                conversation_id=self.tool_context.conversation_id,
-                                action_type=tool_name,
-                                action_payload={"tool_input": tool_input},
-                                status="pending",
-                            )
-                            self.tool_context.db.add(action)
-                            self.tool_context.db.commit()
-                            self.tool_context.db.refresh(action)
+                batch_results = await execute_tool_batch(
+                    batch_calls,
+                    self.tool_context,
+                    concurrency=self.config.read_concurrency,
+                )
 
-                            yield {
-                                "type": "action_proposed",
-                                "action_id": action.id,
-                                "action_type": tool_name,
-                                "description": f"Agent wants to: {tool_name} with {json.dumps(tool_input)}",
-                            }
-                            result = json.dumps({
-                                "status": "pending_confirmation",
-                                "message": f"Action proposed (ID: {action.id}). Waiting for user confirmation.",
-                            })
-                            tool_breaker.record_success()
-                        except Exception as tool_err:
-                            tool_breaker.record_failure()
-                            result = json.dumps({"error": str(tool_err)})
-                            logger.warning(
-                                "Failed to propose action for %s: %s", tool_name, tool_err,
-                                extra=self._log_extra(iteration),
-                            )
+                for (pos, _pc), result_obj in zip(read_batch, batch_results):
+                    if result_obj.is_error:
+                        tool_breaker.record_failure()
+                        results[pos] = json.dumps({"error": result_obj.error})
+                        logger.warning(
+                            "Tool %s failed: %s", _pc["tool_name"], result_obj.error,
+                            extra=self._log_extra(iteration),
+                        )
                     else:
-                        # Allow — execute immediately
-                        try:
-                            if tool_name == "propose_action" and self.conversation_id:
-                                tool_input["_conversation_id"] = self.conversation_id
-                            result_obj = await tool.handler(tool_input, self.tool_context)
-                            result = str(result_obj)
-                            tool_breaker.record_success()
-                        except Exception as tool_err:
-                            tool_breaker.record_failure()
-                            result = json.dumps({"error": str(tool_err)})
-                            logger.warning(
-                                "Tool %s failed: %s", tool_name, tool_err,
-                                extra=self._log_extra(iteration),
-                            )
+                        tool_breaker.record_success()
+                        results[pos] = str(result_obj)
+
+            # ── Execute serial queue one at a time ───────────────────
+            for pos, pc in serial_queue:
+                tool_name = pc["tool_name"]
+                tool_input = pc["tool_input"]
+                tool = pc["_tool"]
+                decision = pc["_decision"]
+
+                if isinstance(decision, Ask):
+                    from app.models.pending_action import PendingAction
+                    try:
+                        action = PendingAction(
+                            user_id=self.tool_context.user_id,
+                            conversation_id=self.tool_context.conversation_id,
+                            action_type=tool_name,
+                            action_payload={"tool_input": tool_input},
+                            status="pending",
+                        )
+                        self.tool_context.db.add(action)
+                        self.tool_context.db.commit()
+                        self.tool_context.db.refresh(action)
+
+                        yield {
+                            "type": "action_proposed",
+                            "action_id": action.id,
+                            "action_type": tool_name,
+                            "description": f"Agent wants to: {tool_name} with {json.dumps(tool_input)}",
+                        }
+                        results[pos] = json.dumps({
+                            "status": "pending_confirmation",
+                            "message": f"Action proposed (ID: {action.id}). Waiting for user confirmation.",
+                        })
+                        tool_breaker.record_success()
+                    except Exception as tool_err:
+                        tool_breaker.record_failure()
+                        results[pos] = json.dumps({"error": str(tool_err)})
+                        logger.warning(
+                            "Failed to propose action for %s: %s", tool_name, tool_err,
+                            extra=self._log_extra(iteration),
+                        )
+                else:
+                    # Allow — execute immediately
+                    try:
+                        if tool_name == "propose_action" and self.conversation_id:
+                            tool_input["_conversation_id"] = self.conversation_id
+                        result_obj = await tool.handler(tool_input, self.tool_context)
+                        results[pos] = str(result_obj)
+                        tool_breaker.record_success()
+                    except Exception as tool_err:
+                        tool_breaker.record_failure()
+                        results[pos] = json.dumps({"error": str(tool_err)})
+                        logger.warning(
+                            "Tool %s failed: %s", tool_name, tool_err,
+                            extra=self._log_extra(iteration),
+                        )
+
+            # ── Emit results in original order ───────────────────────
+            for pos, pc in enumerate(parsed_calls):
+                result = results.get(pos)
+                if result is None:
+                    continue  # skipped (e.g. skill dedup)
+
+                tool_name = pc["tool_name"]
+                tool_input = pc["tool_input"]
+                tool_use_id = pc["tool_use_id"]
+                query_arg = pc.get("_query_arg")
 
                 # Record in scratchpad
                 scratchpad.record_tool_call(tool_name, query_arg)

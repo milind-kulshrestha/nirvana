@@ -35,6 +35,9 @@ class HarnessConfig:
     tool_breaker_max_total: int = 10
     """Total tool failures across the session before the breaker trips."""
 
+    read_concurrency: int = 4
+    """Max concurrent read-only tool executions per batch (F-H1)."""
+
     permissions_config: dict = field(default_factory=dict)
     """User permission rules from ~/.nirvana/config.json."""
 
