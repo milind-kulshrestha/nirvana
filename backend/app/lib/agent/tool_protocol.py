@@ -29,6 +29,7 @@ class ToolResult:
     """Structured result from a tool execution."""
     output: Any = None
     error: str | None = None
+    state_patch: Any = None
 
     @property
     def is_error(self) -> bool:
@@ -54,6 +55,12 @@ class Tool:
     classification: ToolClassification
     handler: ToolHandler
     max_result_tokens: int = 4000
+    display_name: str | None = None
+    activity_template: str | None = None
+
+    def __post_init__(self):
+        if self.display_name is None:
+            self.display_name = self.name
 
     @property
     def is_read_only(self) -> bool:
