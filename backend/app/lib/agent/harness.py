@@ -443,6 +443,18 @@ class InvestmentAgent:
                         if tool_name == "propose_action" and self.conversation_id:
                             tool_input["_conversation_id"] = self.conversation_id
                         result_obj = await tool.handler(tool_input, self.tool_context)
+                        # Log state patch if present (F-H2)
+                        if result_obj.state_patch is not None:
+                            from app.lib.agent import state_log
+                            state_log.record(
+                                self.tool_context.db,
+                                user_id=self.tool_context.user_id,
+                                conversation_id=self.conversation_id,
+                                action_type=tool_name,
+                                before_snapshot=result_obj.state_patch.to_log_dict().get("before"),
+                                after_snapshot=result_obj.state_patch.to_log_dict(),
+                                source="harness",
+                            )
                         results[pos] = str(result_obj)
                         tool_breaker.record_success()
                     except Exception as tool_err:
