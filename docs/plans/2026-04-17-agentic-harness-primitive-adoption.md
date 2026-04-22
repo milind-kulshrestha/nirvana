@@ -322,7 +322,7 @@ Pinning these so future me doesn't drift:
 | 0 — Hygiene | Complete (2026-04-18) | — | — | All magic numbers in `HarnessConfig`, registry frozen post-assembly, structured logging wired, 92 tests green |
 | 1 — Audit & Safety Floor | Complete (2026-04-18) | — | — | `state_log` replay passes; permission pipeline typed; 35 tests green |
 | 2 — Data Contract | Complete (2026-04-18) | — | — | All market tools envelope-wrapped; stale-refusal prompt rule in place; 139 tests green |
-| 3 — Execution Quality | Not started | — | — | Parallel read benchmark green; patches flowing |
+| 3 — Execution Quality | Complete (2026-04-21) | — | — | Parallel read executor; state patches logged; activity templates on all tools; BreakerBox per concern; 173 tests green |
 | 4 — Context Scaling | Not started | — | — | 30-iter simulation under budget; cache hit >90% |
 | 5 — Analytics & Orchestration | Gated | — | — | Per trigger above |
 
