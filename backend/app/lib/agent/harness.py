@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.lib.agent.breaker_box import BreakerBox
 from app.lib.agent.config import DEFAULT_HARNESS_CONFIG, HarnessConfig
-from app.lib.agent.prompts import build_system_prompt, build_iteration_prompt
+from app.lib.agent.prompts import system_layer, session_layer, build_system_prompt, build_iteration_prompt
 from app.lib.agent.scratchpad import Scratchpad
 from app.lib.agent.builtin_tools import build_builtin_registry
 from app.lib.agent.tool_protocol import ToolContext, ToolResult
@@ -83,7 +83,9 @@ class InvestmentAgent:
         # Build system prompt with memory and available skills
         memory_facts = self._get_memory_facts()
         available_skills = self.skill_manager.get_skills_for_prompt()
-        self.system_prompt = build_system_prompt(memory_facts, available_skills)
+        self._system_layer = system_layer()
+        self._session_layer = session_layer(memory_facts, available_skills)
+        self.system_prompt = self._system_layer + "\n\n" + self._session_layer
 
     def _log_extra(self, iteration: int | None = None) -> dict:
         """Structured logging context attached to every harness log record."""
