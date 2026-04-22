@@ -292,11 +292,21 @@ class InvestmentAgent:
 
             # ── Emit tool_call events for all calls up front ─────────
             for pc in parsed_calls:
+                # Resolve activity template (F-L1)
+                activity_text = None
+                tool_obj = self.registry.get(pc["tool_name"])
+                if tool_obj and tool_obj.activity_template:
+                    try:
+                        activity_text = tool_obj.activity_template.format(**pc["tool_input"])
+                    except (KeyError, IndexError):
+                        activity_text = tool_obj.activity_template
+
                 yield {
                     "type": "tool_call",
                     "tool": pc["tool_name"],
                     "input": pc["tool_input"],
                     "tool_use_id": pc["tool_use_id"],
+                    "activity_text": activity_text,
                 }
 
             # ── Pre-process: skill dedup, soft limits, permission ────
