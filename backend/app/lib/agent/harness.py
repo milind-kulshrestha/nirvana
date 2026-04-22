@@ -10,7 +10,7 @@ import litellm
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.lib.agent.circuit_breaker import CircuitBreaker
+from app.lib.agent.breaker_box import BreakerBox
 from app.lib.agent.config import DEFAULT_HARNESS_CONFIG, HarnessConfig
 from app.lib.agent.prompts import build_system_prompt, build_iteration_prompt
 from app.lib.agent.scratchpad import Scratchpad
@@ -189,10 +189,11 @@ class InvestmentAgent:
         current_prompt = query_text  # iteration 1: raw query
         overflow_retries = 0
         iteration = 0
-        tool_breaker = CircuitBreaker(
+        breakers = BreakerBox(
             max_consecutive=self.config.tool_breaker_max_consecutive,
             max_total=self.config.tool_breaker_max_total,
         )
+        tool_breaker = breakers.get("tool")
 
         while iteration < self.config.max_iterations:
             iteration += 1
@@ -514,7 +515,7 @@ class InvestmentAgent:
                 }
 
             # Circuit breaker check after processing all tool calls
-            if tool_breaker.should_stop():
+            if breakers.any_tripped():
                 yield {
                     "type": "error",
                     "message": "Too many tool failures — stopping to avoid a loop.",
