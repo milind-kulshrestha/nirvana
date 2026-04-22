@@ -151,50 +151,20 @@ TOOL_PROSE: dict[str, str] = {
 }
 
 
-def build_system_prompt(
-    memory_facts: list[dict] | None = None,
-    available_skills: list[dict] | None = None,
-) -> str:
-    """Build the agent system prompt with tool descriptions, skills, and memory."""
-    today = date.today().strftime("%B %d, %Y")
+def system_layer() -> str:
+    """Stable, cache-friendly system prompt layer.
 
+    Contains tool docs, policies, and guidelines. No dates, no memory,
+    no session-specific data — so the content is identical across calls
+    and can benefit from prompt caching.
+    """
     # --- Tool descriptions section ---
     tool_sections = []
     for tool_name, prose in TOOL_PROSE.items():
         tool_sections.append(f"### {tool_name}\n\n{prose}")
     tools_section = "\n\n".join(tool_sections)
 
-    # --- Skills section ---
-    skills_section = ""
-    if available_skills:
-        skill_lines = [
-            f"- **{s['name']}**: {s['description']}" for s in available_skills
-        ]
-        skills_section = (
-            "\n\n## Available Skills\n\n"
-            + "\n".join(skill_lines)
-            + "\n\n## Skill Usage Policy\n\n"
-            "- When a user's request matches a skill's description, invoke the `skill` tool "
-            "immediately as your first action.\n"
-            "- Do not invoke a skill that has already been invoked for the current query.\n"
-            "- After receiving skill content, follow its instructions exactly."
-        )
-
-    # --- Memory section ---
-    memory_section = ""
-    if memory_facts:
-        facts_text = "\n".join(
-            f"- [{fact['type']}] {fact['content']}" for fact in memory_facts
-        )
-        memory_section = (
-            "\n\n## Remembered Facts About This User\n\n"
-            + facts_text
-            + "\n\nUse these facts to personalize your responses."
-        )
-
     return f"""You are Nirvana, an AI investment research assistant with access to research tools.
-
-Current date: {today}
 
 ## Available Tools
 
@@ -206,7 +176,7 @@ Current date: {today}
 - For real-time quotes, use get_quote once per symbol per query.
 - For cross-symbol analysis on cached data, use query_market_data.
 - Do not repeat a tool call with identical inputs — the result will be the same.
-- When you have gathered sufficient data to answer the query, write your answer directly without calling more tools.{skills_section}
+- When you have gathered sufficient data to answer the query, write your answer directly without calling more tools.
 
 ## Heartbeat
 
@@ -246,7 +216,7 @@ Market data tools return results wrapped in an envelope:
 - Always check `meta.is_stale` before reasoning about market data.
 - When `meta.is_stale` is `true`, warn the user that the data may be outdated and confirm before recommending any portfolio action or mutation.
 - Reference `meta.as_of` when citing prices so the user knows the data timestamp.
-- Do not make investment-related recommendations based on stale data without explicit user acknowledgment.{memory_section}
+- Do not make investment-related recommendations based on stale data without explicit user acknowledgment.
 
 ## Guidelines
 
@@ -255,6 +225,79 @@ Market data tools return results wrapped in an envelope:
 - Never give specific buy/sell recommendations.
 - Acknowledge uncertainty; remind users to do their own research.
 """
+
+
+def session_layer(
+    memory_facts: list[dict] | None = None,
+    available_skills: list[dict] | None = None,
+    session_summary: str | None = None,
+) -> str:
+    """Per-session prompt layer.
+
+    Contains date, memory facts, available skills, and session summary —
+    anything that varies per session but stays stable within one.
+    """
+    today = date.today().strftime("%B %d, %Y")
+    parts = [f"Current date: {today}"]
+
+    # --- Skills section ---
+    if available_skills:
+        skill_lines = [
+            f"- **{s['name']}**: {s['description']}" for s in available_skills
+        ]
+        parts.append(
+            "## Available Skills\n\n"
+            + "\n".join(skill_lines)
+            + "\n\n## Skill Usage Policy\n\n"
+            "- When a user's request matches a skill's description, invoke the `skill` tool "
+            "immediately as your first action.\n"
+            "- Do not invoke a skill that has already been invoked for the current query.\n"
+            "- After receiving skill content, follow its instructions exactly."
+        )
+
+    # --- Memory section ---
+    if memory_facts:
+        facts_text = "\n".join(
+            f"- [{fact['type']}] {fact['content']}" for fact in memory_facts
+        )
+        parts.append(
+            "## Remembered Facts About This User\n\n"
+            + facts_text
+            + "\n\nUse these facts to personalize your responses."
+        )
+
+    # --- Session summary ---
+    if session_summary:
+        parts.append(
+            "## Session Summary\n\n" + session_summary
+        )
+
+    return "\n\n".join(parts)
+
+
+def turn_layer(context_notes: str | None = None) -> str:
+    """Per-turn ephemeral context layer.
+
+    Returns an empty string when there is nothing to inject, so callers
+    can unconditionally concatenate.
+    """
+    if not context_notes:
+        return ""
+    return f"## Turn Context\n\n{context_notes}"
+
+
+def build_system_prompt(
+    memory_facts: list[dict] | None = None,
+    available_skills: list[dict] | None = None,
+) -> str:
+    """Build the agent system prompt (backward-compat wrapper).
+
+    Concatenates the stable system layer with the per-session layer.
+    """
+    return system_layer() + "\n\n" + session_layer(
+        memory_facts=memory_facts,
+        available_skills=available_skills,
+    )
 
 
 def build_iteration_prompt(
