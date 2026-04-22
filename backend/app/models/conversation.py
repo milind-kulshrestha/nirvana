@@ -1,6 +1,6 @@
 """Conversation model for AI agent chat sessions."""
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -20,6 +20,7 @@ class Conversation(Base):
     updated_at = Column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
+    session_memory = Column(JSON, nullable=True, default=None)
 
     # Relationships
     user = relationship("User", back_populates="conversations")
