@@ -38,6 +38,9 @@ class HarnessConfig:
     read_concurrency: int = 4
     """Max concurrent read-only tool executions per batch (F-H1)."""
 
+    session_memory_enabled: bool = True
+    """Enable end-of-turn session memory extraction (F-M4)."""
+
     permissions_config: dict = field(default_factory=dict)
     """User permission rules from ~/.nirvana/config.json."""
 

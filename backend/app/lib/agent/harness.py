@@ -274,6 +274,22 @@ class InvestmentAgent:
                         "cost_usd": response_cost,
                     },
                 }
+                # Extract session memory at end of turn (F-M4)
+                if self.config.session_memory_enabled and self.conversation_id:
+                    try:
+                        from app.lib.agent import session_memory
+                        summary = await session_memory.extract_session_summary(
+                            tool_results=scratchpad.get_tool_results(),
+                            query=query_text,
+                        )
+                        if summary:
+                            session_memory.update_session_memory(
+                                self.tool_context.db,
+                                conversation_id=self.conversation_id,
+                                summary=summary,
+                            )
+                    except Exception as e:
+                        logger.debug("Session memory extraction failed: %s", e)
                 return
 
             # ── Parse all pending tool calls ────────────────────────────
