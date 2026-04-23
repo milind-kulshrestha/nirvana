@@ -323,7 +323,7 @@ Pinning these so future me doesn't drift:
 | 1 — Audit & Safety Floor | Complete (2026-04-18) | — | — | `state_log` replay passes; permission pipeline typed; 35 tests green |
 | 2 — Data Contract | Complete (2026-04-18) | — | — | All market tools envelope-wrapped; stale-refusal prompt rule in place; 139 tests green |
 | 3 — Execution Quality | Complete (2026-04-21) | — | — | Parallel read executor; state patches logged; activity templates on all tools; BreakerBox per concern; 173 tests green |
-| 4 — Context Scaling | Not started | — | — | 30-iter simulation under budget; cache hit >90% |
+| 4 — Context Scaling | Complete (2026-04-22) | — | — | Layered prompts (system/session/turn); session memory via Haiku; tiered compaction; 205 tests green |
 | 5 — Analytics & Orchestration | Gated | — | — | Per trigger above |
 
 ---
