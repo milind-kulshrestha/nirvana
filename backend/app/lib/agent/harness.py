@@ -541,13 +541,21 @@ class InvestmentAgent:
                 return
 
             # Context threshold management
-            if scratchpad.estimate_tokens(self.system_prompt, query_text, model=self.model) > self.config.context_threshold:
-                cleared = scratchpad.clear_oldest_tool_results(self.config.keep_tool_uses)
-                if cleared > 0:
+            from app.lib.agent.compaction import should_compact, compact_context
+            token_count = scratchpad.estimate_tokens(self.system_prompt, query_text, model=self.model)
+            if should_compact(token_count=token_count, threshold=self.config.context_threshold):
+                result = compact_context(
+                    scratchpad=scratchpad,
+                    token_count=token_count,
+                    threshold=self.config.context_threshold,
+                    keep_tool_uses=self.config.keep_tool_uses,
+                )
+                if result["cleared"] > 0:
                     yield {
                         "type": "context_cleared",
-                        "cleared_count": cleared,
+                        "cleared_count": result["cleared"],
                         "kept_count": self.config.keep_tool_uses,
+                        "tier": result["tier"],
                     }
 
             # Rebuild iteration prompt with accumulated tool results
