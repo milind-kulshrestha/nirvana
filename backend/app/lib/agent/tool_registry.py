@@ -25,7 +25,7 @@ class ToolRegistry:
         self._tools[tool.name] = tool
 
     def merge(self, tools: list[Tool]) -> None:
-        """Merge external tools (e.g. FMP MCP) into the registry."""
+        """Merge external tools (e.g. MCP servers) into the registry."""
         self._guard_mutation()
         for tool in tools:
             if tool.name not in self._tools:

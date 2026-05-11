@@ -43,14 +43,6 @@ class Settings:
     def is_sqlite(self) -> bool:
         return self.DATABASE_URL.startswith("sqlite")
 
-    # OpenBB / FMP - env var overrides config.json
-    @property
-    def OPENBB_API_KEY(self) -> str:
-        env_val = os.getenv("OPENBB_API_KEY") or os.getenv("FMP_API_KEY")
-        if env_val:
-            return env_val
-        return _get_config_manager().get("fmp_api_key", "")
-
     # Anthropic - env var overrides config.json
     @property
     def ANTHROPIC_API_KEY(self) -> str:

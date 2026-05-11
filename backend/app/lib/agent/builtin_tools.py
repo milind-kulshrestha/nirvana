@@ -36,19 +36,6 @@ _QUOTE_TTL_SECONDS = 900           # 15 minutes
 _FUNDAMENTALS_TTL_SECONDS = 86400  # 24 hours
 
 
-def _get_market_fetched_at(symbol: str, cache_type: str = "quote") -> datetime | None:
-    """Look up when market data was last fetched from cache."""
-    try:
-        if cache_type == "quote":
-            from app.lib.market_cache import get_quote_fetched_at
-            return get_quote_fetched_at(symbol)
-        else:
-            from app.lib.market_cache import get_fundamentals_fetched_at
-            return get_fundamentals_fetched_at(symbol)
-    except Exception:
-        return None
-
-
 # ---------------------------------------------------------------------------
 # Handlers
 # ---------------------------------------------------------------------------
@@ -445,7 +432,7 @@ async def handle_get_etf_holdings(input: dict, ctx: ToolContext) -> ToolResult:
         return ToolResult(output=wrap_market_result(
             data=data or {"message": f"No holdings data for {symbol}"},
             symbol=symbol,
-            source="fmp",
+            source="yfinance",
             ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
         ))
     except Exception as e:
@@ -532,7 +519,7 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
     return ToolResult(output=wrap_market_result(
         data=data,
         symbol="portfolio",
-        source="fmp",
+        source="yfinance",
         ttl_seconds=_QUOTE_TTL_SECONDS,
     ))
 

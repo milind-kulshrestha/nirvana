@@ -32,7 +32,6 @@ apscheduler>=3.10.0
 # AI Agent
 anthropic>=0.40.0
 litellm>=1.40.0
-mcp>=1.0.0
 
 # Market data
 yfinance>=0.2.40

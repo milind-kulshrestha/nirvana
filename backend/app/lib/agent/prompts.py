@@ -210,7 +210,7 @@ Reference specific data points in your analysis.
 
 Market data tools return results wrapped in an envelope:
 ```json
-{{"data": {{...}}, "meta": {{"symbol": "AAPL", "as_of": "...", "source": "fmp", "ttl_seconds": 900, "is_stale": false}}}}
+{{"data": {{...}}, "meta": {{"symbol": "AAPL", "as_of": "...", "source": "yfinance", "ttl_seconds": 900, "is_stale": false}}}}
 ```
 
 - Always check `meta.is_stale` before reasoning about market data.
