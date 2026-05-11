@@ -20,7 +20,6 @@ from app.lib.agent.tool_executor import execute_tool_batch
 from app.lib.agent.permissions import resolve as resolve_permission, Allow, Ask, Deny
 from app.lib.agent.tool_adapter import anthropic_tools_to_openai, convert_messages_to_openai
 from app.lib.agent.models import DEFAULT_MODEL, MEMORY_EXTRACTION_MODEL, MODEL_IDS, MODEL_REGISTRY
-from app.lib.fmp_mcp import fmp_mcp
 from app.lib.agent.skills import SkillManager
 from app.models.memory_fact import MemoryFact
 from app.models.user import User
@@ -98,28 +97,13 @@ class InvestmentAgent:
         return extra
 
     async def _assemble_tool_pool(self) -> None:
-        """Merge external MCP tools then freeze the registry (IP5 invariant).
+        """Freeze the tool registry (IP5 invariant).
 
-        Called once per stream_response invocation. After this, the tool pool
-        is immutable for the remainder of the session.
+        Called once per stream_response invocation. The MCP subsystem (Phase 3)
+        will rejoin the registry merge here; for now only built-in tools are wired.
         """
         if self.registry.is_frozen:
             return
-        fmp_tools = await fmp_mcp.get_tools()
-        if fmp_tools:
-            from app.lib.agent.tool_protocol import Tool, ToolClassification
-            external = []
-            for t in fmp_tools:
-                async def _fmp_handler(input, ctx, _name=t["name"]):
-                    raw = await fmp_mcp.call_tool(_name, input)
-                    return ToolResult(output=raw)
-                external.append(Tool(
-                    name=t["name"], description=t.get("description", ""),
-                    input_schema=t.get("input_schema", {}),
-                    classification=ToolClassification.READ,
-                    handler=_fmp_handler,
-                ))
-            self.registry.merge(external)
         self.registry.freeze()
 
     def _get_memory_facts(self) -> list[dict]:

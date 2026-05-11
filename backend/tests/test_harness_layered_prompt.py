@@ -63,8 +63,7 @@ class TestHarnessLayeredPrompt:
         ))
         registry.freeze()
 
-        with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion), \
-             patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]):
+        with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion):
             agent = InvestmentAgent.__new__(InvestmentAgent)
             agent.user_id = 1
             agent.db = db

@@ -56,11 +56,16 @@ def refresh_quotes() -> None:
 
         logger.info("Scheduler: refreshing quotes for %d symbols", len(symbols))
 
-        from app.lib.openbb import get_quote
+        from app.lib import market_data
 
         for symbol in symbols:
             try:
-                get_quote(symbol)
+                env = market_data.get_quote(symbol)
+                if env["data"] is None:
+                    logger.warning(
+                        "Scheduler: quote refresh returned no data for %s (%s)",
+                        symbol, env["meta"].get("error_class"),
+                    )
             except Exception:
                 logger.warning("Scheduler: failed to refresh quote for %s", symbol)
     except Exception:
@@ -81,11 +86,16 @@ def daily_snapshot() -> None:
 
         logger.info("Scheduler: daily snapshot for %d symbols", len(symbols))
 
-        from app.lib.openbb import get_history
+        from app.lib import market_data
 
         for symbol in symbols:
             try:
-                get_history(symbol, 12)
+                env = market_data.get_history(symbol, months=12)
+                if env["data"] is None:
+                    logger.warning(
+                        "Scheduler: daily snapshot returned no data for %s (%s)",
+                        symbol, env["meta"].get("error_class"),
+                    )
             except Exception:
                 logger.warning("Scheduler: failed daily snapshot for %s", symbol)
     except Exception:

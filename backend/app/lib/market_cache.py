@@ -110,6 +110,39 @@ def _init_tables(conn: duckdb.DuckDBPyConnection) -> None:
         )
     """)
 
+    # ----- v2 schema: add `source` column to provider-backed tables. ----------
+    # `source` carries provider provenance (e.g. 'yfinance', 'sec_edgar').
+    # v1 chains are 1-deep so the column is informational; future multi-provider
+    # chains may use it for cache invalidation per provider.
+    for table in ("daily_prices", "quotes_cache", "fundamentals"):
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN source VARCHAR DEFAULT 'yfinance'")
+        except Exception:
+            pass  # Column already exists
+
+    # ----- One-time cache reset on schema migration. --------------------------
+    # When upgrading from the FMP/OpenBB era, drop existing rows: providers
+    # changed (FMP → yfinance) and stale data could mislead the agent.
+    # Idempotent: cache_meta tracks whether we've already reset.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS cache_meta (
+            key    VARCHAR PRIMARY KEY,
+            value  VARCHAR NOT NULL
+        )
+    """)
+    row = conn.execute(
+        "SELECT value FROM cache_meta WHERE key = ?", ["schema_version"],
+    ).fetchone()
+    current_version = int(row[0]) if row else 0
+    if current_version < 2:
+        conn.execute("DELETE FROM daily_prices")
+        conn.execute("DELETE FROM quotes_cache")
+        conn.execute("DELETE FROM fundamentals")
+        conn.execute(
+            "INSERT OR REPLACE INTO cache_meta (key, value) VALUES (?, ?)",
+            ["schema_version", "2"],
+        )
+
 
 # ---------------------------------------------------------------------------
 # Quotes cache  (fresh if < 15 minutes old)

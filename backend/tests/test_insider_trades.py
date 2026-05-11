@@ -1,14 +1,23 @@
-"""Tests for insider trading data functions (SEC EDGAR source)."""
-import json
+"""End-to-end insider trading tests through market_data + securities route.
+
+Covers:
+- ``market_data.get_insider_trading`` envelope shape over a mocked SEC EDGAR HTTP layer.
+- ``GET /api/securities/{symbol}/insider-trades`` summary computation.
+
+Form 4 XML parsing and CIK lookup unit tests live in
+``tests/test_providers_sec_edgar.py``.
+"""
 import pytest
-from datetime import datetime, timezone
 from unittest.mock import patch, MagicMock
 import duckdb
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture
 def mock_cache(monkeypatch):
-    """In-memory DuckDB for cache isolation."""
+    """In-memory DuckDB so the orchestrator's cache is per-test isolated."""
     conn = duckdb.connect(":memory:")
     monkeypatch.setattr("app.lib.market_cache._connection", conn)
     from app.lib import market_cache
@@ -16,22 +25,21 @@ def mock_cache(monkeypatch):
     return conn
 
 
-# Sample Form 4 XML for testing
-SAMPLE_FORM4_XML = """<?xml version="1.0"?>
+@pytest.fixture(autouse=True)
+def fresh_registry():
+    """Reset the provider registry so each test gets a clean SECEdgarProvider
+    (CIK cache is per-instance now)."""
+    from app.lib.providers import registry
+    registry.reset_registry()
+    yield
+    registry.reset_registry()
+
+
+SAMPLE_FORM4_BUY = """<?xml version="1.0"?>
 <ownershipDocument>
-  <issuer>
-    <issuerCik>0000320193</issuerCik>
-    <issuerName>Apple Inc.</issuerName>
-    <issuerTradingSymbol>AAPL</issuerTradingSymbol>
-  </issuer>
   <reportingOwner>
-    <reportingOwnerId>
-      <rptOwnerName>Jane Doe</rptOwnerName>
-    </reportingOwnerId>
-    <reportingOwnerRelationship>
-      <isOfficer>1</isOfficer>
-      <officerTitle>CEO</officerTitle>
-    </reportingOwnerRelationship>
+    <rptOwnerName>Jane Doe</rptOwnerName>
+    <officerTitle>CEO</officerTitle>
   </reportingOwner>
   <nonDerivativeTable>
     <nonDerivativeTransaction>
@@ -40,27 +48,16 @@ SAMPLE_FORM4_XML = """<?xml version="1.0"?>
       <transactionAmounts>
         <transactionShares><value>5000</value></transactionShares>
         <transactionPricePerShare><value>150.00</value></transactionPricePerShare>
-        <transactionAcquiredDisposedCode><value>A</value></transactionAcquiredDisposedCode>
       </transactionAmounts>
     </nonDerivativeTransaction>
   </nonDerivativeTable>
 </ownershipDocument>"""
 
-SAMPLE_FORM4_SELL_XML = """<?xml version="1.0"?>
+SAMPLE_FORM4_SELL = """<?xml version="1.0"?>
 <ownershipDocument>
-  <issuer>
-    <issuerCik>0000320193</issuerCik>
-    <issuerName>Apple Inc.</issuerName>
-    <issuerTradingSymbol>AAPL</issuerTradingSymbol>
-  </issuer>
   <reportingOwner>
-    <reportingOwnerId>
-      <rptOwnerName>John Smith</rptOwnerName>
-    </reportingOwnerId>
-    <reportingOwnerRelationship>
-      <isOfficer>1</isOfficer>
-      <officerTitle>CFO</officerTitle>
-    </reportingOwnerRelationship>
+    <rptOwnerName>John Smith</rptOwnerName>
+    <officerTitle>CFO</officerTitle>
   </reportingOwner>
   <nonDerivativeTable>
     <nonDerivativeTransaction>
@@ -69,18 +66,16 @@ SAMPLE_FORM4_SELL_XML = """<?xml version="1.0"?>
       <transactionAmounts>
         <transactionShares><value>10000</value></transactionShares>
         <transactionPricePerShare><value>148.00</value></transactionPricePerShare>
-        <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
       </transactionAmounts>
     </nonDerivativeTransaction>
   </nonDerivativeTable>
 </ownershipDocument>"""
 
-# RSU vesting (M code) — should be filtered out
-SAMPLE_FORM4_RSU_XML = """<?xml version="1.0"?>
+SAMPLE_FORM4_RSU = """<?xml version="1.0"?>
 <ownershipDocument>
   <reportingOwner>
-    <reportingOwnerId><rptOwnerName>RSU Person</rptOwnerName></reportingOwnerId>
-    <reportingOwnerRelationship><officerTitle>VP</officerTitle></reportingOwnerRelationship>
+    <rptOwnerName>RSU Person</rptOwnerName>
+    <officerTitle>VP</officerTitle>
   </reportingOwner>
   <nonDerivativeTable>
     <nonDerivativeTransaction>
@@ -89,13 +84,11 @@ SAMPLE_FORM4_RSU_XML = """<?xml version="1.0"?>
       <transactionAmounts>
         <transactionShares><value>1000</value></transactionShares>
         <transactionPricePerShare><value>0</value></transactionPricePerShare>
-        <transactionAcquiredDisposedCode><value>A</value></transactionAcquiredDisposedCode>
       </transactionAmounts>
     </nonDerivativeTransaction>
   </nonDerivativeTable>
 </ownershipDocument>"""
 
-# Mock SEC EDGAR submissions response
 MOCK_SUBMISSIONS = {
     "filings": {
         "recent": {
@@ -112,13 +105,12 @@ MOCK_SUBMISSIONS = {
 }
 
 MOCK_TICKERS = {
-    "0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
-    "1": {"cik_str": 789019, "ticker": "MSFT", "title": "Microsoft Corp"},
+    "0": {"cik_str": 320193, "ticker": "AAPL"},
+    "1": {"cik_str": 789019, "ticker": "MSFT"},
 }
 
 
 def _mock_httpx_get(url, **kwargs):
-    """Mock httpx.get responses for SEC EDGAR URLs."""
     resp = MagicMock()
     resp.status_code = 200
     resp.raise_for_status = MagicMock()
@@ -128,102 +120,66 @@ def _mock_httpx_get(url, **kwargs):
     elif "submissions/CIK" in url:
         resp.json.return_value = MOCK_SUBMISSIONS
     elif "000126000001/form4.xml" in url:
-        resp.text = SAMPLE_FORM4_XML
+        resp.text = SAMPLE_FORM4_BUY
     elif "000226000002/form4_sell.xml" in url:
-        resp.text = SAMPLE_FORM4_SELL_XML
+        resp.text = SAMPLE_FORM4_SELL
     elif "000326000003/form4_rsu.xml" in url:
-        resp.text = SAMPLE_FORM4_RSU_XML
+        resp.text = SAMPLE_FORM4_RSU
     else:
         resp.raise_for_status.side_effect = Exception(f"Unexpected URL: {url}")
-
     return resp
 
 
-class TestParseForm4Xml:
-    def test_parses_purchase(self):
-        from app.lib.openbb import _parse_form4_xml
-        trades = _parse_form4_xml(SAMPLE_FORM4_XML, "2026-03-15")
-        assert len(trades) == 1
-        t = trades[0]
-        assert t["insider_name"] == "Jane Doe"
-        assert t["insider_title"] == "CEO"
-        assert t["transaction_type"] == "buy"
-        assert t["shares"] == 5000
-        assert t["value"] == 750000.0
-        assert t["date"] == "2026-03-14"
+# ---------------------------------------------------------------------------
+# Orchestrator (market_data.get_insider_trading) returns an envelope
+# ---------------------------------------------------------------------------
 
-    def test_parses_sale(self):
-        from app.lib.openbb import _parse_form4_xml
-        trades = _parse_form4_xml(SAMPLE_FORM4_SELL_XML, "2026-03-10")
-        assert len(trades) == 1
-        t = trades[0]
-        assert t["insider_name"] == "John Smith"
-        assert t["transaction_type"] == "sell"
-        assert t["shares"] == 10000
-        assert t["value"] == 1480000.0
-
-    def test_filters_non_buy_sell(self):
-        from app.lib.openbb import _parse_form4_xml
-        trades = _parse_form4_xml(SAMPLE_FORM4_RSU_XML, "2026-03-05")
-        assert len(trades) == 0  # M (exercise) transactions are filtered out
-
-
-class TestGetInsiderTrading:
+class TestGetInsiderTradingEnvelope:
     def test_returns_normalized_trades(self, mock_cache):
-        from app.lib.openbb import get_insider_trading, _CIK_CACHE
-        _CIK_CACHE.clear()
+        from app.lib import market_data
+        with patch("app.lib.providers.sec_edgar.httpx.get", side_effect=_mock_httpx_get):
+            env = market_data.get_insider_trading("AAPL")
 
-        with patch("app.lib.openbb.httpx.get", side_effect=_mock_httpx_get):
-            result = get_insider_trading("AAPL")
-
-        # Should have 2 trades (buy + sell), RSU filtered out
-        assert len(result) == 2
-        assert result[0]["insider_name"] == "Jane Doe"
-        assert result[0]["transaction_type"] == "buy"
-        assert result[0]["shares"] == 5000
-        assert result[0]["value"] == 750000.0
-        assert result[1]["insider_name"] == "John Smith"
-        assert result[1]["transaction_type"] == "sell"
+        assert "data" in env and "meta" in env
+        trades = env["data"]
+        assert len(trades) == 2  # RSU (M code) filtered out
+        assert trades[0]["insider_name"] == "Jane Doe"
+        assert trades[0]["transaction_type"] == "buy"
+        assert trades[0]["shares"] == 5000
+        assert trades[0]["value"] == 750000.0
+        assert trades[1]["transaction_type"] == "sell"
 
     def test_caches_result(self, mock_cache):
-        from app.lib.openbb import get_insider_trading, _CIK_CACHE
-        _CIK_CACHE.clear()
+        from app.lib import market_data
+        with patch("app.lib.providers.sec_edgar.httpx.get", side_effect=_mock_httpx_get) as mock_get:
+            market_data.get_insider_trading("AAPL")
+            count_after_first = mock_get.call_count
+            market_data.get_insider_trading("AAPL")
+        # Second call should hit the fundamentals cache; no new HTTP requests.
+        assert mock_get.call_count == count_after_first
 
-        with patch("app.lib.openbb.httpx.get", side_effect=_mock_httpx_get) as mock_get:
-            get_insider_trading("AAPL")
-            call_count_first = mock_get.call_count
-            result = get_insider_trading("AAPL")
+    def test_unknown_symbol_returns_empty_envelope(self, mock_cache):
+        from app.lib import market_data
+        with patch("app.lib.providers.sec_edgar.httpx.get", side_effect=_mock_httpx_get):
+            env = market_data.get_insider_trading("ZZZZZ")
+        assert env["data"] == []
 
-        # Second call should not make any HTTP requests (cache hit)
-        assert mock_get.call_count == call_count_first
-        assert len(result) == 2
-
-    def test_unknown_symbol_returns_empty(self, mock_cache):
-        from app.lib.openbb import get_insider_trading, _CIK_CACHE
-        _CIK_CACHE.clear()
-
-        with patch("app.lib.openbb.httpx.get", side_effect=_mock_httpx_get):
-            result = get_insider_trading("ZZZZZ")
-
-        assert result == []
-
-    def test_api_failure_returns_empty(self, mock_cache):
-        from app.lib.openbb import get_insider_trading, _CIK_CACHE
-        _CIK_CACHE.clear()
-
-        with patch("app.lib.openbb.httpx.get", side_effect=Exception("network error")):
-            result = get_insider_trading("AAPL")
-
-        assert result == []
+    def test_api_failure_yields_failure_envelope(self, mock_cache):
+        from app.lib import market_data
+        with patch("app.lib.providers.sec_edgar.httpx.get", side_effect=Exception("network error")):
+            env = market_data.get_insider_trading("AAPL")
+        # All-providers-failed → failure envelope.
+        assert env["data"] is None
+        assert env["meta"]["source"] == "unavailable"
+        assert env["meta"].get("error_class") in {"ProviderError", "ProviderTimeoutError"}
 
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
+# ---------------------------------------------------------------------------
+# Route-level summary computation
+# ---------------------------------------------------------------------------
 
 @pytest.fixture
 def client(mock_cache):
-    """Test client with minimal FastAPI app containing only securities router."""
     from app.routes.securities import router
     test_app = FastAPI()
     test_app.include_router(router, prefix="/api/securities")
@@ -232,16 +188,11 @@ def client(mock_cache):
 
 class TestInsiderTradesEndpoint:
     def test_returns_trades_with_summary(self, client):
-        from app.lib.openbb import _CIK_CACHE
-        _CIK_CACHE.clear()
-
-        with patch("app.lib.openbb.httpx.get", side_effect=_mock_httpx_get):
+        with patch("app.lib.providers.sec_edgar.httpx.get", side_effect=_mock_httpx_get):
             response = client.get("/api/securities/AAPL/insider-trades")
 
         assert response.status_code == 200
         body = response.json()
-        assert "summary" in body
-        assert "trades" in body
         assert body["summary"]["total_buys"] == 1
         assert body["summary"]["total_sells"] == 1
         assert body["summary"]["buy_value"] == 750000.0
@@ -250,14 +201,11 @@ class TestInsiderTradesEndpoint:
         assert len(body["trades"]) == 2
 
     def test_empty_insider_trades(self, client):
-        from app.lib.openbb import _CIK_CACHE
-        _CIK_CACHE.clear()
-
-        with patch("app.lib.openbb.httpx.get", side_effect=_mock_httpx_get):
+        with patch("app.lib.providers.sec_edgar.httpx.get", side_effect=_mock_httpx_get):
             response = client.get("/api/securities/ZZZZZ/insider-trades")
 
         assert response.status_code == 200
         body = response.json()
+        assert body["trades"] == []
         assert body["summary"]["total_buys"] == 0
         assert body["summary"]["total_sells"] == 0
-        assert body["trades"] == []

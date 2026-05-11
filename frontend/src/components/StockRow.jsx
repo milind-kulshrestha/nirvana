@@ -3,13 +3,10 @@ import { useAISerializable } from '../hooks/useAISerializable';
 import SendToAIButton from './SendToAIButton';
 import CandlestickChart from './CandlestickChart';
 import PerformanceTiles from './PerformanceTiles';
-import EstimatesBadge from './EstimatesBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import InsiderTrades from './InsiderTrades';
 import Fundamentals from './Fundamentals';
 import Earnings from './Earnings';
-import AnalystCoverage from './AnalystCoverage';
-import ValuationChart from './ValuationChart';
 import { API_BASE } from '../config';
 
 export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
@@ -42,7 +39,7 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
 
   const ref = useAISerializable(`stock-${item.symbol}`, serializeFn);
 
-  // Fetch OHLCV + performance + estimates when expanded
+  // Fetch OHLCV + performance when expanded
   useEffect(() => {
     if (!isExpanded || expandedData) return;
 
@@ -50,7 +47,7 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
       setExpandedLoading(true);
       try {
         const response = await fetch(
-          `${API_BASE}/api/securities/${item.symbol}?include=ohlcv,performance,estimates`,
+          `${API_BASE}/api/securities/${item.symbol}?include=ohlcv,performance`,
           { credentials: 'include' }
         );
         if (response.ok) {
@@ -169,9 +166,6 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
                 {isAboveMA ? '↑ Above' : '↓ Below'} MA200
               </span>
             )}
-            {item.estimates && (
-              <EstimatesBadge estimates={item.estimates} currentPrice={price} />
-            )}
           </div>
           {item.name && <p className="text-sm text-muted-foreground mt-0.5">{item.name}</p>}
         </div>
@@ -235,8 +229,6 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
             const endpoints = {
               fundamentals: 'fundamentals',
               earnings: 'earnings',
-              analyst: 'analyst',
-              valuation: 'valuation',
               insider: 'insider-trades',
             };
             if (endpoints[val]) {
@@ -247,8 +239,6 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
               <TabsTrigger value="chart">Chart</TabsTrigger>
               <TabsTrigger value="fundamentals">Fundamentals</TabsTrigger>
               <TabsTrigger value="earnings">Earnings</TabsTrigger>
-              <TabsTrigger value="analyst">Analysts</TabsTrigger>
-              <TabsTrigger value="valuation">Valuation</TabsTrigger>
               <TabsTrigger value="insider">Insiders</TabsTrigger>
             </TabsList>
 
@@ -282,26 +272,6 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
                 </div>
               ) : (
                 <Earnings data={tabData.earnings} />
-              )}
-            </TabsContent>
-
-            <TabsContent value="analyst" className="mt-4">
-              {tabLoading.analyst ? (
-                <div className="flex items-center justify-center h-32">
-                  <div className="text-muted-foreground">Loading analyst coverage...</div>
-                </div>
-              ) : (
-                <AnalystCoverage data={tabData.analyst} currentPrice={price} />
-              )}
-            </TabsContent>
-
-            <TabsContent value="valuation" className="mt-4">
-              {tabLoading.valuation ? (
-                <div className="flex items-center justify-center h-32">
-                  <div className="text-muted-foreground">Loading valuation data...</div>
-                </div>
-              ) : (
-                <ValuationChart data={tabData.valuation} />
               )}
             </TabsContent>
 

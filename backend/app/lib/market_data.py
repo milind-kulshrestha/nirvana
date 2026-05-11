@@ -1,0 +1,360 @@
+"""Market data orchestrator — single entry point for routes, agent tools, and scheduler.
+
+Every public function returns a wrapped envelope (``{"data": ..., "meta": ...}``).
+On total provider failure the envelope is a failure envelope with ``data=None``
+and ``meta.error`` / ``meta.error_class`` set; callers (routes, agents) inspect
+the envelope and decide how to surface the error.
+
+Envelope wrapping is the *single point of truth* — providers return raw shapes;
+this module wraps once. Callers must never call ``wrap_market_result`` themselves.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from app.lib.agent.market_envelope import wrap_market_result
+from app.lib import market_cache
+from app.lib.providers.base import (
+    ProviderError,
+    ProviderTimeoutError,
+    SymbolNotFoundError,
+)
+from app.lib.providers.registry import get_registry
+
+logger = logging.getLogger(__name__)
+
+# TTLs (seconds) — also used by envelope.is_stale computation.
+_TTL_QUOTE = 15 * 60          # 15 min
+_TTL_HISTORY = 60 * 60        # 1 h (history is series; TTL only used for envelope)
+_TTL_OHLCV = 60 * 60          # 1 h
+_TTL_MA200 = 24 * 60 * 60     # 24 h
+_TTL_PERFORMANCE = 15 * 60    # 15 min
+_TTL_FUNDAMENTALS = 24 * 60 * 60
+_TTL_EARNINGS = 24 * 60 * 60
+_TTL_INSIDER = 24 * 60 * 60
+
+
+# ---------------------------------------------------------------------------
+# Chain-walk helper
+# ---------------------------------------------------------------------------
+
+def _walk_chain(
+    op: str,
+    symbol: str,
+    call: Callable[[Any], Any],
+) -> tuple[Any, str]:
+    """Walk the provider chain for ``op`` and return ``(data, provider_name)``.
+
+    Each attempt is logged with structured fields. On total exhaustion, raises
+    ``ProviderError`` carrying the last provider's error message.
+
+    The ``call`` callable receives a provider instance and returns the raw result.
+    """
+    registry = get_registry()
+    chain = registry.chain(op)
+    if not chain:
+        raise ProviderError(f"No providers configured for op {op!r}")
+
+    last_exc: Exception | None = None
+    for provider in chain:
+        provider_name = getattr(provider, "name", type(provider).__name__)
+        started = time.monotonic()
+        try:
+            data = call(provider)
+        except (ProviderError, ProviderTimeoutError) as exc:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            logger.info(
+                "provider_attempt",
+                extra={
+                    "provider": provider_name,
+                    "op": op,
+                    "symbol": symbol,
+                    "reason": type(exc).__name__,
+                    "error": str(exc),
+                    "latency_ms": elapsed_ms,
+                    "outcome": "error",
+                },
+            )
+            last_exc = exc
+            continue
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+
+        # Treat empty results as a fallback signal.
+        is_empty = data is None or (hasattr(data, "__len__") and len(data) == 0)
+        if is_empty and op != "ma_200":
+            logger.info(
+                "provider_attempt",
+                extra={
+                    "provider": provider_name,
+                    "op": op,
+                    "symbol": symbol,
+                    "reason": "empty",
+                    "latency_ms": elapsed_ms,
+                    "outcome": "empty",
+                },
+            )
+            last_exc = SymbolNotFoundError(f"{provider_name} returned empty result for {symbol}")
+            continue
+
+        logger.info(
+            "provider_attempt",
+            extra={
+                "provider": provider_name,
+                "op": op,
+                "symbol": symbol,
+                "latency_ms": elapsed_ms,
+                "outcome": "ok",
+            },
+        )
+        return data, provider_name
+
+    if last_exc is not None:
+        raise last_exc
+    raise ProviderError(f"All providers exhausted for op={op} symbol={symbol}")
+
+
+def _failure_envelope(symbol: str, exc: Exception) -> dict:
+    """Build a failure envelope from a caught provider exception."""
+    return wrap_market_result(
+        data=None,
+        symbol=symbol,
+        source="unavailable",
+        ttl_seconds=0,
+        error=str(exc),
+        error_class=type(exc).__name__,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Public API — one function per Protocol method
+# ---------------------------------------------------------------------------
+
+def get_quote(symbol: str) -> dict:
+    """Return a quote envelope for ``symbol``."""
+    sym = symbol.upper()
+
+    # Cache hit?
+    cached = market_cache.get_cached_quote(sym)
+    if cached is not None:
+        fetched_at = market_cache.get_quote_fetched_at(sym) or datetime.now(timezone.utc)
+        return wrap_market_result(
+            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_QUOTE, fetched_at=fetched_at,
+        )
+
+    try:
+        data, provider_name = _walk_chain("quote", sym, lambda p: p.get_quote(sym))
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+
+    try:
+        market_cache.cache_quote(sym, data)
+    except Exception:
+        logger.debug("Cache write failed for quote %s", sym, exc_info=True)
+
+    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_QUOTE)
+
+
+def get_history(symbol: str, months: int = 6) -> dict:
+    """Return a history envelope (close-only series) for ``symbol``."""
+    sym = symbol.upper()
+
+    # Cache hit? — daily_prices has no per-symbol fetched_at; treat cache-fresh
+    # rows as "now" (envelope is_stale only fires if no row covers the range).
+    from datetime import timedelta
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=months * 31)
+    cached_rows = market_cache.get_cached_history(sym, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
+    if cached_rows and len(cached_rows) >= months * 15:
+        rows = [{"date": r["date"], "close": float(r["close"])} for r in cached_rows]
+        return wrap_market_result(
+            data=rows, symbol=sym, source="cache", ttl_seconds=_TTL_HISTORY,
+        )
+
+    try:
+        data, provider_name = _walk_chain("history", sym, lambda p: p.get_history(sym, months))
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+
+    # Cache rows individually (daily_prices schema is granular).
+    try:
+        market_cache.cache_history(sym, [
+            {"date": row["date"], "open": None, "high": None, "low": None,
+             "close": row["close"], "volume": None}
+            for row in data
+        ])
+    except Exception:
+        logger.debug("Cache write failed for history %s", sym, exc_info=True)
+
+    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_HISTORY)
+
+
+def get_ohlcv(symbol: str, days: int = 365) -> dict:
+    """Return an OHLCV envelope for ``symbol``."""
+    from datetime import timedelta
+    sym = symbol.upper()
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    cached_rows = market_cache.get_cached_history(sym, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
+    if cached_rows and len(cached_rows) >= days * 0.6:
+        return wrap_market_result(
+            data=cached_rows, symbol=sym, source="cache", ttl_seconds=_TTL_OHLCV,
+        )
+
+    try:
+        data, provider_name = _walk_chain("ohlcv", sym, lambda p: p.get_ohlcv(sym, days))
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+
+    try:
+        market_cache.cache_history(sym, data)
+    except Exception:
+        logger.debug("Cache write failed for ohlcv %s", sym, exc_info=True)
+
+    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_OHLCV)
+
+
+def get_ma_200(symbol: str) -> dict:
+    """Return an MA-200 envelope (data is float | None) for ``symbol``."""
+    sym = symbol.upper()
+
+    # Try computing from cached daily_prices (>=200 rows).
+    from datetime import timedelta
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=365)
+    cached_rows = market_cache.get_cached_history(sym, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
+    if cached_rows and len(cached_rows) >= 200:
+        closes = [float(r["close"]) for r in cached_rows[-200:] if r.get("close") is not None]
+        if len(closes) == 200:
+            ma = round(sum(closes) / 200, 2)
+            return wrap_market_result(
+                data=ma, symbol=sym, source="cache", ttl_seconds=_TTL_MA200,
+            )
+
+    try:
+        data, provider_name = _walk_chain("ma_200", sym, lambda p: p.get_ma_200(sym))
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+
+    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_MA200)
+
+
+def get_performance(symbol: str) -> dict:
+    """Return a performance envelope (multi-period returns) for ``symbol``."""
+    sym = symbol.upper()
+    cache_key = f"{sym}:performance"
+
+    cached = market_cache.get_cached_quote(cache_key)
+    if cached is not None:
+        fetched_at = market_cache.get_quote_fetched_at(cache_key) or datetime.now(timezone.utc)
+        return wrap_market_result(
+            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_PERFORMANCE, fetched_at=fetched_at,
+        )
+
+    try:
+        data, provider_name = _walk_chain("performance", sym, lambda p: p.get_performance(sym))
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+
+    try:
+        market_cache.cache_quote(cache_key, data)
+    except Exception:
+        logger.debug("Cache write failed for performance %s", sym, exc_info=True)
+
+    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_PERFORMANCE)
+
+
+def get_fundamentals(symbol: str) -> dict:
+    """Return a fundamentals envelope for ``symbol``."""
+    sym = symbol.upper()
+    cache_key = f"{sym}:fundamentals"
+
+    cached = market_cache.get_cached_fundamentals(cache_key)
+    if cached is not None:
+        fetched_at = market_cache.get_fundamentals_fetched_at(cache_key) or datetime.now(timezone.utc)
+        return wrap_market_result(
+            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_FUNDAMENTALS, fetched_at=fetched_at,
+        )
+
+    try:
+        data, provider_name = _walk_chain("fundamentals", sym, lambda p: p.get_fundamentals(sym))
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+
+    try:
+        market_cache.cache_fundamentals(cache_key, data)
+    except Exception:
+        logger.debug("Cache write failed for fundamentals %s", sym, exc_info=True)
+
+    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_FUNDAMENTALS)
+
+
+def get_earnings(symbol: str) -> dict:
+    """Return an earnings envelope for ``symbol``."""
+    sym = symbol.upper()
+    cache_key = f"{sym}:earnings"
+
+    cached = market_cache.get_cached_fundamentals(cache_key)
+    if cached is not None:
+        fetched_at = market_cache.get_fundamentals_fetched_at(cache_key) or datetime.now(timezone.utc)
+        return wrap_market_result(
+            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_EARNINGS, fetched_at=fetched_at,
+        )
+
+    try:
+        data, provider_name = _walk_chain("earnings", sym, lambda p: p.get_earnings(sym))
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+
+    try:
+        market_cache.cache_fundamentals(cache_key, data)
+    except Exception:
+        logger.debug("Cache write failed for earnings %s", sym, exc_info=True)
+
+    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_EARNINGS)
+
+
+def get_insider_trading(symbol: str) -> dict:
+    """Return an insider-trading envelope (Form 4 transactions) for ``symbol``."""
+    sym = symbol.upper()
+    cache_key = f"{sym}:insider_trades"
+
+    cached = market_cache.get_cached_fundamentals(cache_key)
+    if cached is not None:
+        fetched_at = market_cache.get_fundamentals_fetched_at(cache_key) or datetime.now(timezone.utc)
+        return wrap_market_result(
+            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_INSIDER, fetched_at=fetched_at,
+        )
+
+    try:
+        data, provider_name = _walk_chain("insider_trading", sym, lambda p: p.get_insider_trading(sym))
+    except ProviderError as exc:
+        # Insider trades are best-effort historically: empty list is preferable
+        # to a hard error for the existing route handler shape. Surface as
+        # a "successful but empty" envelope when error_class is SymbolNotFoundError.
+        if isinstance(exc, SymbolNotFoundError):
+            return wrap_market_result(
+                data=[], symbol=sym, source="sec_edgar", ttl_seconds=_TTL_INSIDER,
+            )
+        return _failure_envelope(sym, exc)
+
+    try:
+        market_cache.cache_fundamentals(cache_key, data)
+    except Exception:
+        logger.debug("Cache write failed for insider trades %s", sym, exc_info=True)
+
+    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_INSIDER)
+
+
+__all__ = [
+    "get_quote",
+    "get_history",
+    "get_ohlcv",
+    "get_ma_200",
+    "get_performance",
+    "get_fundamentals",
+    "get_earnings",
+    "get_insider_trading",
+]

@@ -71,7 +71,6 @@ class TestHarnessPatchLogging:
         config = HarnessConfig(permissions_config={"permissions": {"allow": ["add_to_watchlist"]}})
 
         with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion), \
-             patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]), \
              patch("app.lib.agent.state_log.record") as mock_log:
 
             agent = InvestmentAgent.__new__(InvestmentAgent)
@@ -134,7 +133,6 @@ class TestHarnessPatchLogging:
         registry.freeze()
 
         with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion), \
-             patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]), \
              patch("app.lib.agent.state_log.record") as mock_log:
 
             agent = InvestmentAgent.__new__(InvestmentAgent)

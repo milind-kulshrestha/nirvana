@@ -86,28 +86,23 @@ async def test_write_tool_emits_action_proposed():
         "app.lib.agent.harness.litellm.acompletion",
         side_effect=fake_acompletion_multi,
     ):
-        with patch(
-            "app.lib.agent.harness.fmp_mcp.get_tools",
-            new_callable=AsyncMock,
-            return_value=[],
-        ):
-            agent = InvestmentAgent.__new__(InvestmentAgent)
-            agent.user_id = 1
-            agent.db = db
-            agent.conversation_id = 1
-            agent.model = "anthropic/claude-sonnet-4-6"
-            agent.system_prompt = "You are helpful."
-            agent.registry = registry
-            agent.tool_context = ctx
-            agent.skill_manager = MagicMock()
-            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
-            agent.config = DEFAULT_HARNESS_CONFIG
+        agent = InvestmentAgent.__new__(InvestmentAgent)
+        agent.user_id = 1
+        agent.db = db
+        agent.conversation_id = 1
+        agent.model = "anthropic/claude-sonnet-4-6"
+        agent.system_prompt = "You are helpful."
+        agent.registry = registry
+        agent.tool_context = ctx
+        agent.skill_manager = MagicMock()
+        from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+        agent.config = DEFAULT_HARNESS_CONFIG
 
-            events = []
-            async for event in agent.stream_response(
-                [{"role": "user", "content": "watch AAPL above 200"}]
-            ):
-                events.append(event)
+        events = []
+        async for event in agent.stream_response(
+            [{"role": "user", "content": "watch AAPL above 200"}]
+        ):
+            events.append(event)
 
     event_types = [e["type"] for e in events]
     assert "action_proposed" in event_types
@@ -178,28 +173,23 @@ async def test_read_tool_executes_directly():
         "app.lib.agent.harness.litellm.acompletion",
         side_effect=fake_acompletion_multi,
     ):
-        with patch(
-            "app.lib.agent.harness.fmp_mcp.get_tools",
-            new_callable=AsyncMock,
-            return_value=[],
-        ):
-            agent = InvestmentAgent.__new__(InvestmentAgent)
-            agent.user_id = 1
-            agent.db = db
-            agent.conversation_id = 1
-            agent.model = "anthropic/claude-sonnet-4-6"
-            agent.system_prompt = "You are helpful."
-            agent.registry = registry
-            agent.tool_context = ctx
-            agent.skill_manager = MagicMock()
-            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
-            agent.config = DEFAULT_HARNESS_CONFIG
+        agent = InvestmentAgent.__new__(InvestmentAgent)
+        agent.user_id = 1
+        agent.db = db
+        agent.conversation_id = 1
+        agent.model = "anthropic/claude-sonnet-4-6"
+        agent.system_prompt = "You are helpful."
+        agent.registry = registry
+        agent.tool_context = ctx
+        agent.skill_manager = MagicMock()
+        from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+        agent.config = DEFAULT_HARNESS_CONFIG
 
-            events = []
-            async for event in agent.stream_response(
-                [{"role": "user", "content": "quote AAPL"}]
-            ):
-                events.append(event)
+        events = []
+        async for event in agent.stream_response(
+            [{"role": "user", "content": "quote AAPL"}]
+        ):
+            events.append(event)
 
     event_types = [e["type"] for e in events]
     # READ tools should NOT produce action_proposed
@@ -265,28 +255,23 @@ async def test_destructive_tool_routes_through_confirmation():
         "app.lib.agent.harness.litellm.acompletion",
         side_effect=fake_acompletion_multi,
     ):
-        with patch(
-            "app.lib.agent.harness.fmp_mcp.get_tools",
-            new_callable=AsyncMock,
-            return_value=[],
-        ):
-            agent = InvestmentAgent.__new__(InvestmentAgent)
-            agent.user_id = 1
-            agent.db = db
-            agent.conversation_id = 1
-            agent.model = "anthropic/claude-sonnet-4-6"
-            agent.system_prompt = "You are helpful."
-            agent.registry = registry
-            agent.tool_context = ctx
-            agent.skill_manager = MagicMock()
-            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
-            agent.config = DEFAULT_HARNESS_CONFIG
+        agent = InvestmentAgent.__new__(InvestmentAgent)
+        agent.user_id = 1
+        agent.db = db
+        agent.conversation_id = 1
+        agent.model = "anthropic/claude-sonnet-4-6"
+        agent.system_prompt = "You are helpful."
+        agent.registry = registry
+        agent.tool_context = ctx
+        agent.skill_manager = MagicMock()
+        from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+        agent.config = DEFAULT_HARNESS_CONFIG
 
-            events = []
-            async for event in agent.stream_response(
-                [{"role": "user", "content": "delete my watchlist"}]
-            ):
-                events.append(event)
+        events = []
+        async for event in agent.stream_response(
+            [{"role": "user", "content": "delete my watchlist"}]
+        ):
+            events.append(event)
 
     event_types = [e["type"] for e in events]
     assert "action_proposed" in event_types
@@ -352,27 +337,22 @@ async def test_permission_decision_event_emitted_for_read():
         "app.lib.agent.harness.litellm.acompletion",
         side_effect=fake_acompletion_multi,
     ):
-        with patch(
-            "app.lib.agent.harness.fmp_mcp.get_tools",
-            new_callable=AsyncMock,
-            return_value=[],
-        ):
-            agent = InvestmentAgent.__new__(InvestmentAgent)
-            agent.user_id = 1
-            agent.db = db
-            agent.conversation_id = 1
-            agent.model = "anthropic/claude-sonnet-4-6"
-            agent.system_prompt = "You are helpful."
-            agent.registry = registry
-            agent.tool_context = ctx
-            agent.skill_manager = MagicMock()
-            agent.config = HarnessConfig()
+        agent = InvestmentAgent.__new__(InvestmentAgent)
+        agent.user_id = 1
+        agent.db = db
+        agent.conversation_id = 1
+        agent.model = "anthropic/claude-sonnet-4-6"
+        agent.system_prompt = "You are helpful."
+        agent.registry = registry
+        agent.tool_context = ctx
+        agent.skill_manager = MagicMock()
+        agent.config = HarnessConfig()
 
-            events = []
-            async for event in agent.stream_response(
-                [{"role": "user", "content": "quote AAPL"}]
-            ):
-                events.append(event)
+        events = []
+        async for event in agent.stream_response(
+            [{"role": "user", "content": "quote AAPL"}]
+        ):
+            events.append(event)
 
     event_types = [e["type"] for e in events]
     assert "permission_decision" in event_types
@@ -441,29 +421,24 @@ async def test_config_deny_blocks_tool():
         "app.lib.agent.harness.litellm.acompletion",
         side_effect=fake_acompletion_multi,
     ):
-        with patch(
-            "app.lib.agent.harness.fmp_mcp.get_tools",
-            new_callable=AsyncMock,
-            return_value=[],
-        ):
-            agent = InvestmentAgent.__new__(InvestmentAgent)
-            agent.user_id = 1
-            agent.db = db
-            agent.conversation_id = 1
-            agent.model = "anthropic/claude-sonnet-4-6"
-            agent.system_prompt = "You are helpful."
-            agent.registry = registry
-            agent.tool_context = ctx
-            agent.skill_manager = MagicMock()
-            agent.config = HarnessConfig(
-                permissions_config={"permissions": {"deny": ["get_quote"]}}
-            )
+        agent = InvestmentAgent.__new__(InvestmentAgent)
+        agent.user_id = 1
+        agent.db = db
+        agent.conversation_id = 1
+        agent.model = "anthropic/claude-sonnet-4-6"
+        agent.system_prompt = "You are helpful."
+        agent.registry = registry
+        agent.tool_context = ctx
+        agent.skill_manager = MagicMock()
+        agent.config = HarnessConfig(
+            permissions_config={"permissions": {"deny": ["get_quote"]}}
+        )
 
-            events = []
-            async for event in agent.stream_response(
-                [{"role": "user", "content": "quote AAPL"}]
-            ):
-                events.append(event)
+        events = []
+        async for event in agent.stream_response(
+            [{"role": "user", "content": "quote AAPL"}]
+        ):
+            events.append(event)
 
     event_types = [e["type"] for e in events]
     assert "permission_decision" in event_types

@@ -11,13 +11,7 @@ from app.models.watchlist import Watchlist
 from app.models.watchlist_item import WatchlistItem
 from app.models.pending_action import PendingAction
 from app.models.memory_fact import MemoryFact
-from app.lib.openbb import (
-    get_quote,
-    get_history,
-    get_ma_200,
-    SymbolNotFoundError,
-    OpenBBTimeoutError,
-)
+from app.lib import market_data
 
 _NIRVANA_DIR = Path.home() / ".nirvana"
 
@@ -380,22 +374,16 @@ class ToolExecutor:
                 logger.error(f"Tool execution error ({tool_name}): {e}")
                 return f"Error executing {tool_name}: {str(e)}"
 
-        # Delegate to FMP MCP server if it's an FMP tool
-        from app.lib.fmp_mcp import fmp_mcp
-        if fmp_mcp.is_fmp_tool(tool_name):
-            return await fmp_mcp.call_tool(tool_name, tool_input)
-
         return f"Unknown tool: {tool_name}"
 
     async def _handle_get_quote(self, input: dict) -> dict:
         """Get real-time quote with 200-day moving average."""
         symbol = input["symbol"].upper()
-        try:
-            quote = get_quote(symbol)
-            ma200 = get_ma_200(symbol)
-            return {**quote, "symbol": symbol, "ma_200": ma200}
-        except (SymbolNotFoundError, OpenBBTimeoutError) as e:
-            return {"error": str(e)}
+        env = market_data.get_quote(symbol)
+        if env["data"] is None:
+            return {"error": env["meta"].get("error") or "Quote unavailable"}
+        ma_env = market_data.get_ma_200(symbol)
+        return {**env["data"], "symbol": symbol, "ma_200": ma_env["data"]}
 
     async def _handle_get_watchlists(self, input: dict) -> list:
         """List user's watchlists with item counts."""
@@ -430,24 +418,24 @@ class ToolExecutor:
 
         items = []
         for item in watchlist.items:
-            try:
-                quote = get_quote(item.symbol)
-                items.append({"symbol": item.symbol, **quote})
-            except Exception:
-                items.append({"symbol": item.symbol, "error": "Failed to fetch quote"})
+            env = market_data.get_quote(item.symbol)
+            if env["data"] is None:
+                items.append({"symbol": item.symbol, "error": env["meta"].get("error") or "Failed to fetch quote"})
+            else:
+                items.append({"symbol": item.symbol, **env["data"]})
         return items
 
     async def _handle_get_price_history(self, input: dict) -> dict:
         """Get 6-month price history for charting."""
         symbol = input["symbol"].upper()
-        try:
-            history = get_history(symbol)
-            return {"symbol": symbol, "data": history, "count": len(history)}
-        except (SymbolNotFoundError, OpenBBTimeoutError) as e:
-            return {"error": str(e)}
+        env = market_data.get_history(symbol)
+        if env["data"] is None:
+            return {"error": env["meta"].get("error") or "History unavailable"}
+        rows = env["data"]
+        return {"symbol": symbol, "data": rows, "count": len(rows)}
 
     async def _handle_get_financial_ratios(self, input: dict) -> dict:
-        """Placeholder -- will be implemented with openbb_fundamentals.py in Phase 2."""
+        """Placeholder — fundamentals are now available via market_data.get_fundamentals; this tool is unused but the schema is retained for backward compat."""
         symbol = input["symbol"].upper()
         return {
             "symbol": symbol,
@@ -455,18 +443,23 @@ class ToolExecutor:
         }
 
     async def _handle_search_symbol(self, input: dict) -> list | dict:
-        """Search for symbols using OpenBB."""
+        """Search for symbols via Yahoo Finance."""
         query = input["query"]
         try:
-            from openbb import obb
-
-            results = obb.equity.search(query=query, provider="fmp")
-            if results and results.results:
-                return [
-                    {"symbol": r.symbol, "name": getattr(r, "name", "")}
-                    for r in results.results[:10]
-                ]
-            return {"results": [], "message": "No results found"}
+            import yfinance as yf
+            results = yf.Search(query, max_results=10)
+            quotes = results.quotes or []
+            if not quotes:
+                return {"results": [], "message": "No results found"}
+            return [
+                {
+                    "symbol": q.get("symbol"),
+                    "name": q.get("longname") or q.get("shortname") or "",
+                    "exchange": q.get("exchDisp") or q.get("exchange"),
+                    "type": q.get("typeDisp") or q.get("quoteType"),
+                }
+                for q in quotes if q.get("symbol")
+            ]
         except Exception as e:
             return {"error": f"Search failed: {str(e)}"}
 
@@ -663,16 +656,16 @@ class ToolExecutor:
             }
             ptype = (r.position_type or "").lower()
             if "cash" not in ptype and "money market" not in ptype and r.symbol and "**" not in r.symbol:
-                try:
-                    quote_data = get_quote(r.symbol)
-                    live_price = quote_data.get("price", 0)
+                env = market_data.get_quote(r.symbol)
+                if env["data"] is not None:
+                    live_price = env["data"].get("price", 0)
                     qty = r.quantity or 0
                     live_value = qty * live_price
                     pos["live_price"] = live_price
                     pos["live_value"] = live_value
                     if r.cost_basis_total:
                         pos["total_gain_loss"] = live_value - r.cost_basis_total
-                except Exception:
+                else:
                     pos["live_price"] = None
             positions.append(pos)
 
