@@ -22,6 +22,16 @@ class Conversation(Base):
     )
     session_memory = Column(JSON, nullable=True, default=None)
 
+    # Live composition columns (Agent Workspace plan, 2026-05-05).
+    # Each turn rebuilds the prompt from the *current* file contents referenced
+    # by these slugs — there is no frozen snapshot. Editing the agent / skill /
+    # MCP / instruction file propagates to the next turn.
+    agent_slug = Column(String(100), nullable=True)
+    skill_slugs = Column(JSON, nullable=True, default=None)
+    mcp_server_slugs = Column(JSON, nullable=True, default=None)
+    custom_instruction_slugs = Column(JSON, nullable=True, default=None)
+    model = Column(String(100), nullable=True)
+
     # Relationships
     user = relationship("User", back_populates="conversations")
     messages = relationship(
