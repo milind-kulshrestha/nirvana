@@ -42,6 +42,47 @@ def init_db():
         PortfolioPosition, StateLog,
     )
     Base.metadata.create_all(bind=engine)
+    ensure_sqlite_columns(engine)
+
+
+def ensure_sqlite_columns(target_engine):
+    """Add nullable columns missing from existing tables (SQLite only).
+
+    `create_all()` creates missing tables but never alters existing ones, so
+    existing desktop installs would silently lose newly-added columns. Since
+    SQLite mode skips Alembic, we patch the gap here: walk the declared model
+    metadata, diff against `PRAGMA table_info`, and `ALTER TABLE … ADD COLUMN`
+    for each missing nullable column. Non-nullable adds are skipped — they need
+    a default + an explicit migration.
+    """
+    if target_engine.dialect.name != "sqlite":
+        return
+
+    from sqlalchemy import inspect
+
+    insp = inspect(target_engine)
+    existing_tables = set(insp.get_table_names())
+
+    added: list[str] = []
+    with target_engine.begin() as conn:
+        for table in Base.metadata.tables.values():
+            if table.name not in existing_tables:
+                continue
+            existing_cols = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in existing_cols:
+                    continue
+                if not col.nullable and col.server_default is None and col.default is None:
+                    print(f"⚠ Skipping non-nullable column add: {table.name}.{col.name} "
+                          "(needs explicit migration with a default)")
+                    continue
+                col_type = col.type.compile(dialect=target_engine.dialect)
+                conn.exec_driver_sql(
+                    f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col_type}'
+                )
+                added.append(f"{table.name}.{col.name}")
+    if added:
+        print(f"✓ Added missing columns: {', '.join(added)}")
 
 
 def get_db():
