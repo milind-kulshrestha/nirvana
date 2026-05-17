@@ -1,0 +1,8 @@
+{
+  "name": "tavily",
+  "description": "Tavily web search — research-grade results with citations. Requires TAVILY_API_KEY.",
+  "transport": "in-process",
+  "module": "app.lib.mcp.builtins.tavily",
+  "is_builtin": true,
+  "enabled": false
+}

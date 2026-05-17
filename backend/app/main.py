@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routes import auth, watchlists, securities, chat, skills
+from app.routes import auth, watchlists, securities, chat, skills, files
 from app.routes import settings as settings_routes
 from app.routes import etf as etf_routes
 from app.routes import portfolio as portfolio_routes
@@ -33,6 +33,7 @@ app.include_router(watchlists.router, prefix="/api/watchlists", tags=["Watchlist
 app.include_router(securities.router, prefix="/api/securities", tags=["Securities"])
 app.include_router(chat.router, prefix="/api/chat", tags=["Chat"])
 app.include_router(skills.router, prefix="/api/skills", tags=["Skills"])
+app.include_router(files.router, prefix="/api/files", tags=["Files"])
 app.include_router(settings_routes.router, prefix="/api/settings", tags=["Settings"])
 app.include_router(etf_routes.router, prefix="/api/etf", tags=["ETF"])
 app.include_router(portfolio_routes.router, prefix="/api/portfolio", tags=["Portfolio"])
@@ -45,6 +46,41 @@ async def init_database():
         from app.database import init_db
         init_db()
         print(f"✓ Database initialized ({settings.DATABASE_URL})")
+
+
+@app.on_event("startup")
+async def seed_file_config():
+    """Copy starter agents/skills/instructions/mcp-servers if missing."""
+    try:
+        from app.lib.files.seed import seed_all
+        summary = seed_all()
+        total = sum(len(v) for v in summary.values())
+        if total:
+            print(f"✓ Seeded {total} starter file(s): "
+                  + ", ".join(f"{k}={len(v)}" for k, v in summary.items() if v))
+    except Exception as e:
+        print(f"⚠ File seeder failed: {e}")
+
+
+@app.on_event("startup")
+async def migrate_legacy_skills():
+    """Export DB skills → filesystem (one-shot, idempotent via config marker)."""
+    try:
+        from app.database import SessionLocal
+        from app.lib.files.legacy_skills_migration import run as run_legacy_skills
+
+        db = SessionLocal()
+        try:
+            result = run_legacy_skills(db)
+            if result.get("exported"):
+                print(
+                    f"✓ Legacy skill migration: exported={result['exported']} "
+                    f"skipped={result['skipped']} errors={result['errors']}"
+                )
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"⚠ Legacy skill migration failed: {e}")
 
 
 @app.on_event("startup")

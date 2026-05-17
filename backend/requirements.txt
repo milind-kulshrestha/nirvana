@@ -13,6 +13,7 @@ passlib[bcrypt]==1.7.4
 # Utilities
 python-dotenv==1.0.0
 pydantic>=2.5.1
+PyYAML>=6.0
 
 # Database
 alembic==1.13.0

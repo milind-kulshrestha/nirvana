@@ -16,6 +16,9 @@ DEFAULT_CONFIG = {
     "default_model": "anthropic/claude-sonnet-4-6",
     "refresh_interval_minutes": 15,
     "market_hours_only": True,
+    # Marks one-shot migrations as complete so they don't re-run.
+    # See app/lib/files/legacy_skills_migration.py.
+    "migrations_complete": [],
 }
 
 # Keys that contain secrets (should be masked in GET responses)
