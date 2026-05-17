@@ -12,7 +12,14 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.lib.agent.breaker_box import BreakerBox
 from app.lib.agent.config import DEFAULT_HARNESS_CONFIG, HarnessConfig
-from app.lib.agent.prompts import system_layer, session_layer, build_system_prompt, build_iteration_prompt
+from app.lib.agent.prompts import (
+    system_layer,
+    session_layer,
+    persona_layer,
+    user_layer,
+    build_system_prompt,
+    build_iteration_prompt,
+)
 from app.lib.agent.scratchpad import Scratchpad
 from app.lib.agent.builtin_tools import build_builtin_registry
 from app.lib.agent.tool_protocol import ToolContext, ToolResult
@@ -25,6 +32,110 @@ from app.models.memory_fact import MemoryFact
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
+
+
+def compose_system_prompt(
+    *,
+    conversation,
+    memory_facts: list[dict] | None = None,
+) -> str:
+    """Assemble the layered system prompt from a Conversation row + memory.
+
+    Each call reads the agent / skill / custom-instruction files *fresh* so
+    on-disk edits (the Phase 4 "live composition" model) propagate to the
+    next turn without a restart.
+
+    Layer order:
+      * Agent-bound:  ``system → persona → user → session``
+      * Agent-less:   ``system → user → session`` (skip persona entirely)
+
+    Missing referenced files are dropped silently (per plan): a deleted
+    agent falls back to the agent-less path; missing skill / instruction
+    slugs are simply not in the catalog or section.
+    """
+    # Lazy imports — keep the harness module importable even if file layer
+    # is absent (e.g. tests that monkey-patch).
+    from app.lib.files import agents as files_agents
+    from app.lib.files import instructions as files_ci
+    from app.lib.files import skills as files_skills
+    from app.lib.files.base import SlugError
+
+    agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
+    skill_slugs = list(getattr(conversation, "skill_slugs", None) or []) if conversation else []
+    ci_slugs = list(getattr(conversation, "custom_instruction_slugs", None) or []) if conversation else []
+    session_memory = getattr(conversation, "session_memory", None) if conversation else None
+    session_summary = None
+    if isinstance(session_memory, dict):
+        session_summary = session_memory.get("summary")
+
+    # Resolve agent (may be missing → fall through to agent-less branch).
+    agent = None
+    if agent_slug:
+        try:
+            agent = files_agents.get_agent(agent_slug)
+        except SlugError:
+            agent = None
+
+    # Per-conversation skill catalog: filter the on-disk skill list by the
+    # slugs the user enabled for this thread. Missing skills drop silently.
+    skill_catalog: list[dict] = []
+    if agent and skill_slugs:
+        for slug in skill_slugs:
+            try:
+                skill = files_skills.get_skill(slug)
+            except SlugError:
+                continue
+            if skill is not None:
+                skill_catalog.append(skill.catalog_entry())
+
+    # Custom instruction bodies — survive without an agent.
+    ci_bodies: list[str] = []
+    for slug in ci_slugs:
+        try:
+            ci = files_ci.get_instruction(slug)
+        except SlugError:
+            continue
+        if ci is not None:
+            ci_bodies.append(ci.body)
+
+    parts = [system_layer()]
+    if agent is not None:
+        parts.append(persona_layer(agent_body=agent.body, skill_catalog=skill_catalog))
+    user_section = user_layer(memory_facts=memory_facts or [])
+    if user_section:
+        parts.append(user_section)
+    parts.append(
+        session_layer(
+            custom_instruction_bodies=ci_bodies,
+            session_summary=session_summary,
+        )
+    )
+    return "\n\n".join(parts)
+
+
+def resolve_model(conversation) -> str:
+    """Silent fallback chain: ``conversation.model → agent.model → DEFAULT_MODEL``.
+
+    Any value not in ``MODEL_IDS`` is treated as missing — no error event, no
+    SSE banner. The user picked simplicity per the Phase 4 plan.
+    """
+    from app.lib.files import agents as files_agents
+    from app.lib.files.base import SlugError
+
+    candidate = getattr(conversation, "model", None) if conversation else None
+    if candidate and candidate in MODEL_IDS:
+        return candidate
+
+    agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
+    if agent_slug:
+        try:
+            agent = files_agents.get_agent(agent_slug)
+        except SlugError:
+            agent = None
+        if agent and agent.model and agent.model in MODEL_IDS:
+            return agent.model
+
+    return DEFAULT_MODEL
 
 
 def _get_api_key_for_model(model_id: str) -> str | None:
@@ -57,7 +168,6 @@ class InvestmentAgent:
         self.user_id = user_id
         self.db = db
         self.conversation_id = conversation_id
-        self.model = model if model and model in MODEL_IDS else DEFAULT_MODEL
         self.config = config or DEFAULT_HARNESS_CONFIG
 
         # Load user permission config from ~/.nirvana/config.json
@@ -79,12 +189,35 @@ class InvestmentAgent:
             skill_manager=self.skill_manager,
         )
 
-        # Build system prompt with memory and available skills
+        # Resolve the conversation row once per turn (each chat request builds
+        # a fresh InvestmentAgent; see services/chat_service.py).
+        conversation = self._load_conversation()
+
+        # Model: explicit override (e.g. user picked a chip) wins, otherwise
+        # silent fallback through conversation.model → agent.model → DEFAULT.
+        if model and model in MODEL_IDS:
+            self.model = model
+        else:
+            self.model = resolve_model(conversation)
+
+        # Build layered system prompt from the current on-disk composition.
         memory_facts = self._get_memory_facts()
-        available_skills = self.skill_manager.get_skills_for_prompt()
-        self._system_layer = system_layer()
-        self._session_layer = session_layer(memory_facts, available_skills)
-        self.system_prompt = self._system_layer + "\n\n" + self._session_layer
+        self.system_prompt = compose_system_prompt(
+            conversation=conversation,
+            memory_facts=memory_facts,
+        )
+
+    def _load_conversation(self):
+        """Read the conversation row for this turn, or None if not attached."""
+        if not self.conversation_id:
+            return None
+        from app.models.conversation import Conversation
+
+        return (
+            self.db.query(Conversation)
+            .filter(Conversation.id == self.conversation_id)
+            .first()
+        )
 
     def _log_extra(self, iteration: int | None = None) -> dict:
         """Structured logging context attached to every harness log record."""
