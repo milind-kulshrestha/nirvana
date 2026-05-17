@@ -6,9 +6,6 @@ sqlalchemy==2.0.23
 # Database drivers (psycopg2 only needed for Postgres mode)
 # psycopg2-binary==2.9.9
 
-# OpenBB
-openbb==4.1.0
-
 # Auth
 bcrypt>=4.0.0
 passlib[bcrypt]==1.7.4
@@ -35,8 +32,7 @@ apscheduler>=3.10.0
 # AI Agent
 anthropic>=0.40.0
 litellm>=1.40.0
-mcp>=1.0.0
 
-# ETF data (yfinance)
+# Market data
 yfinance>=0.2.40
 scipy>=1.11.0

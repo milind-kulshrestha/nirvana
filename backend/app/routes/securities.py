@@ -5,12 +5,7 @@ from pydantic import BaseModel
 from typing import Optional
 import logging
 
-from app.lib.openbb import (
-    get_quote, get_ma_200, get_history, get_ohlcv, get_performance, get_estimates,
-    get_insider_trading, get_fundamentals, get_earnings, get_analyst_coverage,
-    get_valuation_history,
-    SymbolNotFoundError, OpenBBTimeoutError,
-)
+from app.lib import market_data
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -48,12 +43,6 @@ class PerformanceData(BaseModel):
     one_year_return: Optional[float] = None
 
 
-class EstimatesData(BaseModel):
-    consensus_type: Optional[str] = None
-    consensus_rating: Optional[float] = None
-    target_price: Optional[float] = None
-
-
 class SecurityResponse(BaseModel):
     symbol: str
     name: Optional[str] = None
@@ -62,109 +51,73 @@ class SecurityResponse(BaseModel):
     history: Optional[list[HistoryData]] = None
     ohlcv: Optional[list[OHLCVData]] = None
     performance: Optional[PerformanceData] = None
-    estimates: Optional[EstimatesData] = None
+
+
+def _envelope_data_or_none(env: dict, op: str, symbol: str) -> object | None:
+    """Return env['data'] on success; log + return None on failure envelope."""
+    if env["data"] is not None:
+        return env["data"]
+    err_class = env["meta"].get("error_class")
+    err = env["meta"].get("error", "unavailable")
+    logger.warning("%s fetch failed for %s: %s (%s)", op, symbol, err, err_class)
+    return None
 
 
 @router.get("/{symbol}", response_model=SecurityResponse)
 async def get_security(symbol: str, include: str = "quote,ma200,history"):
-    """
-    Get security data including quote, moving average, and history.
+    """Get security data including quote, moving average, and history.
 
-    Args:
-        symbol: Stock ticker symbol
-        include: Comma-separated list of data to include
-                 (quote, ma200, history, ohlcv, performance, estimates)
-
-    Returns:
-        Security data based on include parameter
-        Note: MA200 may be None if insufficient historical data (< 200 days)
-
-    Raises:
-        HTTPException: If symbol not found, timeout, or critical error
+    `include` is a comma-separated list of: quote, ma200, history, ohlcv, performance.
+    Sub-fetches that fail surface as None on the response (the entire request is
+    only failed if the *quote* fetch fails AND nothing else has succeeded).
     """
     symbol = symbol.upper()
     include_parts = [part.strip().lower() for part in include.split(",")]
-
-    response_data = {
-        "symbol": symbol,
-        "name": None,  # Could fetch from OpenBB if needed
-    }
-
-    # Track if we got any successful data
+    response_data: dict = {"symbol": symbol, "name": None}
     has_data = False
 
     try:
-        # Fetch quote
         if "quote" in include_parts:
-            try:
-                quote_data = get_quote(symbol)
-                response_data["quote"] = QuoteData(**quote_data)
+            env = market_data.get_quote(symbol)
+            data = _envelope_data_or_none(env, "quote", symbol)
+            if data is not None:
+                response_data["quote"] = QuoteData(**data)
                 has_data = True
-            except SymbolNotFoundError as e:
-                logger.warning(f"Quote fetch failed for {symbol}: {e}")
-                if not has_data:
-                    raise HTTPException(status_code=404, detail=f"Symbol {symbol} not found")
-            except OpenBBTimeoutError as e:
-                logger.warning(f"Quote fetch timed out for {symbol}: {e}")
-                # Don't 404 on timeout — symbol may be valid but API is slow
+            elif env["meta"].get("error_class") == "SymbolNotFoundError":
+                # Quote-not-found is the strongest signal that the symbol is bogus.
+                raise HTTPException(status_code=404, detail=f"Symbol {symbol} not found")
 
-        # Calculate 200-day MA (optional, returns None if insufficient data)
         if "ma200" in include_parts:
-            try:
-                ma_200_value = get_ma_200(symbol)
-                response_data["ma_200"] = ma_200_value  # May be None
-                if ma_200_value is not None:
-                    has_data = True
-            except OpenBBTimeoutError as e:
-                logger.warning(f"MA200 fetch timed out for {symbol}: {e}")
-                # Don't fail entire request for MA timeout
-                response_data["ma_200"] = None
+            env = market_data.get_ma_200(symbol)
+            ma_value = env["data"]  # may be None even on success
+            response_data["ma_200"] = ma_value
+            if ma_value is not None:
+                has_data = True
 
-        # Fetch history
         if "history" in include_parts:
-            try:
-                history_data = get_history(symbol)
-                response_data["history"] = [HistoryData(**item) for item in history_data]
+            env = market_data.get_history(symbol)
+            rows = _envelope_data_or_none(env, "history", symbol)
+            if rows is not None:
+                response_data["history"] = [HistoryData(**item) for item in rows]
                 has_data = True
-            except SymbolNotFoundError as e:
-                logger.warning(f"History fetch failed for {symbol}: {e}")
-                # Don't fail entire request if only history fails
-            except OpenBBTimeoutError as e:
-                logger.warning(f"History fetch timed out for {symbol}: {e}")
-                # Don't fail entire request for timeout
 
-        # Fetch OHLCV data
         if "ohlcv" in include_parts:
-            try:
-                ohlcv_data = get_ohlcv(symbol)
-                response_data["ohlcv"] = [OHLCVData(**item) for item in ohlcv_data]
+            env = market_data.get_ohlcv(symbol)
+            rows = _envelope_data_or_none(env, "ohlcv", symbol)
+            if rows is not None:
+                response_data["ohlcv"] = [OHLCVData(**item) for item in rows]
                 has_data = True
-            except SymbolNotFoundError as e:
-                logger.warning(f"OHLCV fetch failed for {symbol}: {e}")
-            except OpenBBTimeoutError as e:
-                logger.warning(f"OHLCV fetch timed out for {symbol}: {e}")
 
-        # Fetch performance data
         if "performance" in include_parts:
-            try:
-                perf_data = get_performance(symbol)
-                response_data["performance"] = PerformanceData(**perf_data)
+            env = market_data.get_performance(symbol)
+            perf = _envelope_data_or_none(env, "performance", symbol)
+            if perf is not None:
+                response_data["performance"] = PerformanceData(**perf)
                 has_data = True
-            except SymbolNotFoundError as e:
-                logger.warning(f"Performance fetch failed for {symbol}: {e}")
-            except OpenBBTimeoutError as e:
-                logger.warning(f"Performance fetch timed out for {symbol}: {e}")
 
-        # Fetch estimates data
-        if "estimates" in include_parts:
-            try:
-                est_data = get_estimates(symbol)
-                response_data["estimates"] = EstimatesData(**est_data)
-                has_data = True
-            except SymbolNotFoundError as e:
-                logger.warning(f"Estimates fetch failed for {symbol}: {e}")
-            except OpenBBTimeoutError as e:
-                logger.warning(f"Estimates fetch timed out for {symbol}: {e}")
+        if not has_data and "quote" in include_parts:
+            # Caller asked for quote (the cardinal field) and got nothing useful.
+            raise HTTPException(status_code=502, detail=f"No data available for {symbol}")
 
         return SecurityResponse(**response_data)
 
@@ -177,17 +130,11 @@ async def get_security(symbol: str, include: str = "quote,ma200,history"):
 
 @router.get("/{symbol}/insider-trades")
 async def get_insider_trades(symbol: str):
-    """
-    Get insider trading data for a symbol.
-
-    Returns:
-        summary: Aggregated buy/sell stats for last 3 months
-        trades: Up to 20 most recent insider trades
-    """
+    """Insider trading data (Form 4) for a symbol with rolling 3-month summary."""
     symbol = symbol.upper()
-    trades = get_insider_trading(symbol)
+    env = market_data.get_insider_trading(symbol)
+    trades = env["data"] or []
 
-    # Compute summary for last 3 months
     cutoff = (datetime.now() - timedelta(days=90)).strftime("%Y-%m-%d")
     recent = [t for t in trades if t.get("date") and t["date"] >= cutoff]
 
@@ -212,63 +159,19 @@ async def get_insider_trades(symbol: str):
 
 @router.get("/{symbol}/fundamentals")
 async def get_fundamentals_route(symbol: str):
-    """
-    Get company fundamentals (profile + key metrics) for a symbol.
-
-    Returns:
-        Dict with company info, valuation, profitability, and financial health metrics.
-    """
+    """Company fundamentals (profile + key metrics)."""
     symbol = symbol.upper()
-    try:
-        data = get_fundamentals(symbol)
-        return data
-    except (SymbolNotFoundError, OpenBBTimeoutError) as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    env = market_data.get_fundamentals(symbol)
+    if env["data"] is None:
+        raise HTTPException(status_code=404, detail=env["meta"].get("error", f"No fundamentals for {symbol}"))
+    return env["data"]
 
 
 @router.get("/{symbol}/earnings")
 async def get_earnings_route(symbol: str):
-    """
-    Get earnings data (quarterly actuals + forward estimates) for a symbol.
-
-    Returns:
-        Dict with 'quarterly' (income statement actuals) and 'forward' (analyst estimates).
-    """
+    """Quarterly earnings actuals (forward estimates dropped — yfinance doesn't provide them)."""
     symbol = symbol.upper()
-    try:
-        data = get_earnings(symbol)
-        return data
-    except (SymbolNotFoundError, OpenBBTimeoutError) as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-
-@router.get("/{symbol}/analyst")
-async def get_analyst_route(symbol: str):
-    """
-    Get analyst coverage data (consensus, price targets, forward estimates) for a symbol.
-
-    Returns:
-        Dict with 'consensus', 'price_targets', and 'forward_estimates'.
-    """
-    symbol = symbol.upper()
-    try:
-        data = get_analyst_coverage(symbol)
-        return data
-    except (SymbolNotFoundError, OpenBBTimeoutError) as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-
-@router.get("/{symbol}/valuation")
-async def get_valuation_route(symbol: str):
-    """
-    Get historical valuation multiples (annual P/E, P/S, P/B, EV/EBITDA) for a symbol.
-
-    Returns:
-        List of annual valuation entries sorted oldest-first.
-    """
-    symbol = symbol.upper()
-    try:
-        data = get_valuation_history(symbol)
-        return data
-    except (SymbolNotFoundError, OpenBBTimeoutError) as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    env = market_data.get_earnings(symbol)
+    if env["data"] is None:
+        raise HTTPException(status_code=404, detail=env["meta"].get("error", f"No earnings for {symbol}"))
+    return env["data"]

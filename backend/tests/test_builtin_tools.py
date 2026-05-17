@@ -62,8 +62,16 @@ def test_write_tools_classified_correctly():
 async def test_get_quote_handler(ctx):
     reg = build_builtin_registry()
     tool = reg.get("get_quote")
-    with patch("app.lib.agent.builtin_tools.get_quote", return_value={"price": 150.0, "change": 1.5, "change_percent": 1.0, "volume": 1000000}):
-        with patch("app.lib.agent.builtin_tools.get_ma_200", return_value=145.0):
+    quote_env = {
+        "data": {"price": 150.0, "change": 1.5, "change_percent": 1.0, "volume": 1000000},
+        "meta": {"symbol": "AAPL", "as_of": "2026-05-10T00:00:00+00:00",
+                 "source": "yfinance", "ttl_seconds": 900, "is_stale": False},
+    }
+    ma_env = {"data": 145.0, "meta": {"symbol": "AAPL", "source": "cache",
+                                       "ttl_seconds": 86400, "is_stale": False,
+                                       "as_of": "2026-05-10T00:00:00+00:00"}}
+    with patch("app.lib.agent.builtin_tools.market_data.get_quote", return_value=quote_env):
+        with patch("app.lib.agent.builtin_tools.market_data.get_ma_200", return_value=ma_env):
             result = await tool.handler({"symbol": "AAPL"}, ctx)
     assert not result.is_error
     assert result.output["data"]["price"] == 150.0

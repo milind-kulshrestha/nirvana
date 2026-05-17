@@ -27,7 +27,6 @@ async def test_stream_yields_token_and_done():
     db.query.return_value.filter.return_value.first.return_value = None
 
     with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion):
-        with patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]):
             agent = InvestmentAgent.__new__(InvestmentAgent)
             agent.user_id = 1
             agent.db = db
@@ -82,7 +81,6 @@ async def test_agent_stops_after_max_iterations():
     db.query.return_value.filter.return_value.first.return_value = None
 
     with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion):
-        with patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]):
             agent = InvestmentAgent.__new__(InvestmentAgent)
             agent.user_id = 1
             agent.db = db
@@ -128,9 +126,8 @@ def test_harness_loads_permissions_from_config():
 
     fake_config = {"permissions": {"deny": ["get_quote"]}, "fmp_api_key": "x"}
 
-    with patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]):
-        with patch("app.lib.config_manager.config_manager") as mock_cm:
-            mock_cm.get_all.return_value = fake_config
-            agent = InvestmentAgent(user_id=1, db=db)
+    with patch("app.lib.config_manager.config_manager") as mock_cm:
+        mock_cm.get_all.return_value = fake_config
+        agent = InvestmentAgent(user_id=1, db=db)
 
     assert agent.config.permissions_config == fake_config

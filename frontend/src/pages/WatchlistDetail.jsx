@@ -72,7 +72,7 @@ export default function WatchlistDetail() {
         itemsData.map(async (item) => {
           try {
             const stockRes = await fetch(
-              `${API_BASE}/api/securities/${item.symbol}?include=quote,ma200,estimates,performance`,
+              `${API_BASE}/api/securities/${item.symbol}?include=quote,ma200,performance`,
               { credentials: 'include' }
             );
             if (stockRes.ok) {
@@ -114,7 +114,7 @@ export default function WatchlistDetail() {
         // Fetch full stock data
         try {
           const stockRes = await fetch(
-            `${API_BASE}/api/securities/${newItem.symbol}?include=quote,ma200,estimates,performance`,
+            `${API_BASE}/api/securities/${newItem.symbol}?include=quote,ma200,performance`,
             { credentials: 'include' }
           );
           if (stockRes.ok) {

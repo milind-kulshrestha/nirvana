@@ -38,7 +38,6 @@ class TestHarnessSessionMemory:
         config = HarnessConfig(session_memory_enabled=True)
 
         with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion), \
-             patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]), \
              patch("app.lib.agent.session_memory.extract_session_summary", new_callable=AsyncMock, return_value={"summary": "test"}) as mock_extract, \
              patch("app.lib.agent.session_memory.update_session_memory") as mock_update:
 
@@ -83,7 +82,6 @@ class TestHarnessSessionMemory:
         config = HarnessConfig(session_memory_enabled=False)
 
         with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion), \
-             patch("app.lib.agent.harness.fmp_mcp.get_tools", new_callable=AsyncMock, return_value=[]), \
              patch("app.lib.agent.session_memory.extract_session_summary", new_callable=AsyncMock) as mock_extract:
 
             agent = InvestmentAgent.__new__(InvestmentAgent)

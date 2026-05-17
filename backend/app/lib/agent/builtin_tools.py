@@ -16,7 +16,7 @@ from app.models.watchlist import Watchlist
 from app.models.watchlist_item import WatchlistItem
 from app.models.pending_action import PendingAction
 from app.models.memory_fact import MemoryFact
-from app.lib.openbb import get_quote, get_history, get_ma_200, SymbolNotFoundError, OpenBBTimeoutError
+from app.lib import market_data
 
 logger = logging.getLogger(__name__)
 
@@ -36,19 +36,6 @@ _QUOTE_TTL_SECONDS = 900           # 15 minutes
 _FUNDAMENTALS_TTL_SECONDS = 86400  # 24 hours
 
 
-def _get_market_fetched_at(symbol: str, cache_type: str = "quote") -> datetime | None:
-    """Look up when market data was last fetched from cache."""
-    try:
-        if cache_type == "quote":
-            from app.lib.market_cache import get_quote_fetched_at
-            return get_quote_fetched_at(symbol)
-        else:
-            from app.lib.market_cache import get_fundamentals_fetched_at
-            return get_fundamentals_fetched_at(symbol)
-    except Exception:
-        return None
-
-
 # ---------------------------------------------------------------------------
 # Handlers
 # ---------------------------------------------------------------------------
@@ -56,20 +43,14 @@ def _get_market_fetched_at(symbol: str, cache_type: str = "quote") -> datetime |
 async def handle_get_quote(input: dict, ctx: ToolContext) -> ToolResult:
     """Get real-time quote with 200-day moving average."""
     symbol = input["symbol"].upper()
-    try:
-        quote = get_quote(symbol)
-        ma200 = get_ma_200(symbol)
-        data = {**quote, "symbol": symbol, "ma_200": ma200}
-        fetched_at = _get_market_fetched_at(symbol, "quote")
-        return ToolResult(output=wrap_market_result(
-            data=data,
-            symbol=symbol,
-            source="fmp",
-            ttl_seconds=_QUOTE_TTL_SECONDS,
-            fetched_at=fetched_at,
-        ))
-    except (SymbolNotFoundError, OpenBBTimeoutError) as e:
-        return ToolResult(error=str(e))
+    quote_env = market_data.get_quote(symbol)
+    if quote_env["data"] is None:
+        return ToolResult(error=quote_env["meta"].get("error") or "Quote unavailable")
+    ma_env = market_data.get_ma_200(symbol)
+    data = {**quote_env["data"], "symbol": symbol, "ma_200": ma_env["data"]}
+    # Composite envelope: data is the combined dict; meta inherits the
+    # quote's provenance (the cardinal field).
+    return ToolResult(output={"data": data, "meta": quote_env["meta"]})
 
 
 async def handle_get_watchlists(input: dict, ctx: ToolContext) -> ToolResult:
@@ -106,16 +87,16 @@ async def handle_get_watchlist_items(input: dict, ctx: ToolContext) -> ToolResul
 
     items = []
     for item in watchlist.items:
-        try:
-            quote = get_quote(item.symbol)
-            items.append({"symbol": item.symbol, **quote})
-        except Exception:
-            items.append({"symbol": item.symbol, "error": "Failed to fetch quote"})
+        env = market_data.get_quote(item.symbol)
+        if env["data"] is None:
+            items.append({"symbol": item.symbol, "error": env["meta"].get("error") or "Failed to fetch quote"})
+        else:
+            items.append({"symbol": item.symbol, **env["data"]})
 
     return ToolResult(output=wrap_market_result(
         data=items,
         symbol="watchlist",
-        source="fmp",
+        source="yfinance",
         ttl_seconds=_QUOTE_TTL_SECONDS,
     ))
 
@@ -123,23 +104,18 @@ async def handle_get_watchlist_items(input: dict, ctx: ToolContext) -> ToolResul
 async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
     """Get 6-month price history for charting."""
     symbol = input["symbol"].upper()
-    try:
-        history = get_history(symbol)
-        data = {"symbol": symbol, "data": history, "count": len(history)}
-        fetched_at = _get_market_fetched_at(symbol, "quote")
-        return ToolResult(output=wrap_market_result(
-            data=data,
-            symbol=symbol,
-            source="fmp",
-            ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
-            fetched_at=fetched_at,
-        ))
-    except (SymbolNotFoundError, OpenBBTimeoutError) as e:
-        return ToolResult(error=str(e))
+    env = market_data.get_history(symbol)
+    if env["data"] is None:
+        return ToolResult(error=env["meta"].get("error") or "History unavailable")
+    rows = env["data"]
+    return ToolResult(output={
+        "data": {"symbol": symbol, "data": rows, "count": len(rows)},
+        "meta": env["meta"],
+    })
 
 
 async def handle_get_financial_ratios(input: dict, ctx: ToolContext) -> ToolResult:
-    """Placeholder -- will be implemented with openbb_fundamentals.py in Phase 2."""
+    """Placeholder — fundamentals are now available via market_data.get_fundamentals; this tool is unused but the schema is retained for backward compat."""
     symbol = input["symbol"].upper()
     return ToolResult(output={
         "symbol": symbol,
@@ -148,17 +124,23 @@ async def handle_get_financial_ratios(input: dict, ctx: ToolContext) -> ToolResu
 
 
 async def handle_search_symbol(input: dict, ctx: ToolContext) -> ToolResult:
-    """Search for symbols using OpenBB."""
+    """Search for symbols via Yahoo Finance."""
     query = input["query"]
     try:
-        from openbb import obb
-        results = obb.equity.search(query=query, provider="fmp")
-        if results and results.results:
-            return ToolResult(output=[
-                {"symbol": r.symbol, "name": getattr(r, "name", "")}
-                for r in results.results[:10]
-            ])
-        return ToolResult(output={"results": [], "message": "No results found"})
+        import yfinance as yf
+        results = yf.Search(query, max_results=10)
+        quotes = results.quotes or []
+        if not quotes:
+            return ToolResult(output={"results": [], "message": "No results found"})
+        return ToolResult(output=[
+            {
+                "symbol": q.get("symbol"),
+                "name": q.get("longname") or q.get("shortname") or "",
+                "exchange": q.get("exchDisp") or q.get("exchange"),
+                "type": q.get("typeDisp") or q.get("quoteType"),
+            }
+            for q in quotes if q.get("symbol")
+        ])
     except Exception as e:
         return ToolResult(error=f"Search failed: {str(e)}")
 
@@ -450,7 +432,7 @@ async def handle_get_etf_holdings(input: dict, ctx: ToolContext) -> ToolResult:
         return ToolResult(output=wrap_market_result(
             data=data or {"message": f"No holdings data for {symbol}"},
             symbol=symbol,
-            source="fmp",
+            source="yfinance",
             ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
         ))
     except Exception as e:
@@ -514,9 +496,9 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
         # Try to get live quote for tradeable positions
         ptype = (r.position_type or "").lower()
         if "cash" not in ptype and "money market" not in ptype and r.symbol and "**" not in r.symbol:
-            try:
-                quote = get_quote(r.symbol)
-                live_price = quote.get("price", 0)
+            env = market_data.get_quote(r.symbol)
+            if env["data"] is not None:
+                live_price = env["data"].get("price", 0)
                 qty = r.quantity or 0
                 live_value = qty * live_price
                 pos["live_price"] = live_price
@@ -524,7 +506,7 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
                 if r.cost_basis_total:
                     pos["total_gain_loss"] = live_value - r.cost_basis_total
                     pos["total_gain_loss_pct"] = ((live_value - r.cost_basis_total) / r.cost_basis_total) * 100
-            except Exception:
+            else:
                 pos["live_price"] = None
         positions.append(pos)
 
@@ -537,7 +519,7 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
     return ToolResult(output=wrap_market_result(
         data=data,
         symbol="portfolio",
-        source="fmp",
+        source="yfinance",
         ttl_seconds=_QUOTE_TTL_SECONDS,
     ))
 
