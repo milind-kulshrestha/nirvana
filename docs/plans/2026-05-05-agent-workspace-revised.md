@@ -1,10 +1,17 @@
 # Agent Workspace — Investment Research Platform (Revised)
 
 **Date:** 2026-05-05
-**Status:** Approved
-**Branch:** `feature/agent-workspace`
+**Status:** Approved (revised 2026-05-17 — MCP deferred, see below)
+**Branch:** `feature/agent-workspace` (Phase 1) + `feature/agent-workspace-files` (Phase 2) — both merged
 **Supersedes:** `2026-04-23-agent-workspace.md` (substantially rearchitected)
 **Origin:** Interview-driven redesign 2026-05-03 to 2026-05-05
+
+---
+
+## Revision history
+
+- **2026-05-17 — MCP deferred, Skills/Agents/Custom Instructions prioritized.** Phase 3 (MCP subsystem) is moved out of the critical path; the priority sequence becomes Phase 1 → Phase 2 → **Phase 4** → Phase 5 / Phase 6 → Phase 3 → Phase 7. Rationale: Skills + Agents + Custom Instructions are the user-facing surface that turns the file-backed config from Phase 2 into a felt feature. MCP infrastructure (stdio subprocess lifecycle, JSON-RPC framing, Tavily key) is real engineering with no user-visible payoff until UI ships, so it's cheaper to land the user-facing slice first. Built-in tools continue to flow through the existing `app/lib/agent/builtin_tools.py` registry until Phase 3 lands.
+- **2026-05-17 — Phase 1 + Phase 2 merged to `main`** (PRs #9, #10). Phase 1: yfinance + SEC EDGAR providers, single-point envelope, FMP/OpenBB stack removed. Phase 2: `app/lib/files/` loaders, `/api/files/<kind>/<slug>` routes, conversation composition columns (`agent_slug`, `skill_slugs`, `mcp_server_slugs`, `custom_instruction_slugs`, `model`), starter content seeder, legacy DB→FS skill migration, and `ensure_sqlite_columns()` patcher so existing desktop installs gain new nullable columns on next boot.
 
 ---
 
@@ -401,9 +408,9 @@ frontend/src/
 
 ## Phases
 
-All on `feature/agent-workspace`, single cutover.
+**Priority sequence (2026-05-17 revision):** Phase 1 → Phase 2 → **Phase 4** → Phase 5 / Phase 6 (parallel) → Phase 3 (MCP) → Phase 7. Phase 3 is deferred but not deleted — the implementation surface is still authoritative when it returns.
 
-### Phase 1 — Provider rewire (yfinance + sec_edgar)
+### Phase 1 — Provider rewire (yfinance + sec_edgar)  ✅ MERGED (PR #9, commit `239112b`)
 - Build `lib/providers/{base,yfinance,sec_edgar,registry}.py` conforming to Protocols.
 - Build `lib/market_data.py` orchestrator (1-deep chains; structured per-attempt logging; envelope wrapping happens here, single point).
 - Rewire consumers (`routes/securities.py`, `routes/portfolio.py`, `routes/etf.py`, `lib/scheduler.py`, `lib/agent/tools.py`, `lib/agent/builtin_tools.py`) one at a time, smoke each.
@@ -413,26 +420,39 @@ All on `feature/agent-workspace`, single cutover.
 - Strip "FMP plan constraints" section from `CLAUDE.md`.
 - DuckDB cache rows re-key to include `source='yfinance'`. Existing rows: drop on first boot of the new code (cache, not state — safe).
 
-### Phase 2 — File-based config layer
+### Phase 2 — File-based config layer  ✅ MERGED (PR #10, commit `93667d8`)
 - `lib/files/{agents,instructions,mcp_servers,skills}.py` loaders + frontmatter validation.
 - Routes `/api/files/<kind>/<slug>` (GET/PUT/POST/DELETE), path-validated.
-- Backend file watcher → cache invalidation hooks.
-- Alembic migration: 4 nullable cols on `conversations`.
+- Backend file watcher → cache invalidation hooks. *(Cache-invalidator registry shipped; an actual filesystem watcher is deferred — current invalidation fires on HTTP writes only. FS edits from $EDITOR currently rely on the per-call `dir_fingerprint` re-read, which is fine for a single-user desktop app.)*
+- Alembic migration: 5 nullable cols on `conversations` (`agent_slug`, `skill_slugs`, `mcp_server_slugs`, `custom_instruction_slugs`, `model`).
+- `ensure_sqlite_columns(engine)` patcher in `database.py` so existing desktop installs gain new nullable columns on next boot without dropping the DB.
 - First-boot seeder: copy `backend/data/starter_<kind>/*` → `~/.nirvana/<kind>/` if missing.
-- One-shot: export legacy DB `Skill` rows to filesystem; mark complete in `~/.nirvana/config.json`; drop table in follow-up release.
+- One-shot: export legacy DB `Skill` rows to filesystem; mark complete in `~/.nirvana/config.json` (`migrations_complete: [...]`); drop table in follow-up release.
 
-### Phase 3 — MCP subsystem
+### Phase 3 — MCP subsystem  ⏸ DEFERRED (2026-05-17)
+
+Skipped in favor of getting Skills / Agents / Custom Instructions to the user first. Re-enters the queue between Phase 6 and Phase 7. While deferred:
+
+- `mcp_server_slugs` on conversations is persisted but ignored at turn time — the agent only sees the existing internal tool registry.
+- The "Configure tools" modal in Phase 5 shows the MCP section in a disabled/empty state with a "Coming soon" affordance, or omits it.
+- Starter `~/.nirvana/mcp-servers/*.json` files still ship (they're harmless data), and the file editor in Phase 6 can still open them — there's just nothing dispatching them yet.
+- `tavily` built-in stays disabled by default; no Tavily key UX needed until Phase 3 returns.
+
+Implementation surface when it lands (unchanged from original Phase 3):
 - `lib/mcp/registry.py` — load MCP files, dispatch by `transport`.
 - `lib/mcp/in_process.py` — direct module dispatch.
 - `lib/mcp/stdio.py` — subprocess + JSON-RPC framing; per-`(slug, conv_id)` lifecycle; 5-min idle kill.
 - `lib/mcp/builtins/{yfinance,sec_edgar,tavily}.py` — wrap providers + tavily client.
 - `/api/mcp-servers/<slug>/test` test-connection endpoint.
 
-### Phase 4 — Harness wires up live composition
+### Phase 4 — Harness wires up live composition  ← **NEXT (priority)**
+
+The user-facing payoff for Phase 2: bind a conversation's `agent_slug` / `skill_slugs` / `custom_instruction_slugs` to the actual prompt the model sees. MCP wiring is deferred with Phase 3; the harness reads `mcp_server_slugs` but treats it as a no-op until then.
+
 - `harness.py` reads composition cols from conversation row each turn.
 - Loads agent file → `persona_layer.system_prompt`. Skill catalog (slug + description, live from disk) injected into `persona_layer`.
 - Custom-instruction bodies loaded per turn → injected into `session_layer`.
-- MCP selection drives tool registry (catalog refresh on cache miss).
+- ~~MCP selection drives tool registry (catalog refresh on cache miss).~~ **Deferred with Phase 3.** Tool registry continues to be the existing internal tools registered in `app/lib/agent/builtin_tools.py` (watchlist / quote / history / memory / pending-action) plus the new `skill(slug)` tool below. `mcp_server_slugs` is read but doesn't drive the catalog yet.
 - Five-tier prompt: `system → persona → user → session → turn`. Cache breakpoints at end of `system`, `persona`, `user`.
 - **Agent-less path:** if `agent_slug` is null, skip `persona_layer`; assemble `system → user → session → turn` only. No skill catalog, no MCP catalog. Internal tools remain available.
 - Silent fallback to `DEFAULT_MODEL` if conversation/agent model is missing/keyless.
@@ -443,7 +463,7 @@ All on `feature/agent-workspace`, single cutover.
 - Sidebar: New chat, Search, Pinned, Recents, Dashboards group, four file folders, user info popover.
 - Polymorphic center pane: chat composer (default) | chat stream | file editor | dashboard route.
 - Composition chip row inline (agent, model, "Configure tools").
-- "Configure tools" modal for skills/MCPs/instructions multi-select.
+- "Configure tools" modal for skills + instructions multi-select. **MCP section disabled or hidden while Phase 3 is deferred** — re-enable when MCP lands.
 - No persistent right rail; thread memory drawer behind chat-header button.
 - Existing dashboard routes render inside the new shell.
 
@@ -462,7 +482,7 @@ All on `feature/agent-workspace`, single cutover.
 - "Send to AI" buttons on dashboards push artifact JSON into the new thread's first user message.
 - Settings page sub-routes: API Keys / Permissions / Privacy / Model Defaults / Appearance / About.
 
-**Parallelism:** Phases 1–4 sequential. Phase 5 and Phase 6 can overlap once Phase 4 lands. Phase 7 is final polish.
+**Parallelism (2026-05-17 revision):** Phases 1 → 2 → **4** sequential. Phase 5 and Phase 6 overlap once Phase 4 lands. Phase 3 (MCP) inserts after 5/6 and before Phase 7. Phase 7 is final polish.
 
 ---
 
@@ -472,8 +492,8 @@ All on `feature/agent-workspace`, single cutover.
 - `test_providers_yfinance.py` — Quote/History/Fundamentals/News protocol conformance.
 - `test_providers_sec_edgar.py` — Filings (Form 4 insider trades, 10-K, 10-Q).
 - `test_market_data_orchestrator.py` — fallback triggers (error, timeout, empty).
-- `test_mcp_in_process.py` — built-in dispatch, tool catalog.
-- `test_mcp_stdio.py` — subprocess lifecycle, list_tools, call_tool, idle kill.
+- ~~`test_mcp_in_process.py`~~ — *Deferred with Phase 3.*
+- ~~`test_mcp_stdio.py`~~ — *Deferred with Phase 3.*
 - `test_files_loaders.py` — frontmatter validation per kind; rejected on malformed YAML.
 - `test_first_boot_seed.py` — copy-if-missing idempotency; user edits preserved.
 - `test_persona_user_layers.py` — cache breakpoints land at end of system/persona/user; framework system_layer never replaced by agent body; agent-less path skips persona_layer entirely.
@@ -493,7 +513,7 @@ All on `feature/agent-workspace`, single cutover.
 - Edit `~/.nirvana/agents/macro-strategist.md` body; send another turn — new prompt visible in agent's response style.
 - Switch chip to Contrarian Bear mid-thread; next turn uses Bear; past turns unchanged.
 - Delete a skill file; reopen a thread that referenced it; thread loads, the skill is silently absent from the catalog.
-- Add a stdio MCP (e.g., `uvx mcp-server-git`) via "+ New MCP server" → file editor → form view → save → test-connection → toggle into agent → next turn calls a git tool.
+- ~~Add a stdio MCP (e.g., `uvx mcp-server-git`) via "+ New MCP server" → file editor → form view → save → test-connection → toggle into agent → next turn calls a git tool.~~ *Deferred with Phase 3.*
 - "Send to AI" on a watchlist; agent picker; new thread opens with watchlist payload prepended.
 - Force yfinance failure (mock 429 / network error); watchlist page shows graceful error envelope; agent gets the same envelope and responds with the staleness note.
 
@@ -520,7 +540,7 @@ All on `feature/agent-workspace`, single cutover.
 3. Editing a starter agent file (e.g., adjusting Macro Strategist's prompt) immediately affects the next turn of every thread using that agent — no restart.
 4. Switching the agent chip on an existing thread mid-conversation works; the next turn uses the new agent's prompt; the transcript stays intact.
 5. If yfinance returns empty/errors for a symbol, the watchlist page renders the staleness envelope; the agent receives the same envelope and notes the gap rather than fabricating numbers.
-6. Adding a user-provided stdio MCP (e.g., `uvx mcp-server-git`) takes under a minute from "+ New MCP server" → save → test-connection → toggle into an agent.
+6. Adding a user-provided stdio MCP (e.g., `uvx mcp-server-git`) takes under a minute from "+ New MCP server" → save → test-connection → toggle into an agent. *(Deferred with Phase 3 — covered by Phase 3's own acceptance, not by the priority MVP.)*
 7. Deleting a skill or MCP file referenced by an open thread does not break opening or reading that thread; subsequent turns simply lack that tool.
 8. With no network: the app launches, prior conversations are readable, and any agent turn that needs network produces a clear "this provider needs network" error envelope rather than hanging.
 9. A single structured log channel records every provider fallback (`{provider, op, symbol, reason, latency_ms}`).
@@ -550,8 +570,8 @@ All on `feature/agent-workspace`, single cutover.
 
 ## Open Items to Resolve During Build
 
-1. **Tavily API key** — required for `tavily` built-in MCP. Add `TAVILY_API_KEY` to Settings → API Keys; built-in MCP shows `enabled: false` if key absent.
-2. **Frontmatter schema enforcement** — strict validation on save (reject malformed YAML), or accept and surface warnings? Recommend strict for v1 — better than mysterious runtime issues.
+1. **Tavily API key** — required for `tavily` built-in MCP. Add `TAVILY_API_KEY` to Settings → API Keys; built-in MCP shows `enabled: false` if key absent. *(Deferred with Phase 3.)*
+2. **Frontmatter schema enforcement** — strict validation on save (reject malformed YAML), or accept and surface warnings? **Decided: strict** — see `app/lib/files/base.py::parse_frontmatter` (raises `FrontmatterError` on malformed YAML or missing delimiters). Shipped in Phase 2.
 3. **Search behavior** — Cmd+K palette across threads + files? Or sidebar search input filters within current section? Recommend a single Cmd+K palette.
 4. **Pinned semantics for files vs threads** — both via right-click "Pin"; unified Pinned section. Confirmed.
 5. **Existing routes (`/agent`, `/agent-hub`)** — redirect to `/`. Confirmed.
