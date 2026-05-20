@@ -227,20 +227,79 @@ Market data tools return results wrapped in an envelope:
 """
 
 
+def persona_layer(
+    agent_body: str,
+    skill_catalog: list[dict] | None = None,
+) -> str:
+    """Per-agent identity layer.
+
+    Concatenates the agent's system-prompt body with a compact catalog of
+    available skills (slug + description). Stable across all threads of one
+    agent until the agent file is edited, so it serves as a cache breakpoint
+    between the framework `system_layer` and the per-user `user_layer`.
+
+    Skill *bodies* are not in the catalog — the agent invokes `skill(slug)`
+    to load a body on demand. Only the slug/description listing lives here.
+    """
+    parts = [agent_body]
+
+    if skill_catalog:
+        skill_lines = [
+            f"- **{entry['slug']}**: {entry['description']}" for entry in skill_catalog
+        ]
+        parts.append(
+            "## Available Skills\n\n"
+            + "\n".join(skill_lines)
+            + "\n\n## Skill Usage Policy\n\n"
+            "- When a user's request matches a skill's description, invoke the `skill` tool "
+            "immediately as your first action.\n"
+            "- Do not invoke a skill that has already been invoked for the current query.\n"
+            "- After receiving skill content, follow its instructions exactly."
+        )
+
+    return "\n\n".join(parts)
+
+
+def user_layer(memory_facts: list[dict] | None = None) -> str:
+    """Per-user identity layer.
+
+    Renders the user's long-term memory facts. Stable across all conversations
+    of one user (until the user adds/removes a fact), so it caches well below
+    the persona layer and above per-conversation churn.
+
+    Returns an empty string when there are no facts, so callers can
+    unconditionally concatenate.
+    """
+    if not memory_facts:
+        return ""
+
+    facts_text = "\n".join(
+        f"- [{fact['type']}] {fact['content']}" for fact in memory_facts
+    )
+    return (
+        "## Remembered Facts About This User\n\n"
+        + facts_text
+        + "\n\nUse these facts to personalize your responses."
+    )
+
+
 def session_layer(
     memory_facts: list[dict] | None = None,
     available_skills: list[dict] | None = None,
     session_summary: str | None = None,
+    custom_instruction_bodies: list[str] | None = None,
 ) -> str:
     """Per-session prompt layer.
 
-    Contains date, memory facts, available skills, and session summary —
-    anything that varies per session but stays stable within one.
+    Contains date, custom-instruction bodies (Phase 4 live composition), and
+    session summary. The ``memory_facts`` / ``available_skills`` kwargs remain
+    for backward compatibility with pre-Phase-4 callers; the new agent-bound
+    path moves those into ``user_layer`` / ``persona_layer`` respectively.
     """
     today = date.today().strftime("%B %d, %Y")
     parts = [f"Current date: {today}"]
 
-    # --- Skills section ---
+    # --- Skills section (legacy callers only; new path uses persona_layer) ---
     if available_skills:
         skill_lines = [
             f"- **{s['name']}**: {s['description']}" for s in available_skills
@@ -255,7 +314,7 @@ def session_layer(
             "- After receiving skill content, follow its instructions exactly."
         )
 
-    # --- Memory section ---
+    # --- Memory section (legacy callers only; new path uses user_layer) ---
     if memory_facts:
         facts_text = "\n".join(
             f"- [{fact['type']}] {fact['content']}" for fact in memory_facts
@@ -264,6 +323,12 @@ def session_layer(
             "## Remembered Facts About This User\n\n"
             + facts_text
             + "\n\nUse these facts to personalize your responses."
+        )
+
+    # --- Custom instructions ---
+    if custom_instruction_bodies:
+        parts.append(
+            "## Custom Instructions\n\n" + "\n\n".join(custom_instruction_bodies)
         )
 
     # --- Session summary ---

@@ -580,14 +580,24 @@ async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolRes
 
 
 async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
-    """Load and return skill content for the agent to follow."""
-    skill_name = input.get("skill", "")
-    if not ctx.skill_manager:
-        return ToolResult(error="Skill system not available.")
-    content = ctx.skill_manager.load_skill_content(skill_name)
-    if content is None:
-        return ToolResult(error=f"Skill '{skill_name}' not found.")
-    return ToolResult(output=content)
+    """Load `~/.nirvana/skills/<slug>/SKILL.md` and return the body verbatim.
+
+    The body IS the prompt — there is no execution sandbox. The agent reads
+    it and follows the instructions using existing tools.
+    """
+    from app.lib.files import skills as skills_files
+    from app.lib.files.base import SlugError
+
+    slug = input.get("skill", "")
+    if not slug:
+        return ToolResult(error="Skill slug is required.")
+    try:
+        skill = skills_files.get_skill(slug)
+    except SlugError as exc:
+        return ToolResult(error=f"Invalid skill slug '{slug}': {exc}")
+    if skill is None:
+        return ToolResult(error=f"Skill '{slug}' not found.")
+    return ToolResult(output=skill.body)
 
 
 # ---------------------------------------------------------------------------
