@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useLayoutStore from '../../stores/layoutStore';
-import { API_BASE } from '../../config';
 import { ChevronDown, Plus, Trash2, MessageSquare, LayoutGrid, MessageCircle, PanelRight } from 'lucide-react';
 import ContextChips from '../topbar/ContextChips';
 import ContextChipPicker from '../topbar/ContextChipPicker';
@@ -16,9 +15,7 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
     conversations,
     currentConversationId,
     selectedModel,
-    setSelectedModel,
     tokenUsage,
-    isStreaming,
     loadConversations,
     createConversation,
     selectConversation,
@@ -26,7 +23,6 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
   } = useChatStore();
 
   const [showConversations, setShowConversations] = useState(false);
-  const [availableModels, setAvailableModels] = useState([]);
 
   const CONTEXT_WINDOWS = {
     'anthropic/claude-sonnet-4-6': 200000,
@@ -42,13 +38,6 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
   useEffect(() => {
     loadConversations();
   }, [loadConversations]);
-
-  useEffect(() => {
-    fetch(`${API_BASE}/api/settings/models`, { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : []))
-      .then(setAvailableModels)
-      .catch(() => {});
-  }, []);
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
   const displayName = currentConv?.title || 'New Analysis';
@@ -158,7 +147,7 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
         </div>
       )}
 
-      {/* Right: Model selector + token usage */}
+      {/* Right: token usage */}
       <div className="flex items-center gap-3">
         {/* Token usage */}
         {tokenUsage && usedTokens > 0 && (
@@ -173,23 +162,6 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
             </div>
             <span>{fmt(usedTokens)}</span>
           </div>
-        )}
-
-        {/* Model selector */}
-        {availableModels.length > 0 && (
-          <select
-            aria-label="Model"
-            value={selectedModel}
-            onChange={(e) => setSelectedModel(e.target.value)}
-            disabled={isStreaming}
-            className="text-xs border border-border rounded-lg px-2 py-1 bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none disabled:opacity-50 transition-all duration-fast"
-          >
-            {availableModels.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.display_name}
-              </option>
-            ))}
-          </select>
         )}
 
         {/* Right rail toggle */}

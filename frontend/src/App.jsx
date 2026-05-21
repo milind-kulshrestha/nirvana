@@ -9,7 +9,7 @@ import Settings from './pages/Settings';
 import Discover from './pages/Discover';
 import ETFDashboard from './pages/ETFDashboard';
 import Portfolio from './pages/Portfolio';
-import AppShell from './components/layout/AppShell';
+import Workspace from './pages/Workspace';
 import StartupScreen from './components/StartupScreen';
 import OnboardingWizard from './components/OnboardingWizard';
 import { API_BASE } from './config';
@@ -67,7 +67,7 @@ function AuthenticatedApp() {
           onComplete={() => setShowOnboarding(false)}
         />
       )}
-      <AppShell />
+      <Workspace />
     </>
   );
 }

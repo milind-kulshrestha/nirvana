@@ -11,11 +11,19 @@ const useChatStore = create((set, get) => ({
   tokenUsage: null,
   error: null,
   selectedModel: localStorage.getItem('nirvana_selected_model') || 'anthropic/claude-sonnet-4-6',
+  selectedAgent: localStorage.getItem('nirvana_selected_agent') || null,
 
   // Model selection
   setSelectedModel: (model) => {
     localStorage.setItem('nirvana_selected_model', model);
     set({ selectedModel: model });
+  },
+
+  // Agent selection (composition). null = no agent (plain LLM call).
+  setSelectedAgent: (slug) => {
+    if (slug) localStorage.setItem('nirvana_selected_agent', slug);
+    else localStorage.removeItem('nirvana_selected_agent');
+    set({ selectedAgent: slug });
   },
 
   // Conversations
@@ -55,6 +63,12 @@ const useChatStore = create((set, get) => ({
 
   selectConversation: async (conversationId) => {
     set({ currentConversationId: conversationId, messages: [] });
+    // Seed composition chips from the conversation's stored values when present.
+    const conv = get().conversations.find((c) => c.id === conversationId);
+    if (conv) {
+      if (conv.agent_slug !== undefined) set({ selectedAgent: conv.agent_slug });
+      if (conv.model) set({ selectedModel: conv.model });
+    }
     try {
       const res = await fetch(
         `${API_BASE}/api/chat/conversations/${conversationId}/messages`,
@@ -126,6 +140,9 @@ const useChatStore = create((set, get) => ({
           conversation_id: currentConversationId,
           component_context: componentContext,
           model: get().selectedModel,
+          agent_slug: get().selectedAgent,
+          skill_slugs: [],
+          custom_instruction_slugs: [],
         }),
       });
 
