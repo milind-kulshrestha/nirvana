@@ -15,6 +15,7 @@
 - **2026-05-20 — Phase 4 merged to `main`** (PR #11, commit `6837454`). Harness reads composition cols per turn, loads agent body → `persona_layer`, custom-instruction bodies → `session_layer`, ships file-backed `skill(slug)` tool. `mcp_server_slugs` is persisted but ignored (Phase 3 still deferred).
 - **2026-05-21 — Phase 5 sidebar slice landed** on `feature/agent-workspace-shell`. `LeftSidebar` rewritten to the spec (New chat / Search / Pinned-placeholder / Recents-10 / Dashboards / four file folders / user popover); `CommandPalette` open state lifted into `layoutStore` so the sidebar Search button opens it; new `filesStore` fetches the four file kinds for sidebar display. Right-click pin gesture and file-editor route are still pending Phase 5 sub-slices.
 - **2026-05-21 — Phase 5 Configure-tools modal landed**. `ConfigureToolsModal` (Skills + Custom Instructions multi-select, MCP section disabled with "Coming soon" tag per Phase 3 deferral) replaces the disabled Tools chip placeholder. `chatStore` now persists `selectedSkills` / `selectedInstructions` to localStorage, threads them through `sendMessage`, seeds them from the conversation row in `selectConversation`, and auto-fills agent `default_*` lists when a new agent is picked. `GET /api/files/agents` now returns `default_skills` / `default_custom_instructions` / `default_mcp_servers` so the frontend can derive defaults without a per-click fetch.
+- **2026-05-22 — Phase 5 closeout landed** on `feature/agent-workspace-shell`. Right-click pin gesture: new `pinsStore` (localStorage `nirvana_pinned`), shadcn `context-menu` primitive wrapping `@radix-ui/react-context-menu`, threads + files pinnable via right-click → "Pin"/"Unpin", Pinned section in sidebar renders pinned items above Recents and silently drops stale references. Thread-memory drawer: new `routes/memory.py` (`GET /api/memory/conversations/{id}` returns `{session_memory, facts}`; `DELETE /api/memory/conversations/{id}/session-memory`; `DELETE /api/memory/facts/{id}` — all ownership-checked), new `ThreadMemoryDrawer` (right-anchored 360px panel, read-only view + per-fact delete + clear-session button), wired behind the existing TopBar's "Memory" button (replaces the dead right-rail toggle). `layoutStore` gains `memoryDrawerOpen` state.
 
 ---
 
@@ -461,13 +462,13 @@ The user-facing payoff for Phase 2: bind a conversation's `agent_slug` / `skill_
 - Silent fallback to `DEFAULT_MODEL` if conversation/agent model is missing/keyless.
 - `builtin_tools.py` adds `skill(slug)` tool: loads `~/.nirvana/skills/<slug>/SKILL.md`, returns the markdown body as the tool result. No execution sandbox; the agent uses existing tools per the SKILL.md instructions.
 
-### Phase 5 — Workspace UI shell  ← **IN PROGRESS** (`feature/agent-workspace-shell`)
+### Phase 5 — Workspace UI shell  ✅ COMPLETE on `feature/agent-workspace-shell` (pending PR)
 - `Workspace.jsx` mounted at `/` (and `/workspace`). ✅ landed in commit `4fd948e`.
-- Composition chip row inline (agent, model, "Configure tools"). ✅ landed in commit `4fd948e` (Tools chip still a disabled placeholder until the modal ships).
-- Sidebar: New chat, Search, Pinned, Recents, Dashboards group, four file folders, user info popover. ✅ landed 2026-05-21 — Pinned section is a placeholder until the pin gesture lands.
+- Composition chip row inline (agent, model, "Configure tools"). ✅ landed in commit `4fd948e`; Tools chip wired to modal in commit `acafadb`.
+- Sidebar: New chat, Search, Pinned, Recents, Dashboards group, four file folders, user info popover. ✅ landed 2026-05-21 (commit `acafadb`); right-click pin gesture for threads + files landed 2026-05-22 (commit `d57d771`).
 - Polymorphic center pane: chat composer (default) | chat stream | file editor | dashboard route. *(File-editor route is Phase 6; the other three render through the existing `<Outlet />`.)*
-- "Configure tools" modal for skills + instructions multi-select. **MCP section disabled or hidden while Phase 3 is deferred** — re-enable when MCP lands. ✅ landed 2026-05-21 (MCP section visible but every row disabled with a "Coming soon" tag).
-- No persistent right rail; thread memory drawer behind chat-header button. *(Not yet implemented.)*
+- "Configure tools" modal for skills + instructions multi-select. **MCP section disabled or hidden while Phase 3 is deferred** — re-enable when MCP lands. ✅ landed in commit `acafadb` (MCP section visible but every row disabled with a "Coming soon" tag).
+- No persistent right rail; thread memory drawer behind chat-header button. ✅ landed 2026-05-22 — `ThreadMemoryDrawer` opens from the existing TopBar "Memory" button (which replaced the dead right-rail toggle); backed by new `routes/memory.py` (GET conversation memory, DELETE single fact, clear session-memory) with ownership checks and pytest coverage.
 - Existing dashboard routes render inside the new shell. ✅ (App.jsx routes nested under Workspace.)
 
 ### Phase 6 — File editor

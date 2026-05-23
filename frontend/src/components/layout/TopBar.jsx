@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useLayoutStore from '../../stores/layoutStore';
-import { ChevronDown, Plus, Trash2, MessageSquare, LayoutGrid, MessageCircle, PanelRight } from 'lucide-react';
+import { ChevronDown, Plus, Trash2, MessageSquare, LayoutGrid, MessageCircle, Brain } from 'lucide-react';
 import ContextChips from '../topbar/ContextChips';
 import ContextChipPicker from '../topbar/ContextChipPicker';
 
@@ -53,7 +53,10 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
   const pct = maxTokens > 0 ? Math.min((usedTokens / maxTokens) * 100, 100) : 0;
   const fmt = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
-  const { rightRailOpen, toggleRightRail } = useLayoutStore();
+  const memoryDrawerOpen = useLayoutStore((s) => s.memoryDrawerOpen);
+  const openMemoryDrawer = useLayoutStore((s) => s.openMemoryDrawer);
+  const closeMemoryDrawer = useLayoutStore((s) => s.closeMemoryDrawer);
+  const hasConversation = currentConversationId != null;
 
   return (
     <div className="flex items-center justify-between h-12 px-5 border-b border-border bg-card/50 shrink-0">
@@ -164,17 +167,19 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
           </div>
         )}
 
-        {/* Right rail toggle */}
+        {/* Thread-memory drawer */}
         <button
-          onClick={toggleRightRail}
-          className={`p-1.5 rounded-lg transition-colors duration-fast ${
-            rightRailOpen
+          onClick={() => (memoryDrawerOpen ? closeMemoryDrawer() : openMemoryDrawer())}
+          disabled={!hasConversation}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors duration-fast disabled:opacity-40 disabled:cursor-not-allowed ${
+            memoryDrawerOpen
               ? 'bg-primary/10 text-primary'
               : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
-          title={rightRailOpen ? 'Close panel' : 'Open panel'}
+          title={hasConversation ? 'Thread memory' : 'Start a conversation to view memory'}
         >
-          <PanelRight className="h-4 w-4" />
+          <Brain className="h-3.5 w-3.5" />
+          Memory
         </button>
       </div>
     </div>

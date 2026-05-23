@@ -19,6 +19,11 @@ const useLayoutStore = create((set) => ({
   commandPaletteOpen: false,
   openCommandPalette: () => set({ commandPaletteOpen: true }),
   closeCommandPalette: () => set({ commandPaletteOpen: false }),
+
+  // Thread-memory drawer (chat-header button)
+  memoryDrawerOpen: false,
+  openMemoryDrawer: () => set({ memoryDrawerOpen: true }),
+  closeMemoryDrawer: () => set({ memoryDrawerOpen: false }),
 }));
 
 export default useLayoutStore;
