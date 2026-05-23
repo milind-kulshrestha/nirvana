@@ -1,139 +1,381 @@
-import { Link, useLocation } from 'react-router-dom';
+import { useEffect, useState, useRef } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import useLayoutStore from '../../stores/layoutStore';
 import useAuthStore from '../../stores/authStore';
+import useChatStore from '../../stores/chatStore';
+import useFilesStore from '../../stores/filesStore';
 import {
-  Bot,
+  Plus,
+  Search,
+  Pin,
+  MessageSquare,
   BarChart3,
-  Compass,
-  PieChart,
   Briefcase,
-  Settings,
+  PieChart,
+  Compass,
+  Bot,
+  Sparkles,
+  FileText,
+  Server,
+  ChevronDown,
+  ChevronRight,
+  Settings as SettingsIcon,
+  LogOut,
   PanelLeftClose,
   PanelLeftOpen,
-  LogOut,
 } from 'lucide-react';
 
-const NAV_ITEMS = [
-  { label: 'Agent', icon: Bot, path: '/', group: 'ai' },
-  { label: 'Watchlists', icon: BarChart3, path: '/watchlists', group: 'market' },
-  { label: 'Discover', icon: Compass, path: '/discover', group: 'market' },
-  { label: 'ETF', icon: PieChart, path: '/etf', group: 'market' },
-  { label: 'Portfolio', icon: Briefcase, path: '/portfolio', group: 'market' },
+const DASHBOARDS = [
+  { label: 'Watchlists', path: '/watchlists', icon: BarChart3 },
+  { label: 'Portfolio', path: '/portfolio', icon: Briefcase },
+  { label: 'ETF', path: '/etf', icon: PieChart },
+  { label: 'Discover', path: '/discover', icon: Compass },
 ];
 
-const BOTTOM_ITEMS = [
-  { label: 'Settings', icon: Settings, path: '/settings' },
+const FILE_FOLDERS = [
+  { kind: 'agents', label: 'Agents', icon: Bot },
+  { kind: 'skills', label: 'Skills', icon: Sparkles },
+  { kind: 'custom-instructions', label: 'Instructions', icon: FileText },
+  { kind: 'mcp-servers', label: 'MCP Servers', icon: Server },
 ];
 
-export default function LeftSidebar() {
-  const { sidebarCollapsed, toggleSidebar } = useLayoutStore();
-  const { logout } = useAuthStore();
-  const location = useLocation();
+const RECENTS_LIMIT = 10;
 
-  const isActive = (path) => {
-    if (path === '/') return location.pathname === '/';
-    return location.pathname.startsWith(path);
-  };
+function SectionHeader({ label, action }) {
+  return (
+    <div className="flex items-center justify-between px-3 pt-3 pb-1">
+      <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
+        {label}
+      </span>
+      {action}
+    </div>
+  );
+}
 
-  const NavItem = ({ item }) => {
-    const Icon = item.icon;
-    const active = isActive(item.path);
-
+function NavRow({ icon: Icon, label, active, onClick, to, collapsed, indent = false, title }) {
+  const className = `
+    flex items-center gap-3 ${indent ? 'pl-7 pr-3' : 'px-3'} py-1.5 rounded-md text-sm w-full text-left
+    transition-colors duration-fast
+    ${active
+      ? 'bg-primary/10 text-primary font-medium'
+      : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+    }
+    ${collapsed ? 'justify-center px-2' : ''}
+  `;
+  const content = (
+    <>
+      {Icon && (
+        <Icon
+          className="h-[16px] w-[16px] shrink-0"
+          strokeWidth={active ? 2.25 : 1.75}
+        />
+      )}
+      {!collapsed && (
+        <span className="truncate">{label}</span>
+      )}
+    </>
+  );
+  if (to) {
     return (
-      <Link
-        to={item.path}
-        className={`
-          flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-fast
-          ${active
-            ? 'bg-primary/10 text-primary'
-            : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-          }
-          ${sidebarCollapsed ? 'justify-center' : ''}
-        `}
-        title={sidebarCollapsed ? item.label : undefined}
-      >
-        <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={active ? 2.25 : 1.75} />
-        {!sidebarCollapsed && <span>{item.label}</span>}
+      <Link to={to} className={className} title={collapsed ? (title || label) : undefined}>
+        {content}
       </Link>
     );
+  }
+  return (
+    <button onClick={onClick} className={className} title={collapsed ? (title || label) : undefined}>
+      {content}
+    </button>
+  );
+}
+
+function FileFolder({ kind, label, icon, expanded, onToggle, collapsed }) {
+  const items = useFilesStore((s) => s[kind]);
+  const Icon = icon;
+  return (
+    <div>
+      <button
+        onClick={onToggle}
+        className={`
+          flex items-center ${collapsed ? 'justify-center px-2' : 'gap-2 px-3'} py-1.5 rounded-md text-sm w-full text-left
+          text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast
+        `}
+        title={collapsed ? label : undefined}
+      >
+        {!collapsed && (
+          expanded
+            ? <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            : <ChevronRight className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+        )}
+        <Icon className="h-[16px] w-[16px] shrink-0" strokeWidth={1.75} />
+        {!collapsed && (
+          <>
+            <span className="flex-1 truncate">{label}</span>
+            {items.length > 0 && (
+              <span className="text-[10px] text-muted-foreground/60 tabular-nums">
+                {items.length}
+              </span>
+            )}
+          </>
+        )}
+      </button>
+      {!collapsed && expanded && (
+        <div className="mt-0.5 space-y-px">
+          {items.length === 0 && (
+            <div className="pl-9 pr-3 py-1 text-xs text-muted-foreground/50 italic">
+              none yet
+            </div>
+          )}
+          {items.map((item) => (
+            <div
+              key={item.slug}
+              className="pl-9 pr-3 py-1 text-sm text-muted-foreground/80 truncate"
+              title={item.description || item.slug}
+            >
+              {item.name || item.slug}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UserPopover({ collapsed }) {
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
+
+  const initials = (user?.email || '?').slice(0, 1).toUpperCase();
+  const display = user?.email || 'Signed in';
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className={`
+          flex items-center ${collapsed ? 'justify-center px-2' : 'gap-2 px-3'} py-2 rounded-md text-sm w-full text-left
+          text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast
+        `}
+        title={collapsed ? display : undefined}
+      >
+        <span className="flex items-center justify-center w-7 h-7 rounded-full bg-primary/15 text-primary text-xs font-semibold shrink-0">
+          {initials}
+        </span>
+        {!collapsed && (
+          <span className="flex-1 truncate text-foreground">{display}</span>
+        )}
+      </button>
+      {open && (
+        <div className={`
+          absolute bottom-full mb-1 z-20 bg-popover border border-border rounded-lg shadow-lg overflow-hidden
+          ${collapsed ? 'left-full ml-2 bottom-0 w-44' : 'left-2 right-2'}
+        `}>
+          <button
+            onClick={() => { setOpen(false); navigate('/settings'); }}
+            className="flex items-center gap-2 px-3 py-2 w-full text-left text-sm text-foreground hover:bg-muted"
+          >
+            <SettingsIcon className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+            Settings
+          </button>
+          <button
+            onClick={() => { setOpen(false); logout(); }}
+            className="flex items-center gap-2 px-3 py-2 w-full text-left text-sm text-foreground hover:bg-muted"
+          >
+            <LogOut className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+            Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function LeftSidebar() {
+  const sidebarCollapsed = useLayoutStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useLayoutStore((s) => s.toggleSidebar);
+  const openCommandPalette = useLayoutStore((s) => s.openCommandPalette);
+
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const conversations = useChatStore((s) => s.conversations);
+  const currentConversationId = useChatStore((s) => s.currentConversationId);
+  const loadConversations = useChatStore((s) => s.loadConversations);
+  const selectConversation = useChatStore((s) => s.selectConversation);
+  const clearMessages = useChatStore((s) => s.clearMessages);
+
+  const loadAllFiles = useFilesStore((s) => s.loadAll);
+
+  // Folder expand/collapse — local to session.
+  const [foldersExpanded, setFoldersExpanded] = useState({
+    agents: false,
+    skills: false,
+    'custom-instructions': false,
+    'mcp-servers': false,
+  });
+
+  useEffect(() => {
+    loadConversations();
+    loadAllFiles();
+  }, [loadConversations, loadAllFiles]);
+
+  const newChat = () => {
+    clearMessages();
+    navigate('/');
   };
+
+  const handleSelectConversation = (id) => {
+    selectConversation(id);
+    navigate('/');
+  };
+
+  const isDashboardActive = (path) => location.pathname.startsWith(path);
+
+  const recents = conversations.slice(0, RECENTS_LIMIT);
 
   return (
     <aside
       className={`
         flex flex-col h-full bg-card border-r border-border shrink-0 transition-all duration-normal
-        ${sidebarCollapsed ? 'w-16' : 'w-60'}
+        ${sidebarCollapsed ? 'w-16' : 'w-64'}
       `}
     >
-      {/* Logo */}
+      {/* Header: logo + collapse */}
       <div className={`flex items-center h-14 border-b border-border shrink-0 ${sidebarCollapsed ? 'justify-center px-2' : 'px-4'}`}>
         {!sidebarCollapsed && (
-          <span className="text-base font-bold tracking-tight text-foreground">Nirvana</span>
+          <span className="flex-1 text-base font-bold tracking-tight text-foreground">
+            Nirvana
+          </span>
         )}
         {sidebarCollapsed && (
           <span className="text-base font-bold text-primary">N</span>
         )}
+        {!sidebarCollapsed && (
+          <button
+            onClick={toggleSidebar}
+            className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast"
+            title="Collapse sidebar"
+          >
+            <PanelLeftClose className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        )}
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
-        {/* AI Section */}
-        {!sidebarCollapsed && (
-          <div className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
-            Research
-          </div>
-        )}
-        <NavItem item={NAV_ITEMS[0]} />
+      {/* Scrollable nav */}
+      <nav className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
+        {/* New chat / Search */}
+        <NavRow
+          icon={Plus}
+          label="New chat"
+          onClick={newChat}
+          collapsed={sidebarCollapsed}
+        />
+        <NavRow
+          icon={Search}
+          label="Search"
+          onClick={openCommandPalette}
+          collapsed={sidebarCollapsed}
+          title="Search (⌘K)"
+        />
 
-        {/* Market Section */}
+        {sidebarCollapsed && <div className="my-2 mx-3 border-t border-border" />}
+
+        {/* Pinned — placeholder until pin gesture lands */}
         {!sidebarCollapsed && (
-          <div className="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
-            Market
+          <>
+            <SectionHeader label="Pinned" />
+            <div className="px-3 pb-1 text-xs text-muted-foreground/50 italic">
+              <Pin className="inline h-3 w-3 mr-1 -mt-0.5" strokeWidth={1.75} />
+              Nothing pinned yet
+            </div>
+          </>
+        )}
+
+        {/* Recents */}
+        {!sidebarCollapsed && <SectionHeader label="Recents" />}
+        {recents.length === 0 && !sidebarCollapsed && (
+          <div className="px-3 pb-1 text-xs text-muted-foreground/50 italic">
+            No conversations yet
           </div>
         )}
+        {recents.map((c) => (
+          <NavRow
+            key={c.id}
+            icon={MessageSquare}
+            label={c.title || 'Untitled'}
+            active={currentConversationId === c.id && location.pathname === '/'}
+            onClick={() => handleSelectConversation(c.id)}
+            collapsed={sidebarCollapsed}
+            title={c.title || 'Untitled'}
+          />
+        ))}
+        {!sidebarCollapsed && conversations.length > RECENTS_LIMIT && (
+          <button
+            onClick={openCommandPalette}
+            className="flex items-center px-3 py-1 text-xs text-primary hover:underline w-full text-left"
+          >
+            View all →
+          </button>
+        )}
+
         {sidebarCollapsed && <div className="my-2 mx-3 border-t border-border" />}
-        {NAV_ITEMS.slice(1).map((item) => (
-          <NavItem key={item.path} item={item} />
+
+        {/* Dashboards */}
+        {!sidebarCollapsed && <SectionHeader label="Dashboards" />}
+        {DASHBOARDS.map((d) => (
+          <NavRow
+            key={d.path}
+            icon={d.icon}
+            label={d.label}
+            to={d.path}
+            active={isDashboardActive(d.path)}
+            collapsed={sidebarCollapsed}
+          />
+        ))}
+
+        {sidebarCollapsed && <div className="my-2 mx-3 border-t border-border" />}
+
+        {/* File folders */}
+        {!sidebarCollapsed && <SectionHeader label="Library" />}
+        {FILE_FOLDERS.map((f) => (
+          <FileFolder
+            key={f.kind}
+            kind={f.kind}
+            label={f.label}
+            icon={f.icon}
+            expanded={foldersExpanded[f.kind]}
+            onToggle={() =>
+              setFoldersExpanded((s) => ({ ...s, [f.kind]: !s[f.kind] }))
+            }
+            collapsed={sidebarCollapsed}
+          />
         ))}
       </nav>
 
-      {/* Bottom */}
-      <div className="border-t border-border px-2 py-3 space-y-1">
-        {BOTTOM_ITEMS.map((item) => (
-          <NavItem key={item.path} item={item} />
-        ))}
-
-        {/* Logout */}
-        <button
-          onClick={logout}
-          className={`
-            flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium w-full
-            text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast
-            ${sidebarCollapsed ? 'justify-center' : ''}
-          `}
-          title={sidebarCollapsed ? 'Sign out' : undefined}
-        >
-          <LogOut className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
-          {!sidebarCollapsed && <span>Sign Out</span>}
-        </button>
-
-        {/* Collapse toggle */}
-        <button
-          onClick={toggleSidebar}
-          className={`
-            flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium w-full
-            text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast
-            ${sidebarCollapsed ? 'justify-center' : ''}
-          `}
-          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {sidebarCollapsed ? (
-            <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
-          ) : (
-            <PanelLeftClose className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
-          )}
-          {!sidebarCollapsed && <span>Collapse</span>}
-        </button>
+      {/* Bottom: user popover + collapse-when-collapsed */}
+      <div className="border-t border-border px-2 py-2 space-y-0.5">
+        <UserPopover collapsed={sidebarCollapsed} />
+        {sidebarCollapsed && (
+          <button
+            onClick={toggleSidebar}
+            className="flex items-center justify-center px-2 py-2 rounded-md w-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast"
+            title="Expand sidebar"
+          >
+            <PanelLeftOpen className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        )}
       </div>
     </aside>
   );

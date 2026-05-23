@@ -12,6 +12,9 @@
 
 - **2026-05-17 — MCP deferred, Skills/Agents/Custom Instructions prioritized.** Phase 3 (MCP subsystem) is moved out of the critical path; the priority sequence becomes Phase 1 → Phase 2 → **Phase 4** → Phase 5 / Phase 6 → Phase 3 → Phase 7. Rationale: Skills + Agents + Custom Instructions are the user-facing surface that turns the file-backed config from Phase 2 into a felt feature. MCP infrastructure (stdio subprocess lifecycle, JSON-RPC framing, Tavily key) is real engineering with no user-visible payoff until UI ships, so it's cheaper to land the user-facing slice first. Built-in tools continue to flow through the existing `app/lib/agent/builtin_tools.py` registry until Phase 3 lands.
 - **2026-05-17 — Phase 1 + Phase 2 merged to `main`** (PRs #9, #10). Phase 1: yfinance + SEC EDGAR providers, single-point envelope, FMP/OpenBB stack removed. Phase 2: `app/lib/files/` loaders, `/api/files/<kind>/<slug>` routes, conversation composition columns (`agent_slug`, `skill_slugs`, `mcp_server_slugs`, `custom_instruction_slugs`, `model`), starter content seeder, legacy DB→FS skill migration, and `ensure_sqlite_columns()` patcher so existing desktop installs gain new nullable columns on next boot.
+- **2026-05-20 — Phase 4 merged to `main`** (PR #11, commit `6837454`). Harness reads composition cols per turn, loads agent body → `persona_layer`, custom-instruction bodies → `session_layer`, ships file-backed `skill(slug)` tool. `mcp_server_slugs` is persisted but ignored (Phase 3 still deferred).
+- **2026-05-21 — Phase 5 sidebar slice landed** on `feature/agent-workspace-shell`. `LeftSidebar` rewritten to the spec (New chat / Search / Pinned-placeholder / Recents-10 / Dashboards / four file folders / user popover); `CommandPalette` open state lifted into `layoutStore` so the sidebar Search button opens it; new `filesStore` fetches the four file kinds for sidebar display. Right-click pin gesture and file-editor route are still pending Phase 5 sub-slices.
+- **2026-05-21 — Phase 5 Configure-tools modal landed**. `ConfigureToolsModal` (Skills + Custom Instructions multi-select, MCP section disabled with "Coming soon" tag per Phase 3 deferral) replaces the disabled Tools chip placeholder. `chatStore` now persists `selectedSkills` / `selectedInstructions` to localStorage, threads them through `sendMessage`, seeds them from the conversation row in `selectConversation`, and auto-fills agent `default_*` lists when a new agent is picked. `GET /api/files/agents` now returns `default_skills` / `default_custom_instructions` / `default_mcp_servers` so the frontend can derive defaults without a per-click fetch.
 
 ---
 
@@ -445,7 +448,7 @@ Implementation surface when it lands (unchanged from original Phase 3):
 - `lib/mcp/builtins/{yfinance,sec_edgar,tavily}.py` — wrap providers + tavily client.
 - `/api/mcp-servers/<slug>/test` test-connection endpoint.
 
-### Phase 4 — Harness wires up live composition  ← **NEXT (priority)**
+### Phase 4 — Harness wires up live composition  ✅ MERGED (PR #11, commit `6837454`)
 
 The user-facing payoff for Phase 2: bind a conversation's `agent_slug` / `skill_slugs` / `custom_instruction_slugs` to the actual prompt the model sees. MCP wiring is deferred with Phase 3; the harness reads `mcp_server_slugs` but treats it as a no-op until then.
 
@@ -458,14 +461,14 @@ The user-facing payoff for Phase 2: bind a conversation's `agent_slug` / `skill_
 - Silent fallback to `DEFAULT_MODEL` if conversation/agent model is missing/keyless.
 - `builtin_tools.py` adds `skill(slug)` tool: loads `~/.nirvana/skills/<slug>/SKILL.md`, returns the markdown body as the tool result. No execution sandbox; the agent uses existing tools per the SKILL.md instructions.
 
-### Phase 5 — Workspace UI shell
-- `Workspace.jsx` mounted at `/` (and `/workspace`).
-- Sidebar: New chat, Search, Pinned, Recents, Dashboards group, four file folders, user info popover.
-- Polymorphic center pane: chat composer (default) | chat stream | file editor | dashboard route.
-- Composition chip row inline (agent, model, "Configure tools").
-- "Configure tools" modal for skills + instructions multi-select. **MCP section disabled or hidden while Phase 3 is deferred** — re-enable when MCP lands.
-- No persistent right rail; thread memory drawer behind chat-header button.
-- Existing dashboard routes render inside the new shell.
+### Phase 5 — Workspace UI shell  ← **IN PROGRESS** (`feature/agent-workspace-shell`)
+- `Workspace.jsx` mounted at `/` (and `/workspace`). ✅ landed in commit `4fd948e`.
+- Composition chip row inline (agent, model, "Configure tools"). ✅ landed in commit `4fd948e` (Tools chip still a disabled placeholder until the modal ships).
+- Sidebar: New chat, Search, Pinned, Recents, Dashboards group, four file folders, user info popover. ✅ landed 2026-05-21 — Pinned section is a placeholder until the pin gesture lands.
+- Polymorphic center pane: chat composer (default) | chat stream | file editor | dashboard route. *(File-editor route is Phase 6; the other three render through the existing `<Outlet />`.)*
+- "Configure tools" modal for skills + instructions multi-select. **MCP section disabled or hidden while Phase 3 is deferred** — re-enable when MCP lands. ✅ landed 2026-05-21 (MCP section visible but every row disabled with a "Coming soon" tag).
+- No persistent right rail; thread memory drawer behind chat-header button. *(Not yet implemented.)*
+- Existing dashboard routes render inside the new shell. ✅ (App.jsx routes nested under Workspace.)
 
 ### Phase 6 — File editor
 - Monaco lazy-loaded on first file click.

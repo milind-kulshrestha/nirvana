@@ -82,6 +82,11 @@ def _list_for_kind(kind: str) -> list[dict[str, Any]]:
                 "description": a.description,
                 "icon": a.icon,
                 "model": a.model,
+                "default_skills": list(a.default_skills or []),
+                "default_custom_instructions": list(
+                    a.default_custom_instructions or []
+                ),
+                "default_mcp_servers": list(a.default_mcp_servers or []),
             }
             for a in agents_lib.list_agents()
         ]

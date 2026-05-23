@@ -68,3 +68,78 @@ describe('chatStore agent selection', () => {
     expect(useChatStore.getState().selectedModel).toBe('gpt-4o');
   });
 });
+
+describe('chatStore skills + instructions', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('selectedSkills + selectedInstructions default to empty arrays', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    expect(useChatStore.getState().selectedSkills).toEqual([]);
+    expect(useChatStore.getState().selectedInstructions).toEqual([]);
+  });
+
+  it('setSelectedSkills persists JSON to localStorage', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.getState().setSelectedSkills(['bear-case', 'research-stock']);
+    expect(useChatStore.getState().selectedSkills).toEqual(['bear-case', 'research-stock']);
+    expect(JSON.parse(localStorage.getItem('nirvana_selected_skills'))).toEqual([
+      'bear-case',
+      'research-stock',
+    ]);
+  });
+
+  it('setSelectedSkills([]) clears the persisted key', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.getState().setSelectedSkills(['x']);
+    useChatStore.getState().setSelectedSkills([]);
+    expect(useChatStore.getState().selectedSkills).toEqual([]);
+    expect(localStorage.getItem('nirvana_selected_skills')).toBeNull();
+  });
+
+  it('setSelectedAgent with agentRecord auto-fills defaults', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.getState().setSelectedAgent('macro-strategist', {
+      slug: 'macro-strategist',
+      default_skills: ['yield-curve-read'],
+      default_custom_instructions: ['show-citations'],
+    });
+    const s = useChatStore.getState();
+    expect(s.selectedAgent).toBe('macro-strategist');
+    expect(s.selectedSkills).toEqual(['yield-curve-read']);
+    expect(s.selectedInstructions).toEqual(['show-citations']);
+  });
+
+  it('setSelectedAgent(null) clears skills + instructions', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.getState().setSelectedSkills(['x']);
+    useChatStore.getState().setSelectedInstructions(['y']);
+    useChatStore.getState().setSelectedAgent(null);
+    const s = useChatStore.getState();
+    expect(s.selectedAgent).toBeNull();
+    expect(s.selectedSkills).toEqual([]);
+    expect(s.selectedInstructions).toEqual([]);
+  });
+
+  it('selectConversation seeds skills + instructions from the row', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) }));
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 7,
+          title: 't',
+          agent_slug: 'a',
+          model: 'm',
+          skill_slugs: ['s1'],
+          custom_instruction_slugs: ['ci1'],
+        },
+      ],
+    });
+    await useChatStore.getState().selectConversation(7);
+    expect(useChatStore.getState().selectedSkills).toEqual(['s1']);
+    expect(useChatStore.getState().selectedInstructions).toEqual(['ci1']);
+  });
+});

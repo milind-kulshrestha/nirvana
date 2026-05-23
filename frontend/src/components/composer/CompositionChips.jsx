@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Bot, Cpu, Wrench } from 'lucide-react';
 import useChatStore from '../../stores/chatStore';
+import useFilesStore from '../../stores/filesStore';
 import { API_BASE } from '../../config';
 import {
   DropdownMenu,
@@ -9,6 +10,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from '../ui/dropdown-menu';
+import ConfigureToolsModal from './ConfigureToolsModal';
 
 const CHIP_CLS =
   'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-border bg-background text-xs text-foreground hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
@@ -19,22 +21,28 @@ export default function CompositionChips() {
     setSelectedAgent,
     selectedModel,
     setSelectedModel,
+    selectedSkills,
+    selectedInstructions,
     isStreaming,
   } = useChatStore();
 
-  const [agents, setAgents] = useState([]);
+  const agents = useFilesStore((s) => s.agents);
+  const loadKind = useFilesStore((s) => s.loadKind);
+
   const [models, setModels] = useState([]);
+  const [toolsOpen, setToolsOpen] = useState(false);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/files/agents`, { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : []))
-      .then(setAgents)
-      .catch(() => {});
+    // filesStore is the source of truth for agents; trigger a load if the
+    // sidebar hasn't already populated it.
+    loadKind('agents');
     fetch(`${API_BASE}/api/settings/models`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : []))
       .then(setModels)
       .catch(() => {});
-  }, []);
+  }, [loadKind]);
+
+  const totalTools = selectedSkills.length + selectedInstructions.length;
 
   const currentAgent = agents.find((a) => a.slug === selectedAgent);
   const agentLabel = currentAgent ? currentAgent.name : 'No agent';
@@ -63,7 +71,7 @@ export default function CompositionChips() {
           {agents.map((a) => (
             <DropdownMenuItem
               key={a.slug}
-              onSelect={() => setSelectedAgent(a.slug)}
+              onSelect={() => setSelectedAgent(a.slug, a)}
               className={selectedAgent === a.slug ? 'bg-muted' : ''}
             >
               <div className="flex flex-col">
@@ -103,13 +111,21 @@ export default function CompositionChips() {
 
       <button
         type="button"
-        disabled
-        title="Skills & instructions — coming next"
+        onClick={() => setToolsOpen(true)}
+        disabled={isStreaming}
+        title="Configure skills and custom instructions"
         className={CHIP_CLS}
       >
         <Wrench className="h-3 w-3 text-muted-foreground" />
         <span>Tools</span>
+        {totalTools > 0 && (
+          <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-primary/15 text-primary text-[10px] font-semibold tabular-nums">
+            {totalTools}
+          </span>
+        )}
       </button>
+
+      <ConfigureToolsModal open={toolsOpen} onOpenChange={setToolsOpen} />
     </div>
   );
 }

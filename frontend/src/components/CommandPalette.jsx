@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useChatStore from '../stores/chatStore';
 import useCanvasStore from '../stores/canvasStore';
+import useLayoutStore from '../stores/layoutStore';
 import useKeyboardShortcuts from '../hooks/useKeyboardShortcuts';
 import { Search, MessageSquare, BarChart3, Compass, PieChart, Settings, Plus, StickyNote, Bot } from 'lucide-react';
 
@@ -22,7 +23,9 @@ const QUICK_PROMPTS = [
 ];
 
 export default function CommandPalette() {
-  const [open, setOpen] = useState(false);
+  const open = useLayoutStore((s) => s.commandPaletteOpen);
+  const openPalette = useLayoutStore((s) => s.openCommandPalette);
+  const closePalette = useLayoutStore((s) => s.closeCommandPalette);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef(null);
@@ -31,7 +34,7 @@ export default function CommandPalette() {
   const { addNote } = useCanvasStore();
 
   useKeyboardShortcuts({
-    'mod+k': () => setOpen(true),
+    'mod+k': () => openPalette(),
   });
 
   useEffect(() => {
@@ -70,7 +73,7 @@ export default function CommandPalette() {
   }, [flatFiltered]);
 
   const executeAction = async (action) => {
-    setOpen(false);
+    closePalette();
     switch (action.id) {
       case 'new-analysis':
         await createConversation();
@@ -105,7 +108,7 @@ export default function CommandPalette() {
 
   const handleKeyDown = (e) => {
     if (e.key === 'Escape') {
-      setOpen(false);
+      closePalette();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setSelectedIndex((i) => Math.min(i + 1, flatFiltered.length - 1));
@@ -125,7 +128,7 @@ export default function CommandPalette() {
       {/* Backdrop */}
       <div
         className="fixed inset-0 z-[100] bg-black/40 backdrop-blur-sm"
-        onClick={() => setOpen(false)}
+        onClick={() => closePalette()}
       />
 
       {/* Palette */}

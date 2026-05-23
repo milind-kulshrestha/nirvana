@@ -14,6 +14,11 @@ const useLayoutStore = create((set) => ({
   openRightRail: (tab) => set({ rightRailOpen: true, ...(tab ? { rightRailTab: tab } : {}) }),
   closeRightRail: () => set({ rightRailOpen: false }),
   setRightRailTab: (tab) => set({ rightRailTab: tab }),
+
+  // Command palette (Cmd+K)
+  commandPaletteOpen: false,
+  openCommandPalette: () => set({ commandPaletteOpen: true }),
+  closeCommandPalette: () => set({ commandPaletteOpen: false }),
 }));
 
 export default useLayoutStore;

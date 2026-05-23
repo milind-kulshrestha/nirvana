@@ -1,6 +1,25 @@
 import { create } from 'zustand';
 import { API_BASE } from '../config';
 
+const readJSONArray = (key) => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeJSONArray = (key, value) => {
+  if (Array.isArray(value) && value.length > 0) {
+    localStorage.setItem(key, JSON.stringify(value));
+  } else {
+    localStorage.removeItem(key);
+  }
+};
+
 const useChatStore = create((set, get) => ({
   // State
   conversations: [],
@@ -12,6 +31,8 @@ const useChatStore = create((set, get) => ({
   error: null,
   selectedModel: localStorage.getItem('nirvana_selected_model') || 'anthropic/claude-sonnet-4-6',
   selectedAgent: localStorage.getItem('nirvana_selected_agent') || null,
+  selectedSkills: readJSONArray('nirvana_selected_skills'),
+  selectedInstructions: readJSONArray('nirvana_selected_instructions'),
 
   // Model selection
   setSelectedModel: (model) => {
@@ -20,10 +41,44 @@ const useChatStore = create((set, get) => ({
   },
 
   // Agent selection (composition). null = no agent (plain LLM call).
-  setSelectedAgent: (slug) => {
+  // When `agentRecord` is provided, also overwrites selectedSkills /
+  // selectedInstructions with the agent's `default_*` lists (agent-suggests-
+  // defaults — see plan §"Live Composition Model"). null clears both.
+  setSelectedAgent: (slug, agentRecord = null) => {
     if (slug) localStorage.setItem('nirvana_selected_agent', slug);
     else localStorage.removeItem('nirvana_selected_agent');
-    set({ selectedAgent: slug });
+
+    const updates = { selectedAgent: slug };
+    if (slug && agentRecord) {
+      const skills = Array.isArray(agentRecord.default_skills)
+        ? agentRecord.default_skills
+        : [];
+      const instructions = Array.isArray(agentRecord.default_custom_instructions)
+        ? agentRecord.default_custom_instructions
+        : [];
+      writeJSONArray('nirvana_selected_skills', skills);
+      writeJSONArray('nirvana_selected_instructions', instructions);
+      updates.selectedSkills = skills;
+      updates.selectedInstructions = instructions;
+    } else if (!slug) {
+      writeJSONArray('nirvana_selected_skills', []);
+      writeJSONArray('nirvana_selected_instructions', []);
+      updates.selectedSkills = [];
+      updates.selectedInstructions = [];
+    }
+    set(updates);
+  },
+
+  setSelectedSkills: (slugs) => {
+    const value = Array.isArray(slugs) ? slugs : [];
+    writeJSONArray('nirvana_selected_skills', value);
+    set({ selectedSkills: value });
+  },
+
+  setSelectedInstructions: (slugs) => {
+    const value = Array.isArray(slugs) ? slugs : [];
+    writeJSONArray('nirvana_selected_instructions', value);
+    set({ selectedInstructions: value });
   },
 
   // Conversations
@@ -68,6 +123,12 @@ const useChatStore = create((set, get) => ({
     if (conv) {
       if (conv.agent_slug !== undefined) set({ selectedAgent: conv.agent_slug });
       if (conv.model) set({ selectedModel: conv.model });
+      if (Array.isArray(conv.skill_slugs)) {
+        set({ selectedSkills: conv.skill_slugs });
+      }
+      if (Array.isArray(conv.custom_instruction_slugs)) {
+        set({ selectedInstructions: conv.custom_instruction_slugs });
+      }
     }
     try {
       const res = await fetch(
@@ -141,8 +202,8 @@ const useChatStore = create((set, get) => ({
           component_context: componentContext,
           model: get().selectedModel,
           agent_slug: get().selectedAgent,
-          skill_slugs: [],
-          custom_instruction_slugs: [],
+          skill_slugs: get().selectedSkills,
+          custom_instruction_slugs: get().selectedInstructions,
         }),
       });
 
