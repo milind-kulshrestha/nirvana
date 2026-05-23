@@ -600,6 +600,62 @@ async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
     return ToolResult(output=skill.body)
 
 
+async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
+    """Search the web using Exa API with highlights for token efficiency."""
+    from app.config import settings
+
+    api_key = settings.EXA_API_KEY
+    if not api_key:
+        return ToolResult(error="EXA_API_KEY not configured. Set it in ~/.nirvana/config.json or as an environment variable.")
+
+    query = input.get("query", "").strip()
+    if not query:
+        return ToolResult(error="Query is required.")
+
+    num_results = min(max(input.get("num_results", 5), 1), 10)
+    category = input.get("category")
+    include_domains = input.get("include_domains")
+
+    try:
+        from exa_py import Exa
+        exa = Exa(api_key=api_key)
+
+        kwargs = {
+            "query": query,
+            "num_results": num_results,
+            "type": "auto",
+            "contents": {"highlights": True},
+        }
+        if category:
+            kwargs["category"] = category
+        if include_domains:
+            kwargs["include_domains"] = include_domains
+
+        result = exa.search(**kwargs)
+
+        results = []
+        for r in result.results:
+            item = {
+                "title": r.title,
+                "url": r.url,
+                "published_date": r.published_date,
+            }
+            if hasattr(r, "highlights") and r.highlights:
+                item["highlights"] = r.highlights
+            results.append(item)
+
+        return ToolResult(output={
+            "query": query,
+            "num_results": len(results),
+            "results": results,
+        })
+    except ImportError:
+        return ToolResult(error="exa-py package not installed. Run: pip install exa-py")
+    except Exception as e:
+        logger.error(f"Exa search failed: {e}")
+        return ToolResult(error=f"Web search failed: {e}")
+
+
 # ---------------------------------------------------------------------------
 # Registry builder
 # ---------------------------------------------------------------------------
@@ -662,6 +718,8 @@ def build_builtin_registry() -> ToolRegistry:
          "Portfolio Positions", "Loading portfolio positions"),
         ("get_portfolio_summary", handle_get_portfolio_summary, ToolClassification.READ,
          "Portfolio Summary", "Calculating portfolio summary"),
+        ("web_search", handle_web_search, ToolClassification.READ,
+         "Web Search", "Searching the web for {query}"),
     ]
 
     for name, handler, classification, display, template in tool_specs:

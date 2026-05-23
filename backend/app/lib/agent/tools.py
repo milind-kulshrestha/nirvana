@@ -329,4 +329,35 @@ TOOL_DEFINITIONS = [
             "required": [],
         },
     },
+    {
+        "name": "web_search",
+        "description": (
+            "Search the web for current information using Exa. Great for financial news, "
+            "company research, market analysis, SEC filings, and general knowledge queries."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Natural language search query",
+                },
+                "category": {
+                    "type": "string",
+                    "enum": ["company", "news", "research paper", "financial report"],
+                    "description": "Optional content category filter",
+                },
+                "num_results": {
+                    "type": "integer",
+                    "description": "Number of results (1-10, default 5)",
+                },
+                "include_domains": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Only return results from these domains",
+                },
+            },
+            "required": ["query"],
+        },
+    },
 ]
