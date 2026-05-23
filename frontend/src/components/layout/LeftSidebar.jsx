@@ -1,13 +1,21 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import useLayoutStore from '../../stores/layoutStore';
 import useAuthStore from '../../stores/authStore';
 import useChatStore from '../../stores/chatStore';
 import useFilesStore from '../../stores/filesStore';
+import usePinsStore from '../../stores/pinsStore';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '../ui/context-menu';
 import {
   Plus,
   Search,
   Pin,
+  PinOff,
   MessageSquare,
   BarChart3,
   Briefcase,
@@ -38,6 +46,10 @@ const FILE_FOLDERS = [
   { kind: 'custom-instructions', label: 'Instructions', icon: FileText },
   { kind: 'mcp-servers', label: 'MCP Servers', icon: Server },
 ];
+
+const FOLDER_ICON_BY_KIND = Object.fromEntries(
+  FILE_FOLDERS.map((f) => [f.kind, f.icon]),
+);
 
 const RECENTS_LIMIT = 10;
 
@@ -89,6 +101,53 @@ function NavRow({ icon: Icon, label, active, onClick, to, collapsed, indent = fa
   );
 }
 
+// Wraps a row in a right-click context menu with Pin / Unpin.
+function PinMenu({ isPinned, onPin, onUnpin, children }) {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div>{children}</div>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        {isPinned ? (
+          <ContextMenuItem onSelect={onUnpin}>
+            <PinOff className="h-4 w-4" strokeWidth={1.75} />
+            Unpin
+          </ContextMenuItem>
+        ) : (
+          <ContextMenuItem onSelect={onPin}>
+            <Pin className="h-4 w-4" strokeWidth={1.75} />
+            Pin
+          </ContextMenuItem>
+        )}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+function FileRow({ kind, item, collapsed }) {
+  const isPinned = usePinsStore((s) => s.isFilePinned(kind, item.slug));
+  const pinFile = usePinsStore((s) => s.pinFile);
+  const unpinFile = usePinsStore((s) => s.unpinFile);
+
+  if (collapsed) return null;
+
+  return (
+    <PinMenu
+      isPinned={isPinned}
+      onPin={() => pinFile(kind, item.slug)}
+      onUnpin={() => unpinFile(kind, item.slug)}
+    >
+      <div
+        className="pl-9 pr-3 py-1 text-sm text-muted-foreground/80 truncate cursor-default"
+        title={item.description || item.slug}
+      >
+        {item.name || item.slug}
+      </div>
+    </PinMenu>
+  );
+}
+
 function FileFolder({ kind, label, icon, expanded, onToggle, collapsed }) {
   const items = useFilesStore((s) => s[kind]);
   const Icon = icon;
@@ -127,17 +186,34 @@ function FileFolder({ kind, label, icon, expanded, onToggle, collapsed }) {
             </div>
           )}
           {items.map((item) => (
-            <div
-              key={item.slug}
-              className="pl-9 pr-3 py-1 text-sm text-muted-foreground/80 truncate"
-              title={item.description || item.slug}
-            >
-              {item.name || item.slug}
-            </div>
+            <FileRow key={item.slug} kind={kind} item={item} collapsed={collapsed} />
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+function ThreadRow({ conversation, active, onSelect, collapsed }) {
+  const isPinned = usePinsStore((s) => s.isThreadPinned(conversation.id));
+  const pinThread = usePinsStore((s) => s.pinThread);
+  const unpinThread = usePinsStore((s) => s.unpinThread);
+
+  return (
+    <PinMenu
+      isPinned={isPinned}
+      onPin={() => pinThread(conversation.id)}
+      onUnpin={() => unpinThread(conversation.id)}
+    >
+      <NavRow
+        icon={MessageSquare}
+        label={conversation.title || 'Untitled'}
+        active={active}
+        onClick={onSelect}
+        collapsed={collapsed}
+        title={conversation.title || 'Untitled'}
+      />
+    </PinMenu>
   );
 }
 
@@ -217,6 +293,22 @@ export default function LeftSidebar() {
   const clearMessages = useChatStore((s) => s.clearMessages);
 
   const loadAllFiles = useFilesStore((s) => s.loadAll);
+  const filesAgents = useFilesStore((s) => s.agents);
+  const filesSkills = useFilesStore((s) => s.skills);
+  const filesInstructions = useFilesStore((s) => s['custom-instructions']);
+  const filesMcpServers = useFilesStore((s) => s['mcp-servers']);
+  const allFiles = useMemo(
+    () => ({
+      agents: filesAgents,
+      skills: filesSkills,
+      'custom-instructions': filesInstructions,
+      'mcp-servers': filesMcpServers,
+    }),
+    [filesAgents, filesSkills, filesInstructions, filesMcpServers],
+  );
+
+  const pinnedThreadIds = usePinsStore((s) => s.threadIds);
+  const pinnedFiles = usePinsStore((s) => s.files);
 
   // Folder expand/collapse — local to session.
   const [foldersExpanded, setFoldersExpanded] = useState({
@@ -244,6 +336,26 @@ export default function LeftSidebar() {
   const isDashboardActive = (path) => location.pathname.startsWith(path);
 
   const recents = conversations.slice(0, RECENTS_LIMIT);
+
+  // Resolve pinned references against current state; silently drop stale ones.
+  const pinnedThreads = useMemo(
+    () =>
+      pinnedThreadIds
+        .map((id) => conversations.find((c) => c.id === id))
+        .filter(Boolean),
+    [pinnedThreadIds, conversations],
+  );
+  const resolvedPinnedFiles = useMemo(
+    () =>
+      pinnedFiles
+        .map(({ kind, slug }) => {
+          const file = allFiles[kind]?.find((f) => f.slug === slug);
+          return file ? { kind, file } : null;
+        })
+        .filter(Boolean),
+    [pinnedFiles, allFiles],
+  );
+  const hasPinned = pinnedThreads.length + resolvedPinnedFiles.length > 0;
 
   return (
     <aside
@@ -292,16 +404,42 @@ export default function LeftSidebar() {
 
         {sidebarCollapsed && <div className="my-2 mx-3 border-t border-border" />}
 
-        {/* Pinned — placeholder until pin gesture lands */}
-        {!sidebarCollapsed && (
-          <>
-            <SectionHeader label="Pinned" />
-            <div className="px-3 pb-1 text-xs text-muted-foreground/50 italic">
-              <Pin className="inline h-3 w-3 mr-1 -mt-0.5" strokeWidth={1.75} />
-              Nothing pinned yet
-            </div>
-          </>
+        {/* Pinned */}
+        {!sidebarCollapsed && <SectionHeader label="Pinned" />}
+        {!sidebarCollapsed && !hasPinned && (
+          <div className="px-3 pb-1 text-xs text-muted-foreground/50 italic">
+            <Pin className="inline h-3 w-3 mr-1 -mt-0.5" strokeWidth={1.75} />
+            Right-click a thread or file to pin
+          </div>
         )}
+        {!sidebarCollapsed && pinnedThreads.map((c) => (
+          <ThreadRow
+            key={`pin-thread-${c.id}`}
+            conversation={c}
+            active={currentConversationId === c.id && location.pathname === '/'}
+            onSelect={() => handleSelectConversation(c.id)}
+            collapsed={sidebarCollapsed}
+          />
+        ))}
+        {!sidebarCollapsed && resolvedPinnedFiles.map(({ kind, file }) => {
+          const Icon = FOLDER_ICON_BY_KIND[kind];
+          return (
+            <PinMenu
+              key={`pin-file-${kind}-${file.slug}`}
+              isPinned
+              onUnpin={() => usePinsStore.getState().unpinFile(kind, file.slug)}
+              onPin={() => {}}
+            >
+              <div
+                className="flex items-center gap-3 px-3 py-1.5 rounded-md text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast cursor-default"
+                title={file.description || file.slug}
+              >
+                {Icon && <Icon className="h-[16px] w-[16px] shrink-0" strokeWidth={1.75} />}
+                <span className="truncate">{file.name || file.slug}</span>
+              </div>
+            </PinMenu>
+          );
+        })}
 
         {/* Recents */}
         {!sidebarCollapsed && <SectionHeader label="Recents" />}
@@ -311,14 +449,12 @@ export default function LeftSidebar() {
           </div>
         )}
         {recents.map((c) => (
-          <NavRow
+          <ThreadRow
             key={c.id}
-            icon={MessageSquare}
-            label={c.title || 'Untitled'}
+            conversation={c}
             active={currentConversationId === c.id && location.pathname === '/'}
-            onClick={() => handleSelectConversation(c.id)}
+            onSelect={() => handleSelectConversation(c.id)}
             collapsed={sidebarCollapsed}
-            title={c.title || 'Untitled'}
           />
         ))}
         {!sidebarCollapsed && conversations.length > RECENTS_LIMIT && (
