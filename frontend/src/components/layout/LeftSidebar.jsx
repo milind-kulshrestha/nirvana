@@ -9,13 +9,19 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from '../ui/context-menu';
+import SlugDialog from '../workspace/SlugDialog';
+import ConfirmDialog from '../workspace/ConfirmDialog';
 import {
   Plus,
   Search,
   Pin,
   PinOff,
+  Pencil,
+  Copy,
+  Trash2,
   MessageSquare,
   BarChart3,
   Briefcase,
@@ -125,59 +131,132 @@ function PinMenu({ isPinned, onPin, onUnpin, children }) {
   );
 }
 
-function FileRow({ kind, item, collapsed }) {
-  const isPinned = usePinsStore((s) => s.isFilePinned(kind, item.slug));
-  const pinFile = usePinsStore((s) => s.pinFile);
-  const unpinFile = usePinsStore((s) => s.unpinFile);
-
-  if (collapsed) return null;
-
+// File-row context menu adds CRUD on top of the pin/unpin gesture.
+function FileMenu({ kind, slug, isPinned, onPin, onUnpin, onRename, onDuplicate, onDelete, children }) {
   return (
-    <PinMenu
-      isPinned={isPinned}
-      onPin={() => pinFile(kind, item.slug)}
-      onUnpin={() => unpinFile(kind, item.slug)}
-    >
-      <div
-        className="pl-9 pr-3 py-1 text-sm text-muted-foreground/80 truncate cursor-default"
-        title={item.description || item.slug}
-      >
-        {item.name || item.slug}
-      </div>
-    </PinMenu>
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div>{children}</div>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        {isPinned ? (
+          <ContextMenuItem onSelect={onUnpin}>
+            <PinOff className="h-4 w-4" strokeWidth={1.75} />
+            Unpin
+          </ContextMenuItem>
+        ) : (
+          <ContextMenuItem onSelect={onPin}>
+            <Pin className="h-4 w-4" strokeWidth={1.75} />
+            Pin
+          </ContextMenuItem>
+        )}
+        <ContextMenuSeparator />
+        <ContextMenuItem onSelect={() => onRename(kind, slug)}>
+          <Pencil className="h-4 w-4" strokeWidth={1.75} />
+          Rename
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => onDuplicate(kind, slug)}>
+          <Copy className="h-4 w-4" strokeWidth={1.75} />
+          Duplicate
+        </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          onSelect={() => onDelete(kind, slug)}
+          className="text-destructive focus:text-destructive"
+        >
+          <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+          Delete
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
-function FileFolder({ kind, label, icon, expanded, onToggle, collapsed }) {
+function FileRow({ kind, item, collapsed, onRename, onDuplicate, onDelete }) {
+  const isPinned = usePinsStore((s) => s.isFilePinned(kind, item.slug));
+  const pinFile = usePinsStore((s) => s.pinFile);
+  const unpinFile = usePinsStore((s) => s.unpinFile);
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  if (collapsed) return null;
+
+  const active = location.pathname === `/files/${kind}/${item.slug}`;
+
+  return (
+    <FileMenu
+      kind={kind}
+      slug={item.slug}
+      isPinned={isPinned}
+      onPin={() => pinFile(kind, item.slug)}
+      onUnpin={() => unpinFile(kind, item.slug)}
+      onRename={onRename}
+      onDuplicate={onDuplicate}
+      onDelete={onDelete}
+    >
+      <button
+        onClick={() => navigate(`/files/${kind}/${item.slug}`)}
+        className={`
+          pl-9 pr-3 py-1 text-sm w-full text-left truncate rounded-md transition-colors duration-fast
+          ${active
+            ? 'bg-primary/10 text-primary font-medium'
+            : 'text-muted-foreground/80 hover:text-foreground hover:bg-muted'
+          }
+        `}
+        title={item.description || item.slug}
+      >
+        {item.name || item.slug}
+      </button>
+    </FileMenu>
+  );
+}
+
+function FileFolder({
+  kind, label, icon, expanded, onToggle, collapsed,
+  onNew, onRename, onDuplicate, onDelete,
+}) {
   const items = useFilesStore((s) => s[kind]);
   const Icon = icon;
   return (
     <div>
-      <button
-        onClick={onToggle}
-        className={`
-          flex items-center ${collapsed ? 'justify-center px-2' : 'gap-2 px-3'} py-1.5 rounded-md text-sm w-full text-left
-          text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast
-        `}
-        title={collapsed ? label : undefined}
-      >
+      <div className="group flex items-center">
+        <button
+          onClick={onToggle}
+          className={`
+            flex-1 flex items-center ${collapsed ? 'justify-center px-2' : 'gap-2 px-3'} py-1.5 rounded-md text-sm text-left
+            text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast
+          `}
+          title={collapsed ? label : undefined}
+        >
+          {!collapsed && (
+            expanded
+              ? <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              : <ChevronRight className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+          )}
+          <Icon className="h-[16px] w-[16px] shrink-0" strokeWidth={1.75} />
+          {!collapsed && (
+            <>
+              <span className="flex-1 truncate">{label}</span>
+              {items.length > 0 && (
+                <span className="text-[10px] text-muted-foreground/60 tabular-nums">
+                  {items.length}
+                </span>
+              )}
+            </>
+          )}
+        </button>
         {!collapsed && (
-          expanded
-            ? <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-            : <ChevronRight className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+          <button
+            onClick={(e) => { e.stopPropagation(); onNew(kind); }}
+            className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 mr-1 rounded
+              text-muted-foreground hover:text-foreground hover:bg-muted transition-opacity"
+            title={`New ${label.toLowerCase().replace(/s$/, '')}`}
+            aria-label={`New ${label}`}
+          >
+            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
         )}
-        <Icon className="h-[16px] w-[16px] shrink-0" strokeWidth={1.75} />
-        {!collapsed && (
-          <>
-            <span className="flex-1 truncate">{label}</span>
-            {items.length > 0 && (
-              <span className="text-[10px] text-muted-foreground/60 tabular-nums">
-                {items.length}
-              </span>
-            )}
-          </>
-        )}
-      </button>
+      </div>
       {!collapsed && expanded && (
         <div className="mt-0.5 space-y-px">
           {items.length === 0 && (
@@ -186,7 +265,15 @@ function FileFolder({ kind, label, icon, expanded, onToggle, collapsed }) {
             </div>
           )}
           {items.map((item) => (
-            <FileRow key={item.slug} kind={kind} item={item} collapsed={collapsed} />
+            <FileRow
+              key={item.slug}
+              kind={kind}
+              item={item}
+              collapsed={collapsed}
+              onRename={onRename}
+              onDuplicate={onDuplicate}
+              onDelete={onDelete}
+            />
           ))}
         </div>
       )}
@@ -293,6 +380,10 @@ export default function LeftSidebar() {
   const clearMessages = useChatStore((s) => s.clearMessages);
 
   const loadAllFiles = useFilesStore((s) => s.loadAll);
+  const createFile = useFilesStore((s) => s.createFile);
+  const renameFile = useFilesStore((s) => s.renameFile);
+  const duplicateFile = useFilesStore((s) => s.duplicateFile);
+  const deleteFile = useFilesStore((s) => s.deleteFile);
   const filesAgents = useFilesStore((s) => s.agents);
   const filesSkills = useFilesStore((s) => s.skills);
   const filesInstructions = useFilesStore((s) => s['custom-instructions']);
@@ -317,6 +408,64 @@ export default function LeftSidebar() {
     'custom-instructions': false,
     'mcp-servers': false,
   });
+
+  // CRUD dialog state — null when closed; `{ mode, kind, slug? }` when open.
+  // mode ∈ 'new' | 'rename' | 'duplicate' | 'delete'.
+  const [fileDialog, setFileDialog] = useState(null);
+  const closeDialog = () => setFileDialog(null);
+
+  // Pre-fill suggested slug for duplicate; rename starts with the existing slug.
+  const slugSeed = useMemo(() => {
+    if (!fileDialog) return '';
+    if (fileDialog.mode === 'rename') return fileDialog.slug || '';
+    if (fileDialog.mode === 'duplicate') return `${fileDialog.slug || ''}-copy`;
+    return '';
+  }, [fileDialog]);
+
+  const handleNew = (kind) => setFileDialog({ mode: 'new', kind });
+  const handleRename = (kind, slug) => setFileDialog({ mode: 'rename', kind, slug });
+  const handleDuplicate = (kind, slug) => setFileDialog({ mode: 'duplicate', kind, slug });
+  const handleDelete = (kind, slug) => setFileDialog({ mode: 'delete', kind, slug });
+
+  const dialogTitle = (() => {
+    if (!fileDialog) return '';
+    const k = fileDialog.kind;
+    switch (fileDialog.mode) {
+      case 'new': return `New ${k}`;
+      case 'rename': return `Rename ${k}/${fileDialog.slug}`;
+      case 'duplicate': return `Duplicate ${k}/${fileDialog.slug}`;
+      case 'delete': return `Delete ${k}/${fileDialog.slug}?`;
+      default: return '';
+    }
+  })();
+
+  const onSlugSubmit = async (newSlug) => {
+    if (!fileDialog) return;
+    const { mode, kind, slug } = fileDialog;
+    if (mode === 'new') {
+      await createFile(kind, newSlug);
+      navigate(`/files/${kind}/${newSlug}`);
+    } else if (mode === 'rename') {
+      await renameFile(kind, slug, newSlug);
+      // If the user is viewing the renamed file, follow it to the new URL.
+      if (location.pathname === `/files/${kind}/${slug}`) {
+        navigate(`/files/${kind}/${newSlug}`, { replace: true });
+      }
+    } else if (mode === 'duplicate') {
+      await duplicateFile(kind, slug, newSlug);
+      navigate(`/files/${kind}/${newSlug}`);
+    }
+  };
+
+  const onDeleteConfirm = async () => {
+    if (!fileDialog) return;
+    const { kind, slug } = fileDialog;
+    await deleteFile(kind, slug);
+    // Leave the editor if it was showing the deleted file.
+    if (location.pathname === `/files/${kind}/${slug}`) {
+      navigate('/', { replace: true });
+    }
+  };
 
   useEffect(() => {
     loadConversations();
@@ -430,13 +579,14 @@ export default function LeftSidebar() {
               onUnpin={() => usePinsStore.getState().unpinFile(kind, file.slug)}
               onPin={() => {}}
             >
-              <div
-                className="flex items-center gap-3 px-3 py-1.5 rounded-md text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast cursor-default"
+              <button
+                onClick={() => navigate(`/files/${kind}/${file.slug}`)}
+                className="flex items-center gap-3 px-3 py-1.5 rounded-md text-sm w-full text-left text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast"
                 title={file.description || file.slug}
               >
                 {Icon && <Icon className="h-[16px] w-[16px] shrink-0" strokeWidth={1.75} />}
                 <span className="truncate">{file.name || file.slug}</span>
-              </div>
+              </button>
             </PinMenu>
           );
         })}
@@ -496,6 +646,10 @@ export default function LeftSidebar() {
               setFoldersExpanded((s) => ({ ...s, [f.kind]: !s[f.kind] }))
             }
             collapsed={sidebarCollapsed}
+            onNew={handleNew}
+            onRename={handleRename}
+            onDuplicate={handleDuplicate}
+            onDelete={handleDelete}
           />
         ))}
       </nav>
@@ -513,6 +667,35 @@ export default function LeftSidebar() {
           </button>
         )}
       </div>
+
+      {/* File CRUD dialogs (lifted so any FileRow / folder header can open them) */}
+      <SlugDialog
+        open={fileDialog?.mode === 'new' || fileDialog?.mode === 'rename' || fileDialog?.mode === 'duplicate'}
+        title={dialogTitle}
+        description={
+          fileDialog?.mode === 'new'
+            ? 'Choose a slug. Lowercase letters, digits, and hyphens.'
+            : fileDialog?.mode === 'rename'
+              ? 'Renaming changes the file path; existing threads referencing this slug will lose the link.'
+              : 'Choose a slug for the copy.'
+        }
+        initialSlug={slugSeed}
+        submitLabel={
+          fileDialog?.mode === 'rename' ? 'Rename'
+            : fileDialog?.mode === 'duplicate' ? 'Duplicate'
+            : 'Create'
+        }
+        onSubmit={onSlugSubmit}
+        onClose={closeDialog}
+      />
+      <ConfirmDialog
+        open={fileDialog?.mode === 'delete'}
+        title={dialogTitle}
+        description="This permanently removes the file from disk. Pinned references will drop silently; any thread bound to this slug will simply lose access to it."
+        confirmLabel="Delete"
+        onConfirm={onDeleteConfirm}
+        onClose={closeDialog}
+      />
     </aside>
   );
 }

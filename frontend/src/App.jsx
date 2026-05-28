@@ -10,6 +10,7 @@ import Discover from './pages/Discover';
 import ETFDashboard from './pages/ETFDashboard';
 import Portfolio from './pages/Portfolio';
 import Workspace from './pages/Workspace';
+import FileEditor from './components/workspace/FileEditor';
 import StartupScreen from './components/StartupScreen';
 import OnboardingWizard from './components/OnboardingWizard';
 import { API_BASE } from './config';
@@ -104,6 +105,7 @@ function App() {
           <Route path="etf" element={<ETFDashboard />} />
           <Route path="portfolio" element={<Portfolio />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="files/:kind/:slug" element={<FileEditor />} />
         </Route>
       </Routes>
     </BrowserRouter>

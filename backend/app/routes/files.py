@@ -63,6 +63,10 @@ class MCPServerWriteRequest(BaseModel):
     payload: dict[str, Any]
 
 
+class RawWriteRequest(BaseModel):
+    text: str
+
+
 # ---------------------------------------------------------------------------
 # Dispatch helpers
 # ---------------------------------------------------------------------------
@@ -144,6 +148,36 @@ def _write(kind: str, slug: str, body: Any, *, create: bool) -> dict[str, Any]:
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
 
 
+def _read_raw(kind: str, slug: str) -> str:
+    """Return the on-disk file text verbatim for the editor."""
+    if kind == "agents":
+        return agents_lib.read_text(slug)
+    if kind == "skills":
+        return skills_lib.read_text(slug)
+    if kind == "custom-instructions":
+        return ci_lib.read_text(slug)
+    if kind == "mcp-servers":
+        return mcp_lib.read_text(slug)
+    raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
+
+
+def _write_raw(kind: str, slug: str, text: str) -> None:
+    """Persist editor text verbatim; loaders validate frontmatter / JSON shape."""
+    if kind == "agents":
+        agents_lib.save_agent_text(slug, text)
+        return
+    if kind == "skills":
+        skills_lib.save_skill_text(slug, text)
+        return
+    if kind == "custom-instructions":
+        ci_lib.save_instruction_text(slug, text)
+        return
+    if kind == "mcp-servers":
+        mcp_lib.save_server_text(slug, text)
+        return
+    raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
+
+
 def _delete(kind: str, slug: str) -> bool:
     if kind == "agents":
         return agents_lib.delete_agent(slug)
@@ -195,6 +229,64 @@ async def read_file(
         return _read_one(kind, slug)
     except SlugError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/{kind}/{slug}/raw")
+async def read_file_raw(
+    kind: str,
+    slug: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Raw on-disk text for the Monaco editor."""
+    _check_kind(kind)
+    try:
+        text = _read_raw(kind, slug)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"{kind}/{slug} not found")
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"kind": kind, "slug": slug, "text": text}
+
+
+@router.put("/{kind}/{slug}/raw")
+async def update_file_raw(
+    kind: str,
+    slug: str,
+    payload: RawWriteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Save editor text verbatim after frontmatter / JSON validation."""
+    _check_kind(kind)
+    try:
+        _write_raw(kind, slug, payload.text)
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except FrontmatterError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"kind": kind, "slug": slug, "text": payload.text}
+
+
+@router.post("/{kind}/{slug}/raw", status_code=201)
+async def create_file_raw(
+    kind: str,
+    slug: str,
+    payload: RawWriteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Create from raw text; powers New / Duplicate / Rename in the sidebar."""
+    _check_kind(kind)
+    if _exists(kind, slug):
+        raise HTTPException(status_code=409, detail=f"{kind}/{slug} already exists")
+    try:
+        _write_raw(kind, slug, payload.text)
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except FrontmatterError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"kind": kind, "slug": slug, "text": payload.text}
 
 
 @router.post("/{kind}/{slug}", status_code=201)
