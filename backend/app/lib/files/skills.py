@@ -166,6 +166,26 @@ def save_skill(slug: str, meta: dict[str, Any], body: str) -> Skill:
     return _build(slug, skill_dir)
 
 
+def save_skill_text(slug: str, text: str) -> Skill:
+    """Write raw editor text verbatim to SKILL.md after validating frontmatter."""
+    validate_slug(slug)
+    doc = parse_frontmatter(text)
+    require(doc.frontmatter, _REQUIRED)
+    skill_dir = slug_path(_KIND, slug)
+    skill_dir.mkdir(parents=True, exist_ok=True)
+    (skill_dir / "SKILL.md").write_text(text)
+    invalidate_caches(_KIND, slug)
+    return _build(slug, skill_dir)
+
+
+def read_text(slug: str) -> str:
+    skill_dir = slug_path(_KIND, slug)
+    md_path = skill_dir / "SKILL.md"
+    if not md_path.exists():
+        raise FileNotFoundError(f"skill '{slug}' missing SKILL.md at {md_path}")
+    return md_path.read_text()
+
+
 def delete_skill(slug: str) -> bool:
     skill_dir = slug_path(_KIND, slug)
     if not skill_dir.exists():

@@ -155,6 +155,22 @@ def save_instruction(slug: str, meta: dict[str, Any], body: str) -> CustomInstru
     return _build(slug, path, text)
 
 
+def save_instruction_text(slug: str, text: str) -> CustomInstruction:
+    """Write raw editor text verbatim after validating frontmatter."""
+    validate_slug(slug)
+    obj = _build(slug, slug_path(_KIND, slug), text)
+    obj.path.write_text(text)
+    invalidate_caches(_KIND, slug)
+    return obj
+
+
+def read_text(slug: str) -> str:
+    path = slug_path(_KIND, slug)
+    if not path.exists():
+        raise FileNotFoundError(f"custom-instruction '{slug}' not found at {path}")
+    return path.read_text()
+
+
 def delete_instruction(slug: str) -> bool:
     path = slug_path(_KIND, slug)
     if not path.exists():
