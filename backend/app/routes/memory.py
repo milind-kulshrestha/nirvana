@@ -63,6 +63,24 @@ async def clear_session_memory(
     return None
 
 
+@router.delete("/facts")
+async def delete_all_facts(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Clear every MemoryFact for the current user.
+
+    Used by Settings → Privacy & Memory's "Clear all memory facts" button.
+    """
+    deleted = (
+        db.query(MemoryFact)
+        .filter(MemoryFact.user_id == current_user.id)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {"deleted": deleted}
+
+
 @router.delete("/facts/{fact_id}", status_code=204)
 async def delete_fact(
     fact_id: int,
