@@ -21,6 +21,8 @@ DEFAULT_CONFIG = {
     "migrations_complete": [],
     # Per-tool permission overrides; resolved by app/lib/agent/permissions.py.
     "permissions": {"allow": [], "deny": []},
+    # Agent log detail level: "compact" or "detailed".
+    "log_level": "detailed",
 }
 
 # Keys that contain secrets (should be masked in GET responses).

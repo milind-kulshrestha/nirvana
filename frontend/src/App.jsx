@@ -17,6 +17,7 @@ import ETFDashboard from './pages/ETFDashboard';
 import Portfolio from './pages/Portfolio';
 import Workspace from './pages/Workspace';
 import FileEditor from './components/workspace/FileEditor';
+import Logs from './pages/Logs';
 import StartupScreen from './components/StartupScreen';
 import OnboardingWizard from './components/OnboardingWizard';
 import { API_BASE } from './config';
@@ -120,6 +121,7 @@ function App() {
             <Route path="about" element={<AboutPage />} />
           </Route>
           <Route path="files/:kind/:slug" element={<FileEditor />} />
+          <Route path="logs" element={<Logs />} />
         </Route>
       </Routes>
     </BrowserRouter>

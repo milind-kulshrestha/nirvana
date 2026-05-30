@@ -12,6 +12,110 @@ def _make_chunk(content=None, tool_calls=None, finish_reason=None):
     return chunk
 
 
+def _make_usage_chunk(prompt_tokens, completion_tokens, response_cost=None):
+    """A realistic LiteLLM usage chunk: empty ``choices``, populated ``usage``.
+
+    With ``stream_options={"include_usage": True}`` LiteLLM streams one final
+    chunk whose ``choices`` is an empty array and whose ``usage`` holds the
+    totals for the whole request.
+    """
+    chunk = MagicMock()
+    chunk.choices = []
+    chunk.usage = MagicMock(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens)
+    chunk._hidden_params = {"response_cost": response_cost}
+    return chunk
+
+
+def _build_agent(db):
+    from app.lib.agent.harness import InvestmentAgent
+    from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+    from app.lib.agent.tool_registry import ToolRegistry
+    from app.lib.agent.tool_protocol import ToolContext
+
+    agent = InvestmentAgent.__new__(InvestmentAgent)
+    agent.user_id = 1
+    agent.db = db
+    agent.conversation_id = None
+    agent.model = "anthropic/claude-sonnet-4-6"
+    agent.system_prompt = "You are helpful."
+    agent.skill_manager = MagicMock()
+    agent.skill_manager.get_skills_for_prompt.return_value = ""
+    agent.config = DEFAULT_HARNESS_CONFIG
+    agent.registry = ToolRegistry()
+    agent.tool_context = ToolContext(db=db, user_id=1)
+    return agent
+
+
+@pytest.mark.asyncio
+async def test_stream_requests_usage_and_reports_tokens_and_cost():
+    """Streaming must opt into usage and surface tokens + cost on the done event.
+
+    Reproduces a real LiteLLM stream: content chunks (usage=None) followed by a
+    usage-only chunk whose ``choices`` is empty. The empty-choices chunk must not
+    crash the loop, and the totals must reach the done event.
+    """
+    captured_kwargs = {}
+
+    async def fake_acompletion(**kwargs):
+        captured_kwargs.update(kwargs)
+
+        async def _gen():
+            yield _make_chunk(content="Hello")
+            yield _make_chunk(content=" world")
+            yield _make_usage_chunk(100, 20, response_cost=0.0042)
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    # 1. We opted into streamed usage.
+    assert captured_kwargs.get("stream_options") == {"include_usage": True}
+
+    # 2. The empty-choices usage chunk did not crash the loop.
+    assert not any(e["type"] == "error" for e in events), events
+
+    # 3. Tokens + cost reached the done event.
+    done = next(e for e in events if e["type"] == "done")
+    assert done["usage"]["input_tokens"] == 100
+    assert done["usage"]["output_tokens"] == 20
+    assert done["usage"]["cost_usd"] == 0.0042
+
+
+@pytest.mark.asyncio
+async def test_stream_computes_cost_when_litellm_omits_it():
+    """If LiteLLM doesn't attach response_cost, fall back to cost_per_token."""
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="Hi")
+            yield _make_usage_chunk(200, 50, response_cost=None)
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion), \
+         patch("app.lib.agent.harness.litellm.cost_per_token", return_value=(0.001, 0.002)) as mock_cost:
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    done = next(e for e in events if e["type"] == "done")
+    assert done["usage"]["cost_usd"] == pytest.approx(0.003)
+    mock_cost.assert_called_once()
+    _, kwargs = mock_cost.call_args
+    assert kwargs["prompt_tokens"] == 200
+    assert kwargs["completion_tokens"] == 50
+
+
 @pytest.mark.asyncio
 async def test_stream_yields_token_and_done():
     from app.lib.agent.harness import InvestmentAgent

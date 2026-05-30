@@ -1,0 +1,73 @@
+"""Agent log routes — read-only access to ``~/.nirvana/logs/*.jsonl``.
+
+URL surface::
+
+    GET /api/logs                         list conversations with log files
+    GET /api/logs/{conversation_id}       return parsed JSONL events
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.lib.agent.turn_logger import list_logged_conversations, read_log
+from app.models.conversation import Conversation
+from app.models.user import User
+from app.routes.auth import get_current_user
+
+router = APIRouter()
+
+
+@router.get("")
+async def list_logs(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List all conversations that have log files, enriched with titles."""
+    logs = list_logged_conversations()
+
+    # Batch-fetch conversation titles
+    cids = [l["conversation_id"] for l in logs]
+    if cids:
+        convos = (
+            db.query(Conversation.id, Conversation.title)
+            .filter(Conversation.id.in_(cids), Conversation.user_id == current_user.id)
+            .all()
+        )
+        title_map = {c.id: c.title for c in convos}
+    else:
+        title_map = {}
+
+    for log in logs:
+        cid = log["conversation_id"]
+        log["title"] = title_map.get(cid, f"Conversation {cid}")
+
+    return logs
+
+
+@router.get("/{conversation_id}")
+async def get_log(
+    conversation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return all log events for a conversation."""
+    # Verify ownership
+    convo = (
+        db.query(Conversation)
+        .filter(
+            Conversation.id == conversation_id,
+            Conversation.user_id == current_user.id,
+        )
+        .first()
+    )
+    if not convo:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    events = read_log(conversation_id)
+    return {
+        "conversation_id": conversation_id,
+        "title": convo.title,
+        "events": events,
+    }

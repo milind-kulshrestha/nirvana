@@ -37,6 +37,7 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  ScrollText,
 } from 'lucide-react';
 
 const DASHBOARDS = [
@@ -44,6 +45,7 @@ const DASHBOARDS = [
   { label: 'Portfolio', path: '/portfolio', icon: Briefcase },
   { label: 'ETF', path: '/etf', icon: PieChart },
   { label: 'Discover', path: '/discover', icon: Compass },
+  { label: 'Logs', path: '/logs', icon: ScrollText },
 ];
 
 const FILE_FOLDERS = [

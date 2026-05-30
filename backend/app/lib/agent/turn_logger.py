@@ -1,0 +1,293 @@
+"""Structured JSONL logger for agent turns.
+
+Writes to ``~/.nirvana/logs/{conversation_id}.jsonl``.  Two detail levels:
+
+* **compact** — truncated outputs, summarized data (good for scanning).
+* **detailed** — full LLM response text, full tool outputs, permission
+  decisions, context events, system-prompt hash.
+
+The active level is read from ``~/.nirvana/config.json`` key ``log_level``
+(default ``"detailed"``).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
+
+_NIRVANA_LOGS = Path.home() / ".nirvana" / "logs"
+
+# Truncation limits for compact mode
+_QUERY_LIMIT = 200
+_OUTPUT_PREVIEW_LIMIT = 500
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _truncate(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit] + "…"
+
+
+class TurnLogger:
+    """Append-only JSONL logger scoped to one agent turn."""
+
+    def __init__(
+        self,
+        conversation_id: int | None,
+        *,
+        detailed: bool | None = None,
+    ):
+        self.conversation_id = conversation_id
+        self._log_dir = _NIRVANA_LOGS
+        self._log_dir.mkdir(parents=True, exist_ok=True)
+
+        # Resolve detail level
+        if detailed is not None:
+            self.detailed = detailed
+        else:
+            self.detailed = self._read_config_level()
+
+        # Accumulators for turn_end summary
+        self._turn_start_time: float = time.monotonic()
+        self._total_input_tokens: int = 0
+        self._total_output_tokens: int = 0
+        self._total_cost: float = 0.0
+        self._total_tool_calls: int = 0
+        self._iterations: int = 0
+        self._response_length: int = 0
+
+    # ------------------------------------------------------------------
+    # Logging methods
+    # ------------------------------------------------------------------
+
+    def log_turn_start(
+        self,
+        query: str,
+        model: str,
+        agent_slug: str | None = None,
+        system_prompt: str | None = None,
+    ) -> None:
+        self._turn_start_time = time.monotonic()
+        entry: dict[str, Any] = {
+            "event": "turn_start",
+            "ts": _now_iso(),
+            "cid": self.conversation_id,
+            "query": _truncate(query, _QUERY_LIMIT) if not self.detailed else query,
+            "model": model,
+            "agent_slug": agent_slug,
+        }
+        if self.detailed and system_prompt:
+            entry["system_prompt_hash"] = hashlib.sha256(
+                system_prompt.encode()
+            ).hexdigest()[:16]
+        self._append(entry)
+
+    def log_llm_call(
+        self,
+        iteration: int,
+        input_tokens: int,
+        output_tokens: int,
+        cost_usd: float | None,
+        duration_ms: int,
+        finish_reason: str | None,
+        response_text: str | None = None,
+    ) -> None:
+        self._iterations = max(self._iterations, iteration)
+        self._total_input_tokens += input_tokens
+        self._total_output_tokens += output_tokens
+        self._total_cost += cost_usd or 0.0
+        if response_text:
+            self._response_length = len(response_text)
+
+        entry: dict[str, Any] = {
+            "event": "llm_call",
+            "ts": _now_iso(),
+            "iter": iteration,
+            "in_tok": input_tokens,
+            "out_tok": output_tokens,
+            "cost": cost_usd,
+            "dur_ms": duration_ms,
+            "finish": finish_reason,
+        }
+        if self.detailed and response_text:
+            entry["response_text"] = response_text
+        self._append(entry)
+
+    def log_tool_call(
+        self,
+        iteration: int,
+        tool_name: str,
+        tool_input: dict,
+        output: str,
+        duration_ms: int,
+        success: bool,
+        error: str | None = None,
+        permission: str | None = None,
+        permission_source: str | None = None,
+    ) -> None:
+        self._total_tool_calls += 1
+
+        entry: dict[str, Any] = {
+            "event": "tool_call",
+            "ts": _now_iso(),
+            "iter": iteration,
+            "tool": tool_name,
+            "input": tool_input,
+            "output_preview": _truncate(output, _OUTPUT_PREVIEW_LIMIT),
+            "dur_ms": duration_ms,
+            "ok": success,
+        }
+        if error:
+            entry["error"] = error
+        if self.detailed:
+            entry["output_full"] = output
+            if permission:
+                entry["perm"] = permission
+            if permission_source:
+                entry["perm_source"] = permission_source
+        self._append(entry)
+
+    def log_context_event(
+        self,
+        kind: str,
+        **kwargs: Any,
+    ) -> None:
+        """Log compaction, overflow retry, or circuit breaker events."""
+        if not self.detailed:
+            return
+        entry: dict[str, Any] = {
+            "event": "context_event",
+            "ts": _now_iso(),
+            "kind": kind,
+            **kwargs,
+        }
+        self._append(entry)
+
+    def log_turn_end(self, response_length: int | None = None) -> None:
+        elapsed_ms = int((time.monotonic() - self._turn_start_time) * 1000)
+        entry: dict[str, Any] = {
+            "event": "turn_end",
+            "ts": _now_iso(),
+            "iters": self._iterations,
+            "in_tok": self._total_input_tokens,
+            "out_tok": self._total_output_tokens,
+            "cost": self._total_cost if self._total_cost else None,
+            "dur_ms": elapsed_ms,
+            "tools": self._total_tool_calls,
+            "resp_len": response_length or self._response_length,
+        }
+        self._append(entry)
+
+    # ------------------------------------------------------------------
+    # File I/O
+    # ------------------------------------------------------------------
+
+    def _append(self, entry: dict) -> None:
+        if self.conversation_id is None:
+            return
+        filepath = self._log_dir / f"{self.conversation_id}.jsonl"
+        try:
+            with open(filepath, "a") as f:
+                f.write(json.dumps(entry, default=str) + "\n")
+        except OSError as e:
+            logger.warning("Turn log write failed: %s", e)
+
+    # ------------------------------------------------------------------
+    # Config
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _read_config_level() -> bool:
+        """Read log_level from ~/.nirvana/config.json; default to detailed."""
+        try:
+            from app.lib.config_manager import config_manager
+            level = config_manager.get("log_level", "detailed")
+            return level == "detailed"
+        except Exception:
+            return True
+
+
+# ---------------------------------------------------------------------------
+# Reader helpers (used by the API route)
+# ---------------------------------------------------------------------------
+
+
+def read_log(conversation_id: int) -> list[dict]:
+    """Parse all JSONL entries for a conversation."""
+    filepath = _NIRVANA_LOGS / f"{conversation_id}.jsonl"
+    if not filepath.exists():
+        return []
+    entries: list[dict] = []
+    try:
+        with open(filepath) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entries.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+    except OSError:
+        pass
+    return entries
+
+
+def list_logged_conversations() -> list[dict]:
+    """List all conversation IDs that have log files, with metadata."""
+    if not _NIRVANA_LOGS.exists():
+        return []
+    results: list[dict] = []
+    for path in sorted(_NIRVANA_LOGS.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
+        stem = path.stem
+        try:
+            cid = int(stem)
+        except ValueError:
+            continue
+        # Quick scan: count events, find last timestamp and totals
+        event_count = 0
+        last_ts = None
+        total_cost = 0.0
+        total_in_tok = 0
+        total_out_tok = 0
+        total_tools = 0
+        try:
+            with open(path) as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        entry = json.loads(line)
+                        event_count += 1
+                        last_ts = entry.get("ts", last_ts)
+                        if entry.get("event") == "turn_end":
+                            total_cost += entry.get("cost") or 0
+                            total_in_tok += entry.get("in_tok") or 0
+                            total_out_tok += entry.get("out_tok") or 0
+                            total_tools += entry.get("tools") or 0
+                    except json.JSONDecodeError:
+                        pass
+        except OSError:
+            continue
+        results.append({
+            "conversation_id": cid,
+            "event_count": event_count,
+            "last_ts": last_ts,
+            "total_cost": total_cost if total_cost else None,
+            "total_input_tokens": total_in_tok,
+            "total_output_tokens": total_out_tok,
+            "total_tool_calls": total_tools,
+        })
+    return results

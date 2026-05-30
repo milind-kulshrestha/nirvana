@@ -4,6 +4,7 @@ Port of Dexter's scratchpad-backed context management architecture.
 """
 import json
 import logging
+import time
 from typing import AsyncGenerator
 
 import litellm
@@ -28,6 +29,7 @@ from app.lib.agent.permissions import resolve as resolve_permission, Allow, Ask,
 from app.lib.agent.tool_adapter import anthropic_tools_to_openai, convert_messages_to_openai
 from app.lib.agent.models import DEFAULT_MODEL, MEMORY_EXTRACTION_MODEL, MODEL_IDS, MODEL_REGISTRY
 from app.lib.agent.skills import SkillManager
+from app.lib.agent.turn_logger import TurnLogger
 from app.models.memory_fact import MemoryFact
 from app.models.user import User
 
@@ -262,6 +264,10 @@ class InvestmentAgent:
             "messages": openai_messages,
             "max_tokens": self.config.max_tokens_per_reply,
             "stream": True,
+            # Opt into the final usage chunk; without this LiteLLM streams no
+            # token counts and cost can't be derived. The usage chunk has an
+            # empty ``choices`` array (handled in the stream loop below).
+            "stream_options": {"include_usage": True},
         }
         if api_key:
             kwargs["api_key"] = api_key
@@ -303,6 +309,17 @@ class InvestmentAgent:
 
         scratchpad = Scratchpad(query_text, conversation_id=self.conversation_id)
 
+        # Turn logger — structured JSONL to ~/.nirvana/logs/
+        turn_log = TurnLogger(self.conversation_id)
+        conversation = self._load_conversation()
+        agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
+        turn_log.log_turn_start(
+            query=query_text,
+            model=self.model,
+            agent_slug=agent_slug,
+            system_prompt=self.system_prompt,
+        )
+
         # Prior conversation turns are static context; we rebuild the last user turn each iteration
         context_messages = list(messages[:-1])
         current_prompt = query_text  # iteration 1: raw query
@@ -321,14 +338,24 @@ class InvestmentAgent:
             api_messages = context_messages + [{"role": "user", "content": current_prompt}]
             kwargs = self._build_litellm_kwargs(api_messages, all_tool_schemas)
 
+            llm_start = time.monotonic()
             try:
                 response_stream = await litellm.acompletion(**kwargs)
                 finish_reason = None
                 pending_tool_calls: dict[int, dict] = {}  # index -> accumulated call
                 last_chunk = None
+                usage = None
+                usage_chunk = None
 
                 async for chunk in response_stream:
                     last_chunk = chunk
+                    # The final usage chunk (stream_options include_usage) carries
+                    # totals but an empty ``choices`` array — capture and skip it.
+                    if getattr(chunk, "usage", None):
+                        usage = chunk.usage
+                        usage_chunk = chunk
+                    if not chunk.choices:
+                        continue
                     choice = chunk.choices[0]
                     delta = choice.delta
                     finish_reason = choice.finish_reason or finish_reason
@@ -350,12 +377,35 @@ class InvestmentAgent:
                                 if tc.function.arguments:
                                     pending_tool_calls[idx]["arguments"] += tc.function.arguments
 
-                usage = getattr(last_chunk, "usage", None) if last_chunk else None
+                # Cost: prefer LiteLLM's computed response_cost (cache-aware),
+                # then fall back to per-token pricing from the usage totals.
                 response_cost = None
-                if last_chunk:
-                    hidden = getattr(last_chunk, '_hidden_params', None)
+                cost_chunk = usage_chunk if usage_chunk is not None else last_chunk
+                if cost_chunk is not None:
+                    hidden = getattr(cost_chunk, '_hidden_params', None)
                     if hidden:
                         response_cost = hidden.get("response_cost")
+                if response_cost is None and usage is not None:
+                    try:
+                        prompt_cost, completion_cost = litellm.cost_per_token(
+                            model=self.model,
+                            prompt_tokens=usage.prompt_tokens,
+                            completion_tokens=usage.completion_tokens,
+                        )
+                        response_cost = (prompt_cost or 0.0) + (completion_cost or 0.0)
+                    except Exception as cost_err:
+                        logger.debug("cost_per_token failed: %s", cost_err)
+
+                llm_duration_ms = int((time.monotonic() - llm_start) * 1000)
+                turn_log.log_llm_call(
+                    iteration=iteration,
+                    input_tokens=usage.prompt_tokens if usage else 0,
+                    output_tokens=usage.completion_tokens if usage else 0,
+                    cost_usd=response_cost,
+                    duration_ms=llm_duration_ms,
+                    finish_reason=finish_reason,
+                    response_text=full_response_text or None,
+                )
 
             except litellm.ContextWindowExceededError as e:
                 if overflow_retries < self.config.max_overflow_retries:
@@ -365,6 +415,11 @@ class InvestmentAgent:
                         overflow_retries, e,
                         extra=self._log_extra(iteration),
                     )
+                    turn_log.log_context_event(
+                        "overflow_retry",
+                        iteration=iteration,
+                        retry=overflow_retries,
+                    )
                     scratchpad.clear_oldest_tool_results(self.config.overflow_keep_tool_uses)
                     current_prompt = build_iteration_prompt(
                         query_text,
@@ -373,10 +428,15 @@ class InvestmentAgent:
                     )
                     continue
                 else:
+                    turn_log.log_context_event(
+                        "overflow_exhausted", iteration=iteration,
+                    )
+                    turn_log.log_turn_end()
                     yield {"type": "error", "message": f"Context overflow after retries: {str(e)}"}
                     return
             except Exception as e:
                 logger.exception("API error", extra=self._log_extra(iteration))
+                turn_log.log_turn_end()
                 yield {"type": "error", "message": f"API error: {str(e)}"}
                 return
 
@@ -391,6 +451,7 @@ class InvestmentAgent:
                         "cost_usd": response_cost,
                     },
                 }
+                turn_log.log_turn_end(response_length=len(full_response_text))
                 # Extract session memory at end of turn (F-M4)
                 if self.config.session_memory_enabled and self.conversation_id:
                     try:
@@ -526,13 +587,29 @@ class InvestmentAgent:
                         "tool_use_id": pc["tool_use_id"],
                     })
 
+                batch_start = time.monotonic()
                 batch_results = await execute_tool_batch(
                     batch_calls,
                     self.tool_context,
                     concurrency=self.config.read_concurrency,
                 )
+                batch_elapsed_ms = int((time.monotonic() - batch_start) * 1000)
+                per_tool_ms = batch_elapsed_ms // max(len(batch_results), 1)
 
                 for (pos, _pc), result_obj in zip(read_batch, batch_results):
+                    result_str = json.dumps({"error": result_obj.error}) if result_obj.is_error else str(result_obj)
+                    perm_decision = _pc.get("_decision")
+                    turn_log.log_tool_call(
+                        iteration=iteration,
+                        tool_name=_pc["tool_name"],
+                        tool_input=_pc["tool_input"],
+                        output=result_str,
+                        duration_ms=per_tool_ms,
+                        success=not result_obj.is_error,
+                        error=result_obj.error if result_obj.is_error else None,
+                        permission="allow" if isinstance(perm_decision, Allow) else None,
+                        permission_source=getattr(perm_decision, "source", None),
+                    )
                     if result_obj.is_error:
                         tool_breaker.record_failure()
                         results[pos] = json.dumps({"error": result_obj.error})
@@ -553,6 +630,7 @@ class InvestmentAgent:
 
                 if isinstance(decision, Ask):
                     from app.models.pending_action import PendingAction
+                    serial_start = time.monotonic()
                     try:
                         action = PendingAction(
                             user_id=self.tool_context.user_id,
@@ -571,20 +649,38 @@ class InvestmentAgent:
                             "action_type": tool_name,
                             "description": f"Agent wants to: {tool_name} with {json.dumps(tool_input)}",
                         }
-                        results[pos] = json.dumps({
+                        result_str = json.dumps({
                             "status": "pending_confirmation",
                             "message": f"Action proposed (ID: {action.id}). Waiting for user confirmation.",
                         })
+                        results[pos] = result_str
                         tool_breaker.record_success()
+                        turn_log.log_tool_call(
+                            iteration=iteration, tool_name=tool_name,
+                            tool_input=tool_input, output=result_str,
+                            duration_ms=int((time.monotonic() - serial_start) * 1000),
+                            success=True, permission="ask",
+                            permission_source=getattr(decision, "source", None),
+                        )
                     except Exception as tool_err:
                         tool_breaker.record_failure()
-                        results[pos] = json.dumps({"error": str(tool_err)})
+                        err_str = json.dumps({"error": str(tool_err)})
+                        results[pos] = err_str
                         logger.warning(
                             "Failed to propose action for %s: %s", tool_name, tool_err,
                             extra=self._log_extra(iteration),
                         )
+                        turn_log.log_tool_call(
+                            iteration=iteration, tool_name=tool_name,
+                            tool_input=tool_input, output=err_str,
+                            duration_ms=int((time.monotonic() - serial_start) * 1000),
+                            success=False, error=str(tool_err),
+                            permission="ask",
+                            permission_source=getattr(decision, "source", None),
+                        )
                 else:
                     # Allow — execute immediately
+                    serial_start = time.monotonic()
                     try:
                         if tool_name == "propose_action" and self.conversation_id:
                             tool_input["_conversation_id"] = self.conversation_id
@@ -601,14 +697,32 @@ class InvestmentAgent:
                                 after_snapshot=result_obj.state_patch.to_log_dict(),
                                 source="harness",
                             )
-                        results[pos] = str(result_obj)
+                        result_str = str(result_obj)
+                        results[pos] = result_str
                         tool_breaker.record_success()
+                        turn_log.log_tool_call(
+                            iteration=iteration, tool_name=tool_name,
+                            tool_input=tool_input, output=result_str,
+                            duration_ms=int((time.monotonic() - serial_start) * 1000),
+                            success=True,
+                            permission="allow",
+                            permission_source=getattr(decision, "source", None),
+                        )
                     except Exception as tool_err:
                         tool_breaker.record_failure()
-                        results[pos] = json.dumps({"error": str(tool_err)})
+                        err_str = json.dumps({"error": str(tool_err)})
+                        results[pos] = err_str
                         logger.warning(
                             "Tool %s failed: %s", tool_name, tool_err,
                             extra=self._log_extra(iteration),
+                        )
+                        turn_log.log_tool_call(
+                            iteration=iteration, tool_name=tool_name,
+                            tool_input=tool_input, output=err_str,
+                            duration_ms=int((time.monotonic() - serial_start) * 1000),
+                            success=False, error=str(tool_err),
+                            permission="allow",
+                            permission_source=getattr(decision, "source", None),
                         )
 
             # ── Emit results in original order ───────────────────────
@@ -651,6 +765,8 @@ class InvestmentAgent:
 
             # Circuit breaker check after processing all tool calls
             if breakers.any_tripped():
+                turn_log.log_context_event("breaker_tripped", iteration=iteration)
+                turn_log.log_turn_end()
                 yield {
                     "type": "error",
                     "message": "Too many tool failures — stopping to avoid a loop.",
@@ -668,6 +784,12 @@ class InvestmentAgent:
                     keep_tool_uses=self.config.keep_tool_uses,
                 )
                 if result["cleared"] > 0:
+                    turn_log.log_context_event(
+                        "compaction",
+                        tier=result["tier"],
+                        cleared=result["cleared"],
+                        kept=self.config.keep_tool_uses,
+                    )
                     yield {
                         "type": "context_cleared",
                         "cleared_count": result["cleared"],
@@ -689,6 +811,8 @@ class InvestmentAgent:
             )
 
         # Iteration cap reached
+        turn_log.log_context_event("iteration_limit", max=self.config.max_iterations)
+        turn_log.log_turn_end()
         yield {
             "type": "error",
             "message": f"Iteration limit ({self.config.max_iterations}) reached — stopping agent loop.",
