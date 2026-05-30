@@ -143,3 +143,70 @@ describe('chatStore skills + instructions', () => {
     expect(useChatStore.getState().selectedInstructions).toEqual(['ci1']);
   });
 });
+
+describe('chatStore Send-to-AI thread reset + attachment', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('clearMessages drops conversation id, messages, pending actions, and error', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      currentConversationId: 42,
+      messages: [{ id: 1, role: 'user', content: 'hi' }],
+      pendingActions: [{ id: 1, description: 'x' }],
+      error: 'boom',
+    });
+    useChatStore.getState().clearMessages();
+    const s = useChatStore.getState();
+    expect(s.currentConversationId).toBeNull();
+    expect(s.messages).toEqual([]);
+    expect(s.pendingActions).toEqual([]);
+    expect(s.error).toBeNull();
+  });
+
+  it('sendMessage attaches component_context to the optimistic user message', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    // Mock fetch to return a body whose reader yields once and closes — enough
+    // to let sendMessage push the optimistic user message and start streaming.
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        body: {
+          getReader: () => ({
+            read: () => Promise.resolve({ done: true, value: undefined }),
+          }),
+        },
+      }),
+    );
+
+    const context = {
+      componentId: 'stock-AAPL',
+      data: { type: 'stock', symbol: 'AAPL', price: 187.32 },
+    };
+    await useChatStore.getState().sendMessage('Analyze AAPL', context);
+
+    const msgs = useChatStore.getState().messages;
+    const userMsg = msgs.find((m) => m.role === 'user');
+    expect(userMsg).toBeDefined();
+    expect(userMsg.metadata).toEqual({ component_context: context.data });
+  });
+
+  it('sendMessage without context leaves metadata null', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        body: {
+          getReader: () => ({
+            read: () => Promise.resolve({ done: true, value: undefined }),
+          }),
+        },
+      }),
+    );
+    await useChatStore.getState().sendMessage('Just a question');
+    const userMsg = useChatStore.getState().messages.find((m) => m.role === 'user');
+    expect(userMsg.metadata).toBeNull();
+  });
+});

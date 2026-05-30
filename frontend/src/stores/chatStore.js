@@ -166,12 +166,17 @@ const useChatStore = create((set, get) => ({
   sendMessage: async (content, componentContext = null) => {
     const { currentConversationId } = get();
 
-    // Add user message to UI immediately
+    // Add user message to UI immediately. Carry component context in
+    // metadata so the canvas/chat views can render an attachment chip
+    // alongside the user text (instead of dumping JSON inline).
     const userMessage = {
       id: Date.now(),
       role: 'user',
       content,
       created_at: new Date().toISOString(),
+      metadata: componentContext?.data
+        ? { component_context: componentContext.data }
+        : null,
     };
     set((s) => ({
       messages: [...s.messages, userMessage],
@@ -357,7 +362,15 @@ const useChatStore = create((set, get) => ({
 
   // Clear
   clearError: () => set({ error: null }),
-  clearMessages: () => set({ messages: [], currentConversationId: null }),
+
+  // Drop the active conversation + visible state so the next send opens a
+  // fresh thread. Used by sidebar "New chat" and by SendToAIButton.
+  clearMessages: () => set({
+    messages: [],
+    currentConversationId: null,
+    pendingActions: [],
+    error: null,
+  }),
 }));
 
 export default useChatStore;

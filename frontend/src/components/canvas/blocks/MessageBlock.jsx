@@ -1,10 +1,12 @@
 import ReactMarkdown from 'react-markdown';
 import useChatStore from '../../../stores/chatStore';
+import AttachmentChip from '../AttachmentChip';
 
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
   const { text, toolCalls } = block.content || {};
   const isUser = block.role === 'user';
+  const componentContext = block.metadata?.componentContext || null;
 
   // Check if this is the last assistant block currently streaming
   const isLastAssistant =
@@ -52,6 +54,8 @@ export default function MessageBlock({ block }) {
         {isLastAssistant && (
           <span className="inline-block w-2 h-4 bg-primary/60 animate-pulse ml-0.5 rounded-sm" />
         )}
+
+        {isUser && componentContext && <AttachmentChip context={componentContext} />}
       </div>
     </div>
   );
