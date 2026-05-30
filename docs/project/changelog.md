@@ -6,6 +6,41 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [2026-05-29] - Agent Workspace Phase 7 (Settings, Starters, Send-to-AI)
+
+### Added
+- **Settings sub-routes** (`/settings/{api-keys,permissions,privacy,defaults,appearance,about}`) — `Settings.jsx` is now a 54-line layout shell with a left sub-nav and a `<Outlet />` for the active sub-page. Replaces the prior 534-line monolith.
+  - `ApiKeysPage` — Anthropic / OpenAI / Google / Groq / Tavily inputs; Anthropic is the only one with a "Test" affordance (calls `/api/chat/health`).
+  - `PermissionsPage` — raw allow/deny pattern lists backing the harness permission pipeline (`/api/settings/permissions`).
+  - `PrivacyPage` — `ai_memory_enabled` toggle (writes to `/api/auth/me`) + bulk fact wipe via `/api/memory/facts` with confirm dialog.
+  - `DefaultsPage` — fallback model picker grouped by provider (`/api/settings/models`).
+  - `AppearancePage` — theme (light / dark / system) + density wired through the new `themeStore`.
+  - `AboutPage` — version + data-source attributions + "Restore missing starters" button (`/api/settings/reset-starters`).
+- **`themeStore`** — Persists theme + density to `localStorage`, applies the `dark` class and `data-density` attribute on `<html>` before first paint (called from `main.jsx`), subscribes to `prefers-color-scheme` changes when in 'system' mode.
+- **Settings backend endpoints** — `GET/PUT /api/settings/permissions`, `POST /api/settings/reset-starters`, `DELETE /api/memory/facts`. All ownership-checked.
+- **Send-to-AI new-thread + attachment chip**
+  - `SendToAIButton` now calls `clearMessages()` before navigate+send so dashboard snapshots always land in a fresh thread (previously it could append to whichever conversation happened to be open).
+  - Optimistic user message carries `metadata.component_context`; backend already persisted this cleanly — only the frontend was missing the pass-through.
+  - New `AttachmentChip` component renders the captured snapshot as an expandable pill (type · symbol · summary, click to expand the JSON). Used by both `MessageBlock` (canvas) and `ChatMessageList` (chat view).
+  - `clearMessages` now also clears `pendingActions` + `error` alongside `messages` and `currentConversationId`.
+- **Starter content** (already on disk, validated end-to-end via seed → loader):
+  - 5 agents — General Analyst, Macro Strategist, Contrarian Bear, Deep Research, Quick Look
+  - 5 skills — research-stock, yield-curve-read, earnings-recap, bear-case, quick-quote
+  - 4 custom instructions — show-citations, terse-mode, cite-sec, inr-ist
+  - 3 built-in MCP files — yfinance + sec-edgar (enabled), tavily (disabled; waits on Phase 3)
+
+### Changed
+- **`OnboardingWizard`** — Dropped the FMP API-key step (FMP was removed in Phase 1).
+- **`eslint.config.js`** — Added `argsIgnorePattern: '^[A-Z_]'` to `no-unused-vars` so the common `icon: Icon` destructuring pattern in the new settings sub-pages doesn't false-positive. Net reduction of 2 pre-existing lint errors elsewhere.
+
+### Removed
+- **534 lines** from the old monolithic `Settings.jsx` and 8 lines from `OnboardingWizard.jsx`.
+
+### Verified
+- `pytest backend/tests/` — 350/350 pass
+- `cd frontend && npx vitest run` — 43/43 pass (3 new chatStore tests for `clearMessages` reset + `sendMessage` metadata attachment)
+- Lint baseline unchanged on touched files (19 pre-existing errors in unrelated files)
+
 ## [2026-04-11] - Portfolio Tracking Page
 
 ### Added
