@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useAIContextStore from '../../stores/aiContextStore';
 import { ArrowUp } from 'lucide-react';
+import CompositionChips from '../composer/CompositionChips';
 
 export default function ComposeBar() {
   const { isStreaming, sendMessage } = useChatStore();
@@ -56,6 +57,7 @@ export default function ComposeBar() {
             <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
           </button>
         </div>
+        <CompositionChips />
         <p className="text-[10px] text-muted-foreground/50 mt-1.5 text-center">
           Shift+Enter for new line · Enter to send
         </p>

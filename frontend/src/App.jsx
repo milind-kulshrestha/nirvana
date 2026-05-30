@@ -6,10 +6,17 @@ import AgentHub from './pages/AgentHub';
 import WatchlistsNew from './pages/WatchlistsNew';
 import WatchlistDetail from './pages/WatchlistDetail';
 import Settings from './pages/Settings';
+import ApiKeysPage from './components/settings/ApiKeysPage';
+import PermissionsPage from './components/settings/PermissionsPage';
+import PrivacyPage from './components/settings/PrivacyPage';
+import DefaultsPage from './components/settings/DefaultsPage';
+import AppearancePage from './components/settings/AppearancePage';
+import AboutPage from './components/settings/AboutPage';
 import Discover from './pages/Discover';
 import ETFDashboard from './pages/ETFDashboard';
 import Portfolio from './pages/Portfolio';
-import AppShell from './components/layout/AppShell';
+import Workspace from './pages/Workspace';
+import FileEditor from './components/workspace/FileEditor';
 import StartupScreen from './components/StartupScreen';
 import OnboardingWizard from './components/OnboardingWizard';
 import { API_BASE } from './config';
@@ -67,7 +74,7 @@ function AuthenticatedApp() {
           onComplete={() => setShowOnboarding(false)}
         />
       )}
-      <AppShell />
+      <Workspace />
     </>
   );
 }
@@ -103,7 +110,16 @@ function App() {
           <Route path="discover" element={<Discover />} />
           <Route path="etf" element={<ETFDashboard />} />
           <Route path="portfolio" element={<Portfolio />} />
-          <Route path="settings" element={<Settings />} />
+          <Route path="settings" element={<Settings />}>
+            <Route index element={<Navigate to="api-keys" replace />} />
+            <Route path="api-keys" element={<ApiKeysPage />} />
+            <Route path="permissions" element={<PermissionsPage />} />
+            <Route path="privacy" element={<PrivacyPage />} />
+            <Route path="defaults" element={<DefaultsPage />} />
+            <Route path="appearance" element={<AppearancePage />} />
+            <Route path="about" element={<AboutPage />} />
+          </Route>
+          <Route path="files/:kind/:slug" element={<FileEditor />} />
         </Route>
       </Routes>
     </BrowserRouter>

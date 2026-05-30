@@ -15,14 +15,6 @@ const STEPS = [
     linkText: 'Get your key at console.anthropic.com',
     linkUrl: 'https://console.anthropic.com',
   },
-  {
-    key: 'fmp_api_key',
-    title: 'FMP API Key',
-    description: 'Financial Modeling Prep provides real-time stock quotes, historical data, and financial metrics.',
-    placeholder: 'Enter your FMP API key',
-    linkText: 'Get your key at financialmodelingprep.com/developer',
-    linkUrl: 'https://financialmodelingprep.com/developer',
-  },
 ];
 
 export default function OnboardingWizard({ missingKeys, onComplete }) {

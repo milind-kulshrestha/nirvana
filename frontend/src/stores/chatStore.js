@@ -1,6 +1,25 @@
 import { create } from 'zustand';
 import { API_BASE } from '../config';
 
+const readJSONArray = (key) => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeJSONArray = (key, value) => {
+  if (Array.isArray(value) && value.length > 0) {
+    localStorage.setItem(key, JSON.stringify(value));
+  } else {
+    localStorage.removeItem(key);
+  }
+};
+
 const useChatStore = create((set, get) => ({
   // State
   conversations: [],
@@ -11,11 +30,55 @@ const useChatStore = create((set, get) => ({
   tokenUsage: null,
   error: null,
   selectedModel: localStorage.getItem('nirvana_selected_model') || 'anthropic/claude-sonnet-4-6',
+  selectedAgent: localStorage.getItem('nirvana_selected_agent') || null,
+  selectedSkills: readJSONArray('nirvana_selected_skills'),
+  selectedInstructions: readJSONArray('nirvana_selected_instructions'),
 
   // Model selection
   setSelectedModel: (model) => {
     localStorage.setItem('nirvana_selected_model', model);
     set({ selectedModel: model });
+  },
+
+  // Agent selection (composition). null = no agent (plain LLM call).
+  // When `agentRecord` is provided, also overwrites selectedSkills /
+  // selectedInstructions with the agent's `default_*` lists (agent-suggests-
+  // defaults — see plan §"Live Composition Model"). null clears both.
+  setSelectedAgent: (slug, agentRecord = null) => {
+    if (slug) localStorage.setItem('nirvana_selected_agent', slug);
+    else localStorage.removeItem('nirvana_selected_agent');
+
+    const updates = { selectedAgent: slug };
+    if (slug && agentRecord) {
+      const skills = Array.isArray(agentRecord.default_skills)
+        ? agentRecord.default_skills
+        : [];
+      const instructions = Array.isArray(agentRecord.default_custom_instructions)
+        ? agentRecord.default_custom_instructions
+        : [];
+      writeJSONArray('nirvana_selected_skills', skills);
+      writeJSONArray('nirvana_selected_instructions', instructions);
+      updates.selectedSkills = skills;
+      updates.selectedInstructions = instructions;
+    } else if (!slug) {
+      writeJSONArray('nirvana_selected_skills', []);
+      writeJSONArray('nirvana_selected_instructions', []);
+      updates.selectedSkills = [];
+      updates.selectedInstructions = [];
+    }
+    set(updates);
+  },
+
+  setSelectedSkills: (slugs) => {
+    const value = Array.isArray(slugs) ? slugs : [];
+    writeJSONArray('nirvana_selected_skills', value);
+    set({ selectedSkills: value });
+  },
+
+  setSelectedInstructions: (slugs) => {
+    const value = Array.isArray(slugs) ? slugs : [];
+    writeJSONArray('nirvana_selected_instructions', value);
+    set({ selectedInstructions: value });
   },
 
   // Conversations
@@ -55,6 +118,18 @@ const useChatStore = create((set, get) => ({
 
   selectConversation: async (conversationId) => {
     set({ currentConversationId: conversationId, messages: [] });
+    // Seed composition chips from the conversation's stored values when present.
+    const conv = get().conversations.find((c) => c.id === conversationId);
+    if (conv) {
+      if (conv.agent_slug !== undefined) set({ selectedAgent: conv.agent_slug });
+      if (conv.model) set({ selectedModel: conv.model });
+      if (Array.isArray(conv.skill_slugs)) {
+        set({ selectedSkills: conv.skill_slugs });
+      }
+      if (Array.isArray(conv.custom_instruction_slugs)) {
+        set({ selectedInstructions: conv.custom_instruction_slugs });
+      }
+    }
     try {
       const res = await fetch(
         `${API_BASE}/api/chat/conversations/${conversationId}/messages`,
@@ -91,12 +166,17 @@ const useChatStore = create((set, get) => ({
   sendMessage: async (content, componentContext = null) => {
     const { currentConversationId } = get();
 
-    // Add user message to UI immediately
+    // Add user message to UI immediately. Carry component context in
+    // metadata so the canvas/chat views can render an attachment chip
+    // alongside the user text (instead of dumping JSON inline).
     const userMessage = {
       id: Date.now(),
       role: 'user',
       content,
       created_at: new Date().toISOString(),
+      metadata: componentContext?.data
+        ? { component_context: componentContext.data }
+        : null,
     };
     set((s) => ({
       messages: [...s.messages, userMessage],
@@ -126,6 +206,9 @@ const useChatStore = create((set, get) => ({
           conversation_id: currentConversationId,
           component_context: componentContext,
           model: get().selectedModel,
+          agent_slug: get().selectedAgent,
+          skill_slugs: get().selectedSkills,
+          custom_instruction_slugs: get().selectedInstructions,
         }),
       });
 
@@ -279,7 +362,15 @@ const useChatStore = create((set, get) => ({
 
   // Clear
   clearError: () => set({ error: null }),
-  clearMessages: () => set({ messages: [], currentConversationId: null }),
+
+  // Drop the active conversation + visible state so the next send opens a
+  // fresh thread. Used by sidebar "New chat" and by SendToAIButton.
+  clearMessages: () => set({
+    messages: [],
+    currentConversationId: null,
+    pendingActions: [],
+    error: null,
+  }),
 }));
 
 export default useChatStore;

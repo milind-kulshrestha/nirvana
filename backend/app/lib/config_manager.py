@@ -12,17 +12,30 @@ DEFAULT_CONFIG = {
     "openai_api_key": "",
     "google_api_key": "",
     "groq_api_key": "",
-    "fmp_api_key": "",
+    "tavily_api_key": "",
     "default_model": "anthropic/claude-sonnet-4-6",
     "refresh_interval_minutes": 15,
     "market_hours_only": True,
     # Marks one-shot migrations as complete so they don't re-run.
     # See app/lib/files/legacy_skills_migration.py.
     "migrations_complete": [],
+    # Per-tool permission overrides; resolved by app/lib/agent/permissions.py.
+    "permissions": {"allow": [], "deny": []},
 }
 
-# Keys that contain secrets (should be masked in GET responses)
-SECRET_KEYS = {"anthropic_api_key", "openai_api_key", "google_api_key", "groq_api_key", "fmp_api_key"}
+# Keys that contain secrets (should be masked in GET responses).
+SECRET_KEYS = {
+    "anthropic_api_key",
+    "openai_api_key",
+    "google_api_key",
+    "groq_api_key",
+    "tavily_api_key",
+}
+
+# Keys the app genuinely cannot function without — used by onboarding to
+# decide whether the wizard should prompt. Tavily/OpenAI/Google/Groq are
+# optional alternatives, not required.
+REQUIRED_KEYS = {"anthropic_api_key"}
 
 CONFIG_DIR = Path.home() / ".nirvana"
 CONFIG_PATH = CONFIG_DIR / "config.json"
@@ -90,11 +103,16 @@ class ConfigManager:
         return CONFIG_PATH.exists()
 
     def get_missing_keys(self) -> list[str]:
-        """Return list of required secret keys that are empty or missing."""
+        """Return required secret keys that are empty or missing.
+
+        Only ``REQUIRED_KEYS`` (currently ``anthropic_api_key``) is treated as
+        a hard requirement. Optional providers (OpenAI / Google / Groq /
+        Tavily) are not reported as missing.
+        """
         with self._lock:
             self._ensure_loaded()
             missing = []
-            for key in SECRET_KEYS:
+            for key in REQUIRED_KEYS:
                 val = self._cache.get(key, "")
                 if not val:
                     missing.append(key)

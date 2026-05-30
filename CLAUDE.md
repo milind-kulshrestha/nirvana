@@ -75,7 +75,7 @@ npx vitest run src/stores/chatStore.test.js   # Single file
 1. `init_database()` — auto-create tables in SQLite mode
 2. `start_scheduler()` — APScheduler background refresh (quotes during market hours, end-of-day history snapshot)
 
-Routers mounted under `/api/{auth,watchlists,securities,market,chat,skills,settings,etf,portfolio}`.
+Routers mounted under `/api/{auth,watchlists,securities,chat,skills,files,settings,etf,portfolio}`. `/api/files` backs the agent workspace's file-backed skill tool (PR #11); market data is exposed via `/api/securities`, not a separate `/api/market` prefix.
 
 ### AI Agent (`app/lib/agent/`)
 Ported from Dexter; this is the most architecturally dense area of the codebase. Read `docs/Harness/index.md` and `docs/Harness/concepts/design-primitives.md` before changing it.
@@ -124,11 +124,13 @@ Storage locations:
 - Real-time pricing is deferred to a future broker-API effort (IBKR + Zerodha Kite). Yahoo quotes are 15-min delayed for US equities — the envelope's `is_stale` flag surfaces this.
 
 ### Frontend layout
-The app is a single `AppShell` (`components/layout/AppShell.jsx`) containing `LeftSidebar`, `TopBar`, the active route, `RightRail`, and `ComposeBar`. Routes (defined in `App.jsx`):
+Protected routes render inside `pages/Workspace.jsx` — a thin shell wrapping `LeftSidebar`, an `<Outlet />` for the active route, and `CommandPalette` (see `App.jsx`'s `AuthenticatedApp`). The older `components/layout/AppShell.jsx` (which composed `LeftSidebar` + `TopBar` + `RightRail` + `ComposeBar`) still exists in-tree but is no longer mounted; the new Workspace shell is the canonical shell as of the `feature/agent-workspace-shell` branch.
+
+Routes (defined in `App.jsx`):
 - `/` → `AgentHub` (default landing — agent chat + canvas)
 - `/watchlists`, `/watchlists/:id`, `/portfolio`, `/etf`, `/discover`, `/settings`, `/login`
 
-The agent chat **canvas** (`components/canvas/`) renders streamed assistant output as typed blocks (`MessageBlock`, `NoteBlock`, etc.) — not a traditional chat transcript. `RightRail` shows `RunSteps`, `SkillsPalette`, `SourcesPanel`.
+The agent chat **canvas** (`components/canvas/`) renders streamed assistant output as typed blocks (`MessageBlock`, `NoteBlock`, etc.) — not a traditional chat transcript.
 
 #### High-impact stores (change carefully — see import counts in `.codesight/CODESIGHT.md`)
 - `stores/chatStore.js` — agent conversation state (13 importers)
@@ -154,7 +156,8 @@ The agent chat **canvas** (`components/canvas/`) renders streamed assistant outp
 
 **Frontend**
 - `src/App.jsx` — router + startup health check + onboarding gate
-- `src/components/layout/AppShell.jsx` — main shell
+- `src/pages/Workspace.jsx` — active authenticated shell (LeftSidebar + Outlet + CommandPalette)
+- `src/components/layout/AppShell.jsx` — legacy shell (no longer mounted; kept for reference)
 - `src/components/canvas/CanvasStream.jsx` — streamed agent output renderer
 - `src/stores/chatStore.js`, `src/stores/aiContextStore.js`
 

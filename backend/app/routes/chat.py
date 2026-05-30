@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
 
 from app.database import get_db
 from app.routes.auth import get_current_user
@@ -25,6 +25,9 @@ class SendMessageRequest(BaseModel):
     conversation_id: Optional[int] = None
     component_context: Optional[dict] = None
     model: Optional[str] = None
+    agent_slug: Optional[str] = None
+    skill_slugs: Optional[List[str]] = None
+    custom_instruction_slugs: Optional[List[str]] = None
 
 
 class ConversationResponse(BaseModel):
@@ -59,6 +62,10 @@ async def list_conversations(
             "title": c.title,
             "created_at": c.created_at.isoformat(),
             "updated_at": c.updated_at.isoformat(),
+            "agent_slug": c.agent_slug,
+            "skill_slugs": c.skill_slugs or [],
+            "custom_instruction_slugs": c.custom_instruction_slugs or [],
+            "model": c.model,
         }
         for c in conversations
     ]
@@ -77,6 +84,10 @@ async def create_conversation(
         "title": conv.title,
         "created_at": conv.created_at.isoformat(),
         "updated_at": conv.updated_at.isoformat(),
+        "agent_slug": conv.agent_slug,
+        "skill_slugs": conv.skill_slugs or [],
+        "custom_instruction_slugs": conv.custom_instruction_slugs or [],
+        "model": conv.model,
     }
 
 
@@ -141,6 +152,9 @@ async def send_message(
                 request.content,
                 request.component_context,
                 model=request.model,
+                agent_slug=request.agent_slug,
+                skill_slugs=request.skill_slugs,
+                custom_instruction_slugs=request.custom_instruction_slugs,
             ):
                 yield f"data: {json.dumps(event)}\n\n"
         except Exception as e:

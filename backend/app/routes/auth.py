@@ -26,6 +26,11 @@ class LoginRequest(BaseModel):
 class UserResponse(BaseModel):
     user_id: int
     email: str
+    ai_memory_enabled: bool = True
+
+
+class UpdateUserRequest(BaseModel):
+    ai_memory_enabled: bool | None = None
 
 
 # Dependency to get current user from session
@@ -170,6 +175,28 @@ async def get_current_user_info(current_user: User = Depends(get_current_user)):
         current_user: Current user from session
 
     Returns:
-        User response with user_id and email
+        User response with user_id, email, and preference flags.
     """
-    return UserResponse(user_id=current_user.id, email=current_user.email)
+    return UserResponse(
+        user_id=current_user.id,
+        email=current_user.email,
+        ai_memory_enabled=current_user.ai_memory_enabled,
+    )
+
+
+@router.put("/me", response_model=UserResponse)
+async def update_current_user(
+    req: UpdateUserRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Update per-user preferences. Currently scoped to ``ai_memory_enabled``."""
+    if req.ai_memory_enabled is not None:
+        current_user.ai_memory_enabled = req.ai_memory_enabled
+    db.commit()
+    db.refresh(current_user)
+    return UserResponse(
+        user_id=current_user.id,
+        email=current_user.email,
+        ai_memory_enabled=current_user.ai_memory_enabled,
+    )

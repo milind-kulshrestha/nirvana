@@ -62,3 +62,6 @@ Thumbs.db
 
 # Git worktrees
 .worktrees/
+
+# /now-what rendered reports (regenerated on demand)
+reports/

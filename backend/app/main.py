@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routes import auth, watchlists, securities, chat, skills, files
+from app.routes import auth, watchlists, securities, chat, skills, files, memory
 from app.routes import settings as settings_routes
 from app.routes import etf as etf_routes
 from app.routes import portfolio as portfolio_routes
@@ -34,6 +34,7 @@ app.include_router(securities.router, prefix="/api/securities", tags=["Securitie
 app.include_router(chat.router, prefix="/api/chat", tags=["Chat"])
 app.include_router(skills.router, prefix="/api/skills", tags=["Skills"])
 app.include_router(files.router, prefix="/api/files", tags=["Files"])
+app.include_router(memory.router, prefix="/api/memory", tags=["Memory"])
 app.include_router(settings_routes.router, prefix="/api/settings", tags=["Settings"])
 app.include_router(etf_routes.router, prefix="/api/etf", tags=["ETF"])
 app.include_router(portfolio_routes.router, prefix="/api/portfolio", tags=["Portfolio"])

@@ -1,8 +1,44 @@
 # Project Status
 
-**Last Updated:** 2026-04-11
+**Last Updated:** 2026-05-29
 
-## Current Status: Portfolio Tracking (Complete)
+## Current Status: Agent Workspace Phase 7 (Complete)
+
+All seven phases of the revised Agent Workspace plan
+(`docs/plans/2026-05-05-agent-workspace-revised.md`) are now landed on
+`feature/agent-workspace-shell`. Phase 3 (MCP subsystem) remains
+deliberately deferred — `mcp_server_slugs` is persisted but ignored at
+turn time; the "Configure tools" modal shows MCP rows disabled with a
+"Coming soon" tag. All other phases (1, 2, 4, 5, 6, 7) are merged or
+ready for PR.
+
+### Phase 7 Slices (2026-05-27 / 2026-05-29)
+- ✅ **Slice A — Settings backend endpoints** (commit `d96a25c`)
+  - `GET/PUT /api/settings/permissions` (allow/deny pattern lists in `~/.nirvana/config.json::permissions`)
+  - `DELETE /api/memory/facts` (bulk fact wipe with deletion count)
+  - `POST /api/settings/reset-starters` (re-seed missing starter files)
+- ✅ **Slice B — Settings frontend split** (commit `5094fb4`)
+  - 534-line monolithic `Settings.jsx` → 54-line layout shell + 6 sub-pages
+  - `/settings/{api-keys,permissions,privacy,defaults,appearance,about}`
+  - New `themeStore` applies stored theme + density at boot, subscribes to OS theme changes
+  - `OnboardingWizard` drops the FMP step (FMP removed in Phase 1)
+  - eslint config: added `argsIgnorePattern` for the common `icon: Icon` destructuring pattern
+- ✅ **Slice C — Send-to-AI new-thread + attachment chip** (commit `ad6a51e`)
+  - `SendToAIButton` resets the thread (`clearMessages()`) before navigate+send so dashboard snapshots always land in a fresh conversation
+  - Optimistic user message now carries `metadata.component_context`; backend already persisted it cleanly — only the frontend rendering was missing
+  - New `AttachmentChip` component renders the snapshot as an expandable pill below the user text (canvas + chat views)
+- ✅ **Starter content** (already on disk, validated end-to-end via seed → loader)
+  - 5 agents: General Analyst, Macro Strategist, Contrarian Bear, Deep Research, Quick Look
+  - 5 skills: research-stock, yield-curve-read, earnings-recap, bear-case, quick-quote
+  - 4 custom instructions: show-citations, terse-mode, cite-sec, inr-ist
+  - 3 built-in MCP files: yfinance + sec-edgar (enabled), tavily (disabled — Phase 3)
+
+### Verification
+- Backend: `pytest backend/tests/` — 350/350 pass
+- Frontend: `cd frontend && npx vitest run` — 43/43 pass (3 new chatStore tests for clearMessages reset + sendMessage metadata)
+- Lint: baseline unchanged (19 pre-existing errors in unrelated files; new code clean)
+
+### Previous Status: Portfolio Tracking (Complete)
 
 Portfolio tracking page implemented with brokerage CSV import (Fidelity format), live price overlay, multi-account views, and agent tools. Next focus: index pages, country pages, Schwab CSV support.
 

@@ -205,6 +205,23 @@ def save_agent(slug: str, meta: dict[str, Any], body: str) -> Agent:
     return _build_agent(slug, path, text)
 
 
+def save_agent_text(slug: str, text: str) -> Agent:
+    """Write raw editor text verbatim after validating frontmatter."""
+    validate_slug(slug)
+    agent = _build_agent(slug, slug_path(_KIND, slug), text)
+    agent.path.write_text(text)
+    invalidate_caches(_KIND, slug)
+    return agent
+
+
+def read_text(slug: str) -> str:
+    """Return the on-disk file contents for editor display."""
+    path = slug_path(_KIND, slug)
+    if not path.exists():
+        raise FileNotFoundError(f"agent '{slug}' not found at {path}")
+    return path.read_text()
+
+
 def delete_agent(slug: str) -> bool:
     """Delete an agent file. Returns True if removed, False if absent."""
     path = slug_path(_KIND, slug)

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import useChatStore from '../../stores/chatStore';
+import AttachmentChip from '../canvas/AttachmentChip';
 
 export default function ChatMessageList() {
   const { messages, isStreaming, pendingActions, error, confirmAction, rejectAction, clearError } =
@@ -48,6 +49,11 @@ export default function ChatMessageList() {
             {/* Streaming cursor */}
             {msg.role === 'assistant' && isStreaming && i === messages.length - 1 && (
               <span className="inline-block w-2 h-4 bg-primary/60 animate-pulse ml-0.5 rounded-sm" />
+            )}
+
+            {/* Send-to-AI attachment chip (user messages only) */}
+            {msg.role === 'user' && msg.metadata?.component_context && (
+              <AttachmentChip context={msg.metadata.component_context} />
             )}
           </div>
         </div>

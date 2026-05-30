@@ -231,6 +231,27 @@ def save_server(slug: str, data: dict[str, Any]) -> MCPServer:
     return _build(slug, path, data)
 
 
+def save_server_text(slug: str, text: str) -> MCPServer:
+    """Write raw editor JSON verbatim after validating shape."""
+    validate_slug(slug)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise FrontmatterError(f"mcp '{slug}' invalid JSON: {exc}") from exc
+    _validate_payload(slug, data)
+    path = slug_path(_KIND, slug)
+    path.write_text(text)
+    invalidate_caches(_KIND, slug)
+    return _build(slug, path, data)
+
+
+def read_text(slug: str) -> str:
+    path = slug_path(_KIND, slug)
+    if not path.exists():
+        raise FileNotFoundError(f"mcp '{slug}' not found at {path}")
+    return path.read_text()
+
+
 def delete_server(slug: str) -> bool:
     path = slug_path(_KIND, slug)
     if not path.exists():

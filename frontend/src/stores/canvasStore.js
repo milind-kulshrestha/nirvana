@@ -21,6 +21,7 @@ const useCanvasStore = create((set, get) => ({
     const messageBlocks = messages.map((msg, i) => {
       // Reuse existing block if message already tracked
       const prev = existingByMsgId.get(msg.id);
+      const componentContext = msg.metadata?.component_context || null;
       if (prev) {
         // Update content if message content changed (streaming)
         return {
@@ -29,6 +30,11 @@ const useCanvasStore = create((set, get) => ({
             ...prev.content,
             text: msg.content,
             toolCalls: msg.toolCalls || [],
+          },
+          metadata: {
+            ...prev.metadata,
+            // Optimistic msgs may not have metadata yet; pick it up when it arrives.
+            componentContext: componentContext ?? prev.metadata?.componentContext ?? null,
           },
         };
       }
@@ -45,6 +51,7 @@ const useCanvasStore = create((set, get) => ({
         metadata: {
           pinned: false,
           createdAt: msg.created_at || new Date().toISOString(),
+          componentContext,
         },
         order: i,
       };

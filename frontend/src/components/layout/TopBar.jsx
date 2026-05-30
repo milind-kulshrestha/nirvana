@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useLayoutStore from '../../stores/layoutStore';
-import { API_BASE } from '../../config';
-import { ChevronDown, Plus, Trash2, MessageSquare, LayoutGrid, MessageCircle, PanelRight } from 'lucide-react';
+import { ChevronDown, Plus, Trash2, MessageSquare, LayoutGrid, MessageCircle, Brain } from 'lucide-react';
 import ContextChips from '../topbar/ContextChips';
 import ContextChipPicker from '../topbar/ContextChipPicker';
 
@@ -16,9 +15,7 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
     conversations,
     currentConversationId,
     selectedModel,
-    setSelectedModel,
     tokenUsage,
-    isStreaming,
     loadConversations,
     createConversation,
     selectConversation,
@@ -26,7 +23,6 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
   } = useChatStore();
 
   const [showConversations, setShowConversations] = useState(false);
-  const [availableModels, setAvailableModels] = useState([]);
 
   const CONTEXT_WINDOWS = {
     'anthropic/claude-sonnet-4-6': 200000,
@@ -43,13 +39,6 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
     loadConversations();
   }, [loadConversations]);
 
-  useEffect(() => {
-    fetch(`${API_BASE}/api/settings/models`, { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : []))
-      .then(setAvailableModels)
-      .catch(() => {});
-  }, []);
-
   const currentConv = conversations.find((c) => c.id === currentConversationId);
   const displayName = currentConv?.title || 'New Analysis';
 
@@ -64,7 +53,10 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
   const pct = maxTokens > 0 ? Math.min((usedTokens / maxTokens) * 100, 100) : 0;
   const fmt = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
-  const { rightRailOpen, toggleRightRail } = useLayoutStore();
+  const memoryDrawerOpen = useLayoutStore((s) => s.memoryDrawerOpen);
+  const openMemoryDrawer = useLayoutStore((s) => s.openMemoryDrawer);
+  const closeMemoryDrawer = useLayoutStore((s) => s.closeMemoryDrawer);
+  const hasConversation = currentConversationId != null;
 
   return (
     <div className="flex items-center justify-between h-12 px-5 border-b border-border bg-card/50 shrink-0">
@@ -158,7 +150,7 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
         </div>
       )}
 
-      {/* Right: Model selector + token usage */}
+      {/* Right: token usage */}
       <div className="flex items-center gap-3">
         {/* Token usage */}
         {tokenUsage && usedTokens > 0 && (
@@ -175,34 +167,19 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
           </div>
         )}
 
-        {/* Model selector */}
-        {availableModels.length > 0 && (
-          <select
-            aria-label="Model"
-            value={selectedModel}
-            onChange={(e) => setSelectedModel(e.target.value)}
-            disabled={isStreaming}
-            className="text-xs border border-border rounded-lg px-2 py-1 bg-background text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none disabled:opacity-50 transition-all duration-fast"
-          >
-            {availableModels.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.display_name}
-              </option>
-            ))}
-          </select>
-        )}
-
-        {/* Right rail toggle */}
+        {/* Thread-memory drawer */}
         <button
-          onClick={toggleRightRail}
-          className={`p-1.5 rounded-lg transition-colors duration-fast ${
-            rightRailOpen
+          onClick={() => (memoryDrawerOpen ? closeMemoryDrawer() : openMemoryDrawer())}
+          disabled={!hasConversation}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors duration-fast disabled:opacity-40 disabled:cursor-not-allowed ${
+            memoryDrawerOpen
               ? 'bg-primary/10 text-primary'
               : 'text-muted-foreground hover:text-foreground hover:bg-muted'
           }`}
-          title={rightRailOpen ? 'Close panel' : 'Open panel'}
+          title={hasConversation ? 'Thread memory' : 'Start a conversation to view memory'}
         >
-          <PanelRight className="h-4 w-4" />
+          <Brain className="h-3.5 w-3.5" />
+          Memory
         </button>
       </div>
     </div>

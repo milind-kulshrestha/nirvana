@@ -3,6 +3,7 @@ import useChatStore from '../stores/chatStore';
 import ChatMessageList from '../components/chat/ChatMessageList';
 import CanvasStream from '../components/canvas/CanvasStream';
 import WelcomeState from '../components/canvas/WelcomeState';
+import ThreadMemoryDrawer from '../components/canvas/ThreadMemoryDrawer';
 import TopBar from '../components/layout/TopBar';
 import ComposeBar from '../components/layout/ComposeBar';
 
@@ -20,6 +21,7 @@ export default function AgentHub() {
         <WelcomeState />
       )}
       <ComposeBar />
+      <ThreadMemoryDrawer />
     </div>
   );
 }

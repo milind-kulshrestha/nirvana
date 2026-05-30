@@ -114,11 +114,32 @@ class ChatService:
         user_content: str,
         component_context: dict | None = None,
         model: str | None = None,
+        agent_slug: str | None = None,
+        skill_slugs: list[str] | None = None,
+        custom_instruction_slugs: list[str] | None = None,
     ) -> AsyncGenerator[dict, None]:
         """Stream a full chat turn: save user msg, get AI response, save assistant msg.
 
         Yields SSE-compatible event dicts.
         """
+        # Persist live composition to the conversation row (overwrite each turn).
+        # The harness reads these columns at turn start to assemble the prompt.
+        composition_dirty = False
+        if agent_slug != conversation.agent_slug:
+            conversation.agent_slug = agent_slug
+            composition_dirty = True
+        if (skill_slugs or None) != (conversation.skill_slugs or None):
+            conversation.skill_slugs = skill_slugs or None
+            composition_dirty = True
+        if (custom_instruction_slugs or None) != (conversation.custom_instruction_slugs or None):
+            conversation.custom_instruction_slugs = custom_instruction_slugs or None
+            composition_dirty = True
+        if model and model != conversation.model:
+            conversation.model = model
+            composition_dirty = True
+        if composition_dirty:
+            self.db.commit()
+
         # Build user message content
         message_content = user_content
         message_metadata = None

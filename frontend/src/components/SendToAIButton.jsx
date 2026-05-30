@@ -2,24 +2,39 @@ import { useNavigate } from 'react-router-dom';
 import useChatStore from '../stores/chatStore';
 import useAIContextStore from '../stores/aiContextStore';
 
+/**
+ * Sends a dashboard component snapshot to the agent in a *new* thread.
+ *
+ * Flow:
+ *   1. Capture the registered serializer output for `componentId`.
+ *   2. Reset the chat (so we don't append to whichever thread happened to
+ *      be open) and navigate to the AgentHub.
+ *   3. Send the message with the captured context — the backend creates
+ *      a new conversation since `currentConversationId` is now null.
+ */
 export default function SendToAIButton({ componentId, label = 'Ask AI' }) {
-  const { sendMessage } = useChatStore();
+  const sendMessage = useChatStore((s) => s.sendMessage);
+  const clearMessages = useChatStore((s) => s.clearMessages);
   const captureComponent = useAIContextStore((s) => s.captureComponent);
   const navigate = useNavigate();
 
   const handleClick = async (e) => {
     e.stopPropagation();
 
-    // Capture component data
     const context = await captureComponent(componentId);
     if (!context) return;
 
-    // Navigate to Agent Hub and send with context
+    // Start a fresh thread so this snapshot becomes the first user message.
+    clearMessages();
     navigate('/');
-    await sendMessage(
-      `Analyze this ${context.data?.type || 'component'}`,
-      context,
-    );
+
+    const subject =
+      context.data?.symbol
+      || context.data?.watchlist_name
+      || context.data?.label
+      || context.data?.type
+      || 'this component';
+    await sendMessage(`Analyze ${subject}`, context);
   };
 
   return (
