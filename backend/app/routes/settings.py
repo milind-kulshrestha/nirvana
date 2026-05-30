@@ -17,6 +17,7 @@ class UpdateSettingsRequest(BaseModel):
     google_api_key: Optional[str] = None
     groq_api_key: Optional[str] = None
     tavily_api_key: Optional[str] = None
+    exa_api_key: Optional[str] = None
     default_model: Optional[str] = None
     refresh_interval_minutes: Optional[int] = None
     market_hours_only: Optional[bool] = None

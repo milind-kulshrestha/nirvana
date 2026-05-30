@@ -9,7 +9,7 @@ import { Eye, EyeOff, CheckCircle, XCircle, Loader2 } from 'lucide-react';
 import { API_BASE } from '../../config';
 
 /**
- * Five provider keys: Anthropic (required), OpenAI, Google, Groq, Tavily.
+ * Six provider keys: Anthropic (required), OpenAI, Google, Groq, Tavily, Exa.
  *
  * Only Anthropic gets a "Test" button (it's the only one we can validate
  * end-to-end via /api/chat/health). The others save silently; the chat
@@ -51,6 +51,13 @@ const PROVIDERS = [
     placeholder: 'tvly-...',
     link: 'https://app.tavily.com',
     linkLabel: 'app.tavily.com',
+  },
+  {
+    field: 'exa_api_key',
+    label: 'Exa (web search)',
+    placeholder: 'exa-...',
+    link: 'https://dashboard.exa.ai/api-keys',
+    linkLabel: 'dashboard.exa.ai',
   },
 ];
 
