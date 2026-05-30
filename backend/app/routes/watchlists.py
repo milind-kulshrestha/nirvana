@@ -1,4 +1,5 @@
 """Watchlist routes."""
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -25,6 +26,10 @@ class WatchlistResponse(BaseModel):
     name: str
     created_at: datetime
     items_count: int = 0
+
+
+class UpdateWatchlistRequest(BaseModel):
+    name: str
 
 
 class AddItemRequest(BaseModel):
@@ -96,18 +101,6 @@ async def create_watchlist(
     # Validate name
     name = validate_watchlist_name(request.name)
 
-    # Check watchlist limit (10 max)
-    existing_count = (
-        db.query(func.count(Watchlist.id))
-        .filter(Watchlist.user_id == current_user.id)
-        .scalar()
-    )
-
-    if existing_count >= 10:
-        raise HTTPException(
-            status_code=400, detail="Maximum watchlist limit (10) reached"
-        )
-
     # Create watchlist
     watchlist = Watchlist(name=name, user_id=current_user.id)
     db.add(watchlist)
@@ -154,6 +147,39 @@ async def delete_watchlist(
     return None
 
 
+@router.patch("/{watchlist_id}", response_model=WatchlistResponse)
+async def rename_watchlist(
+    watchlist_id: int,
+    request: UpdateWatchlistRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    watchlist = (
+        db.query(Watchlist)
+        .filter(Watchlist.id == watchlist_id, Watchlist.user_id == current_user.id)
+        .first()
+    )
+    if not watchlist:
+        raise HTTPException(status_code=404, detail="Watchlist not found")
+
+    name = validate_watchlist_name(request.name)
+    watchlist.name = name
+    db.commit()
+    db.refresh(watchlist)
+
+    items_count = (
+        db.query(func.count(WatchlistItem.id))
+        .filter(WatchlistItem.watchlist_id == watchlist_id)
+        .scalar()
+    )
+    return WatchlistResponse(
+        id=watchlist.id,
+        name=watchlist.name,
+        created_at=watchlist.created_at,
+        items_count=items_count,
+    )
+
+
 @router.get("/{watchlist_id}/items", response_model=list[WatchlistItemResponse])
 async def get_watchlist_items(
     watchlist_id: int,
@@ -198,7 +224,9 @@ async def get_watchlist_items(
     ]
 
 
-@router.post("/{watchlist_id}/items", response_model=WatchlistItemResponse, status_code=201)
+@router.post(
+    "/{watchlist_id}/items", response_model=WatchlistItemResponse, status_code=201
+)
 async def add_item_to_watchlist(
     watchlist_id: int,
     request: AddItemRequest,
@@ -236,7 +264,9 @@ async def add_item_to_watchlist(
     # Check if item already exists
     existing_item = (
         db.query(WatchlistItem)
-        .filter(WatchlistItem.watchlist_id == watchlist_id, WatchlistItem.symbol == symbol)
+        .filter(
+            WatchlistItem.watchlist_id == watchlist_id, WatchlistItem.symbol == symbol
+        )
         .first()
     )
 
