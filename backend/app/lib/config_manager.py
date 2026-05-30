@@ -13,6 +13,7 @@ DEFAULT_CONFIG = {
     "google_api_key": "",
     "groq_api_key": "",
     "tavily_api_key": "",
+    "exa_api_key": "",
     "default_model": "anthropic/claude-sonnet-4-6",
     "refresh_interval_minutes": 15,
     "market_hours_only": True,
@@ -32,10 +33,11 @@ SECRET_KEYS = {
     "google_api_key",
     "groq_api_key",
     "tavily_api_key",
+    "exa_api_key",
 }
 
 # Keys the app genuinely cannot function without — used by onboarding to
-# decide whether the wizard should prompt. Tavily/OpenAI/Google/Groq are
+# decide whether the wizard should prompt. Tavily/OpenAI/Google/Groq/Exa are
 # optional alternatives, not required.
 REQUIRED_KEYS = {"anthropic_api_key"}
 

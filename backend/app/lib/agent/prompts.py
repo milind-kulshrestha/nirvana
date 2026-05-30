@@ -148,6 +148,16 @@ TOOL_PROSE: dict[str, str] = {
         "The heartbeat checklist is a lightweight markdown file the user controls. "
         "Do not update it without understanding the current contents first — view before update."
     ),
+    "web_search": (
+        "Searches the web for current information using Exa. Returns highlights from top results. "
+        "Use this when you need real-time information not available in your training data: "
+        "recent news, current events, earnings announcements, SEC filings, company updates, "
+        "or any query where freshness matters. "
+        "Supports category filters: 'news', 'company', 'research paper', 'financial report'. "
+        "Use 'financial report' for SEC filings and earnings. Use 'news' for recent articles. "
+        "Do not use this for basic stock data (price, ratios) — use get_quote or get_financial_ratios instead. "
+        "Keep num_results low (3-5) unless the user needs a comprehensive survey."
+    ),
 }
 
 
