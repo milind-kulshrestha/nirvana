@@ -323,6 +323,12 @@ async def handle_create_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
     name = input.get("name", "").strip()
     if not name:
         return ToolResult(error="Watchlist name is required")
+    existing = ctx.db.query(Watchlist).filter(
+        Watchlist.user_id == ctx.user_id,
+        func.lower(Watchlist.name) == name.lower(),
+    ).first()
+    if existing:
+        return ToolResult(output={"id": existing.id, "name": existing.name, "status": "exists"})
     existing_count = ctx.db.query(func.count(Watchlist.id)).filter(
         Watchlist.user_id == ctx.user_id
     ).scalar()

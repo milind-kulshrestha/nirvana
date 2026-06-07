@@ -100,13 +100,35 @@ async def test_get_watchlists_handler(ctx):
 @pytest.mark.asyncio
 async def test_create_watchlist_handler(ctx):
     reg = build_builtin_registry()
-    ctx.db.query.return_value.filter.return_value.scalar.return_value = 0
+    existing_query = MagicMock()
+    existing_query.filter.return_value.first.return_value = None
+    count_query = MagicMock()
+    count_query.filter.return_value.scalar.return_value = 0
+    ctx.db.query.side_effect = [existing_query, count_query]
     ctx.db.refresh = MagicMock(side_effect=lambda x: setattr(x, 'id', 1))
 
     result = await reg.get("create_watchlist").handler({"name": "Tech"}, ctx)
     assert not result.is_error
+    assert result.output["status"] == "created"
     ctx.db.add.assert_called_once()
     ctx.db.commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_create_watchlist_is_idempotent_for_existing_name(ctx):
+    reg = build_builtin_registry()
+    existing = MagicMock()
+    existing.id = 7
+    existing.name = "Tech"
+    existing_query = MagicMock()
+    existing_query.filter.return_value.first.return_value = existing
+    ctx.db.query.return_value = existing_query
+
+    result = await reg.get("create_watchlist").handler({"name": " tech "}, ctx)
+    assert not result.is_error
+    assert result.output == {"id": 7, "name": "Tech", "status": "exists"}
+    ctx.db.add.assert_not_called()
+    ctx.db.commit.assert_not_called()
 
 
 @pytest.mark.asyncio
