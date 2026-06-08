@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import useChatStore from '../../stores/chatStore';
 import AttachmentChip from '../canvas/AttachmentChip';
 
@@ -43,7 +44,7 @@ export default function ChatMessageList() {
             <div className={`prose prose-sm max-w-none ${
                 msg.role === 'user' ? 'prose-invert' : ''
               }`}>
-              <ReactMarkdown>{msg.content}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
             </div>
 
             {/* Streaming cursor */}

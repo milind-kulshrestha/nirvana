@@ -57,6 +57,7 @@ class Tool:
     max_result_tokens: int = 4000
     display_name: str | None = None
     activity_template: str | None = None
+    render_hint: str | None = None   # "table" | "chart" | "quote_card" | "metric" | None
 
     def __post_init__(self):
         if self.display_name is None:

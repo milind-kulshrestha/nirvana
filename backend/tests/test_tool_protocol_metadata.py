@@ -56,3 +56,41 @@ class TestBuiltinToolsHaveMetadata:
             tool = reg.get(name)
             assert tool is not None
             assert tool.display_name != name, f"{name} should have a human-friendly display_name"
+
+
+class TestRenderHints:
+    def test_render_hint_defaults_none(self):
+        t = Tool(name="get_quote", description="Get quote", input_schema={},
+                 classification=ToolClassification.READ, handler=_noop)
+        assert t.render_hint is None
+
+    def test_render_hint_set(self):
+        t = Tool(name="get_quote", description="Get quote", input_schema={},
+                 classification=ToolClassification.READ, handler=_noop,
+                 render_hint="quote_card")
+        assert t.render_hint == "quote_card"
+
+    def test_api_schema_excludes_render_hint(self):
+        t = Tool(name="get_quote", description="Get quote", input_schema={},
+                 classification=ToolClassification.READ, handler=_noop,
+                 render_hint="quote_card")
+        assert "render_hint" not in t.to_api_schema()
+
+    def test_structured_tools_carry_hints(self):
+        from app.lib.agent.builtin_tools import build_builtin_registry
+        reg = build_builtin_registry()
+        expected = {
+            "query_market_data": "table",
+            "get_portfolio_positions": "table",
+            "get_watchlist_items": "table",
+            "get_price_history": "chart",
+            "get_quote": "quote_card",
+        }
+        for name, hint in expected.items():
+            assert reg.get(name).render_hint == hint, f"{name} should hint {hint}"
+
+    def test_unhinted_tool_is_none(self):
+        from app.lib.agent.builtin_tools import build_builtin_registry
+        reg = build_builtin_registry()
+        assert reg.get("get_watchlists").render_hint is None
+

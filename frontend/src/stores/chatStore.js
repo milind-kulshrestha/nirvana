@@ -274,7 +274,7 @@ const useChatStore = create((set, get) => ({
                           ...m,
                           toolCalls: (m.toolCalls || []).map((tc) =>
                             tc.tool === event.tool
-                              ? { ...tc, output: event.output, status: 'done' }
+                              ? { ...tc, output: event.output, status: 'done', render_hint: event.render_hint }
                               : tc
                           ),
                         }

@@ -756,11 +756,13 @@ class InvestmentAgent:
                     except (json.JSONDecodeError, KeyError):
                         pass
 
+                tool_def = self.registry.get(tool_name)
                 yield {
                     "type": "tool_result",
                     "tool": tool_name,
                     "output": result,
                     "tool_use_id": tool_use_id,
+                    "render_hint": getattr(tool_def, "render_hint", None),
                 }
 
             # Circuit breaker check after processing all tool calls

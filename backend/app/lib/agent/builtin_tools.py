@@ -842,6 +842,16 @@ def build_builtin_registry() -> ToolRegistry:
     # Build a lookup of name -> definition for input_schema/description
     defs = {d["name"]: d for d in TOOL_DEFINITIONS}
 
+    # Static per-tool render hints — drive typed artifact rendering in the canvas.
+    # "metric" is reserved in the vocabulary but emitted by no tool yet (P2/P3).
+    render_hints = {
+        "query_market_data": "table",
+        "get_portfolio_positions": "table",
+        "get_watchlist_items": "table",
+        "get_price_history": "chart",
+        "get_quote": "quote_card",
+    }
+
     # (name, handler, classification, display_name, activity_template) tuples
     tool_specs = [
         (
@@ -1019,6 +1029,7 @@ def build_builtin_registry() -> ToolRegistry:
                 handler=handler,
                 display_name=display,
                 activity_template=template,
+                render_hint=render_hints.get(name),
             )
         )
 
