@@ -296,11 +296,20 @@ function ThreadRow({ conversation, active, onSelect, collapsed }) {
     >
       <NavRow
         icon={MessageSquare}
-        label={conversation.title || 'Untitled'}
+        label={
+          <>
+            <span className="font-mono text-xs font-semibold mr-2">
+              {conversation.short_name || `C${conversation.id}`}
+            </span>
+            <span className="truncate text-muted-foreground">
+              {conversation.title || 'Untitled'}
+            </span>
+          </>
+        }
         active={active}
         onClick={onSelect}
         collapsed={collapsed}
-        title={conversation.title || 'Untitled'}
+        title={`${conversation.short_name || `C${conversation.id}`} — ${conversation.title || 'Untitled'}`}
       />
     </PinMenu>
   );
