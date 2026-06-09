@@ -226,6 +226,7 @@ INDEX idx_skills_is_system ON skills(is_system)
 account_number  VARCHAR  -- composite PK part 1
 symbol          VARCHAR  -- composite PK part 2
 account_name    VARCHAR
+account_type    VARCHAR          -- e.g. Roth IRA / Traditional IRA / 401(k) / Individual (fuzzy-matched)
 description     VARCHAR
 position_type   VARCHAR          -- stock / ETF / cash / mutual fund
 quantity        FLOAT
@@ -248,6 +249,7 @@ PRIMARY KEY (account_number, symbol)
 - No user FK — designed for desktop single-user mode
 - Composite PK enables delete+replace import: extract accounts from CSV → delete existing rows for those accounts → bulk insert
 - Supports importing from multiple brokerages without clobbering each other (keyed by account_number)
+- `account_type` (added 2026-06-07, migration `c4a1f2d3e5b6`) backs fuzzy account filtering in the portfolio routes and the `get_portfolio_positions` / `get_portfolio_summary` agent tools — see `app/lib/portfolio_match.py::resolve_accounts`
 
 ## SQLAlchemy Models
 

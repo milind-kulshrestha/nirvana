@@ -1,8 +1,27 @@
 # Project Status
 
-**Last Updated:** 2026-05-29
+**Last Updated:** 2026-06-08
 
-## Current Status: Agent Workspace Phase 7 (Complete)
+## Current Status: Portfolio Fuzzy Account Filtering (Complete)
+
+Portfolio positions now carry an `account_type` (Alembic `c4a1f2d3e5b6`), and
+both the portfolio routes and the `get_portfolio_positions` /
+`get_portfolio_summary` agent tools accept fuzzy `account_number` /
+`account_name` / `account_type` filters via `app/lib/portfolio_match.py::resolve_accounts`
+— natural-language references like "my Roth IRA" resolve to an account, and a
+no-match returns the candidate list so the agent can disambiguate. Landed on
+`main` (`7854bdf`) alongside a docs/tooling commit (`53abe4a`).
+
+### Verification (2026-06-08)
+- Backend: `pytest tests/test_portfolio_match.py tests/test_portfolio_routes.py tests/test_market_envelope_integration.py` — 47/47 pass
+- Frontend: `npx vitest run src/stores/portfolioStore.test.js` — 1/1 pass
+
+### Deferred to branch (not on main)
+- `feat/ui-and-logging-improvements` holds three unrelated threads from the same
+  working tree: conversation short-names (sidebar/topbar/log list), theme-aware
+  candlestick colors, and the WatchlistsNew sparkline overhaul.
+
+## Previous Status: Agent Workspace Phase 7 (Complete)
 
 All seven phases of the revised Agent Workspace plan
 (`docs/plans/2026-05-05-agent-workspace-revised.md`) are now landed on

@@ -6,6 +6,26 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+## [2026-06-08] - Portfolio Fuzzy Account Filtering
+
+### Added
+- **`account_type` column** on `portfolio_positions` (Alembic migration `c4a1f2d3e5b6`) — carried through the Fidelity CSV import (`portfolio_csv.py`) and the `PortfolioPosition` model.
+- **`app/lib/portfolio_match.py::resolve_accounts`** — fuzzy resolver over the distinct account list. Matches by account number (full or last-4 digits), account name, or account type, accepting natural-language references like "my Roth IRA", "brokerage", or "retirement". Returns matched account numbers plus the candidate list so callers can disambiguate.
+- **Fuzzy account filters on portfolio reads** — `GET /api/portfolio/positions` + `/summary` and the agent tools `get_portfolio_positions` / `get_portfolio_summary` now accept `account_number` / `account_name` / `account_type`. A no-match returns the available accounts so the agent can ask the user which one they meant.
+- **Frontend** — `portfolioStore.js` + `Portfolio.jsx` surface account type; new `portfolioStore.test.js`.
+
+### Changed
+- `builtin_tools.py` portfolio handlers refactored around shared `_distinct_accounts` / `_resolve_account_filter` helpers; tool schemas in `tools.py` document the new fuzzy filter params.
+
+### Verified
+- `pytest tests/test_portfolio_match.py tests/test_portfolio_routes.py tests/test_market_envelope_integration.py` — 47 pass
+- `npx vitest run src/stores/portfolioStore.test.js` — 1 pass
+
+### Docs / Tooling (separate commit)
+- Added agent log-analysis skills, the generated `.codesight/` codebase map, AI-assistant configs (`AGENTS.md`, `codex.md`, `.cursorrules`, copilot/windsurf), `docs/` Harness wiki + plans + Exa guide, and `scripts/`. Gitignored the live nested git worktree.
+
+> Note: three unrelated UI/logging threads from the same working tree (conversation short-names, theme-aware candlestick colors, WatchlistsNew sparkline overhaul) were split onto branch `feat/ui-and-logging-improvements` and are **not** on `main`.
+
 ## [2026-05-29] - Agent Workspace Phase 7 (Settings, Starters, Send-to-AI)
 
 ### Added
