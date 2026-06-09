@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Now What — {{project_name}}</title>
+<!--
+  NOW-WHAT report template
+  ========================
+  Single self-contained HTML doc. Email-safe: styles are written
+  in both a <style> block (for preview) AND inlined on key
+  elements (for mail clients that strip <style>).
+
+  Placeholders use {{double_braces}}. See the companion
+  `now-what.md` for the full list and population rules.
+
+  Sections are conditional. To omit a section, delete the whole
+  <tr data-section="..."> row. To repeat a row (e.g. an action
+  item, a file row, a risk), duplicate the marked <tr> inside
+  the repeating block.
+-->
+<style>
+  /* Nirvana tokens — inlined so the file is self-contained */
+  :root {
+    --bg:        #fafafa;
+    --card:      #ffffff;
+    --fg:        #161616;
+    --muted-fg:  #7a7a7a;
+    --muted:     #f5f5f5;
+    --border:    #e8e8e8;
+    --primary:   #f59e0b;
+    --primary-fg:#1a1205;
+    --success:   #34c759;
+    --destructive:#ff3b30;
+    --warning:   #ff9500;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Monaco, Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "San Francisco", "Helvetica Neue", sans-serif;
+  }
+  body { margin:0; background:#f0f0f0; font-family: var(--sans); color: var(--fg); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .micro { font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted-fg); }
+  /* Print: drop the gray page bg so the report fills the sheet */
+  @media print {
+    body { background: #fff; }
+    .wrap { box-shadow: none !important; border:0 !important; }
+  }
+</style>
+</head>
+<body style="margin:0; background:#f0f0f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color:#161616;">
+
+<!-- Email preheader (hidden, shown as preview text in inbox) -->
+<div style="display:none; max-height:0; overflow:hidden; opacity:0; color:transparent;">
+  {{summary_current_focus}} — next: {{summary_next_action}}
+</div>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f0f0f0; padding:32px 16px;">
+  <tr><td align="center">
+
+    <table class="wrap" role="presentation" width="720" cellpadding="0" cellspacing="0" border="0"
+           style="width:720px; max-width:100%; background:#ffffff; border:1px solid #e8e8e8; border-radius:8px; box-shadow:0 1px 2px 0 rgba(0,0,0,0.04);">
+
+      <!-- ============================================================ -->
+      <!-- HEADER                                                       -->
+      <!-- ============================================================ -->
+      <tr>
+        <td style="padding:24px 32px 20px 32px; border-bottom:1px solid #e8e8e8;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td style="vertical-align:middle;">
+                <div style="display:inline-block; width:28px; height:28px; background:#f59e0b; border-radius:6px; text-align:center; line-height:28px; font-weight:700; color:#1a1205; font-size:15px; vertical-align:middle;">N</div>
+                <span style="display:inline-block; margin-left:10px; font-weight:700; letter-spacing:-0.01em; font-size:16px; vertical-align:middle;">{{project_name}}</span>
+                <span style="display:inline-block; margin-left:10px; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a; background:#f5f5f5; border-radius:999px; vertical-align:middle;">Now What</span>
+              </td>
+              <td align="right" style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:11px; color:#7a7a7a; vertical-align:middle;">
+                {{report_timestamp}}
+              </td>
+            </tr>
+          </table>
+
+          <!-- Status strip -->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;">
+            <tr>
+              <td style="padding-right:16px; width:33%;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Branch</div>
+                <div style="margin-top:4px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:13px; font-weight:600; color:#161616;">{{git_branch}}</div>
+              </td>
+              <td style="padding-right:16px; width:33%;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">vs. main</div>
+                <div style="margin-top:4px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:13px; font-weight:600; color:#161616;">
+                  <span style="color:#34c759;">+{{commits_ahead}}</span>
+                  <span style="color:#7a7a7a;"> / </span>
+                  <span style="color:#ff3b30;">−{{commits_behind}}</span>
+                </div>
+              </td>
+              <td style="width:34%;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Working tree</div>
+                <div style="margin-top:4px;">
+                  <span style="display:inline-block; padding:3px 8px; font-size:11px; font-weight:600; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:{{tree_state_bg}}; color:{{tree_state_fg}};">{{tree_state}}</span>
+                </div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- 30-SECOND SUMMARY                                            -->
+      <!-- ============================================================ -->
+      <tr data-section="summary">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">30-second summary</div>
+          <h1 style="margin:10px 0 0 0; font-size:22px; font-weight:700; letter-spacing:-0.01em; line-height:1.3; color:#161616;">
+            {{summary_headline}}
+          </h1>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px; border:1px solid #e8e8e8; border-radius:8px;">
+            <tr>
+              <td style="padding:14px 16px; border-bottom:1px solid #e8e8e8;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Current focus</div>
+                <div style="margin-top:4px; font-size:14px; line-height:1.45; color:#161616;">{{summary_current_focus}}</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:14px 16px;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Next best action</div>
+                <div style="margin-top:4px; font-size:14px; line-height:1.45; color:#161616;">{{summary_next_action}}</div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- BIG PICTURE PLAN                                             -->
+      <!-- ============================================================ -->
+      <tr data-section="plan">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Big picture plan</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">
+            <tr>
+              <td style="width:50%; padding-right:8px; vertical-align:top;">
+                <div style="padding:14px 16px; background:#fef6e7; border:1px solid #f5e3b3; border-radius:8px;">
+                  <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#8a5a00;">Current phase</div>
+                  <div style="margin-top:6px; font-size:16px; font-weight:700; color:#161616;">{{current_phase}}</div>
+                  <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.45;">{{current_phase_progress}}</div>
+                </div>
+              </td>
+              <td style="width:50%; padding-left:8px; vertical-align:top;">
+                <div style="padding:14px 16px; background:#ffffff; border:1px solid #e8e8e8; border-radius:8px;">
+                  <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Next phase</div>
+                  <div style="margin-top:6px; font-size:16px; font-weight:700; color:#161616;">{{next_phase}}</div>
+                  <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.45;">{{next_phase_goal}}</div>
+                </div>
+              </td>
+            </tr>
+          </table>
+
+          <div style="margin-top:16px; padding:14px 16px; background:#f5f5f5; border-radius:8px;">
+            <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Success criteria</div>
+            <div style="margin-top:6px; font-size:13px; line-height:1.5; color:#161616;">{{success_criteria}}</div>
+          </div>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- RECOMMENDED NEXT ACTIONS (ranked)                            -->
+      <!-- ============================================================ -->
+      <tr data-section="actions">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Recommended next actions</div>
+
+          <!-- Repeat the <tr data-row="action"> block for each action (rank 1..N). -->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
+
+            <tr data-row="action">
+              <td style="padding:14px 0; border-bottom:1px solid #e8e8e8; vertical-align:top;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td width="32" style="vertical-align:top;">
+                      <div style="width:24px; height:24px; border-radius:6px; background:#f59e0b; color:#1a1205; font-weight:700; font-size:12px; text-align:center; line-height:24px; font-family:'IBM Plex Mono', ui-monospace, monospace;">1</div>
+                    </td>
+                    <td style="vertical-align:top; padding-left:4px;">
+                      <div style="font-size:14px; font-weight:600; color:#161616; line-height:1.4;">{{action_1_title}}</div>
+                      <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.5;">{{action_1_detail}}</div>
+                      <div style="margin-top:8px;">
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#fef6e7; color:#8a5a00;">{{action_1_effort}}</span>
+                        <span style="display:inline-block; margin-left:6px; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">{{action_1_tag}}</span>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr data-row="action">
+              <td style="padding:14px 0; border-bottom:1px solid #e8e8e8; vertical-align:top;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td width="32" style="vertical-align:top;">
+                      <div style="width:24px; height:24px; border-radius:6px; background:#f5f5f5; color:#161616; font-weight:700; font-size:12px; text-align:center; line-height:24px; font-family:'IBM Plex Mono', ui-monospace, monospace;">2</div>
+                    </td>
+                    <td style="vertical-align:top; padding-left:4px;">
+                      <div style="font-size:14px; font-weight:600; color:#161616; line-height:1.4;">{{action_2_title}}</div>
+                      <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.5;">{{action_2_detail}}</div>
+                      <div style="margin-top:8px;">
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">{{action_2_effort}}</span>
+                        <span style="display:inline-block; margin-left:6px; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">{{action_2_tag}}</span>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr data-row="action">
+              <td style="padding:14px 0; vertical-align:top;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td width="32" style="vertical-align:top;">
+                      <div style="width:24px; height:24px; border-radius:6px; background:#f5f5f5; color:#161616; font-weight:700; font-size:12px; text-align:center; line-height:24px; font-family:'IBM Plex Mono', ui-monospace, monospace;">3</div>
+                    </td>
+                    <td style="vertical-align:top; padding-left:4px;">
+                      <div style="font-size:14px; font-weight:600; color:#161616; line-height:1.4;">{{action_3_title}}</div>
+                      <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.5;">{{action_3_detail}}</div>
+                      <div style="margin-top:8px;">
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">{{action_3_effort}}</span>
+                        <span style="display:inline-block; margin-left:6px; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">{{action_3_tag}}</span>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- IMPACTED FILES                                               -->
+      <!-- ============================================================ -->
+      <tr data-section="files">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Impacted files — expected next phase</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px; border:1px solid #e8e8e8; border-radius:8px; overflow:hidden;">
+            <tr style="background:#fafafa;">
+              <td style="padding:8px 14px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a; border-bottom:1px solid #e8e8e8;">File / Area</td>
+              <td style="padding:8px 14px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a; border-bottom:1px solid #e8e8e8; width:100px;">Action</td>
+              <td style="padding:8px 14px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a; border-bottom:1px solid #e8e8e8;">Why</td>
+            </tr>
+
+            <!-- Repeat <tr data-row="file"> for each file row. -->
+            <tr data-row="file">
+              <td style="padding:10px 14px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px; color:#161616; border-bottom:1px solid #f0f0f0; vertical-align:top;">{{file_1_path}}</td>
+              <td style="padding:10px 14px; border-bottom:1px solid #f0f0f0; vertical-align:top;">
+                <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:{{file_1_action_bg}}; color:{{file_1_action_fg}};">{{file_1_action}}</span>
+              </td>
+              <td style="padding:10px 14px; font-size:13px; color:#525252; line-height:1.45; border-bottom:1px solid #f0f0f0; vertical-align:top;">{{file_1_why}}</td>
+            </tr>
+            <tr data-row="file">
+              <td style="padding:10px 14px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px; color:#161616; border-bottom:1px solid #f0f0f0; vertical-align:top;">{{file_2_path}}</td>
+              <td style="padding:10px 14px; border-bottom:1px solid #f0f0f0; vertical-align:top;">
+                <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:{{file_2_action_bg}}; color:{{file_2_action_fg}};">{{file_2_action}}</span>
+              </td>
+              <td style="padding:10px 14px; font-size:13px; color:#525252; line-height:1.45; border-bottom:1px solid #f0f0f0; vertical-align:top;">{{file_2_why}}</td>
+            </tr>
+            <tr data-row="file">
+              <td style="padding:10px 14px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px; color:#161616; vertical-align:top;">{{file_3_path}}</td>
+              <td style="padding:10px 14px; vertical-align:top;">
+                <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:{{file_3_action_bg}}; color:{{file_3_action_fg}};">{{file_3_action}}</span>
+              </td>
+              <td style="padding:10px 14px; font-size:13px; color:#525252; line-height:1.45; vertical-align:top;">{{file_3_why}}</td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- RISKS / BLOCKERS / OPEN QUESTIONS                            -->
+      <!-- ============================================================ -->
+      <tr data-section="risks">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Risks, blockers &amp; open questions</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
+
+            <!-- Repeat <tr data-row="risk"> for each risk. severity controls the left bar + chip color. -->
+            <tr data-row="risk">
+              <td style="padding:0 0 12px 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e8e8e8; border-left:3px solid {{risk_1_severity_color}}; border-radius:6px;">
+                  <tr>
+                    <td style="padding:12px 14px;">
+                      <div>
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:{{risk_1_severity_bg}}; color:{{risk_1_severity_fg}};">{{risk_1_severity}}</span>
+                        <span style="display:inline-block; margin-left:8px; font-size:14px; font-weight:600; color:#161616;">{{risk_1_title}}</span>
+                      </div>
+                      <div style="margin-top:6px; font-size:13px; color:#525252; line-height:1.5;">{{risk_1_detail}}</div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr data-row="risk">
+              <td style="padding:0 0 12px 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e8e8e8; border-left:3px solid {{risk_2_severity_color}}; border-radius:6px;">
+                  <tr>
+                    <td style="padding:12px 14px;">
+                      <div>
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:{{risk_2_severity_bg}}; color:{{risk_2_severity_fg}};">{{risk_2_severity}}</span>
+                        <span style="display:inline-block; margin-left:8px; font-size:14px; font-weight:600; color:#161616;">{{risk_2_title}}</span>
+                      </div>
+                      <div style="margin-top:6px; font-size:13px; color:#525252; line-height:1.5;">{{risk_2_detail}}</div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- RECENT COMMITS (intent)                                      -->
+      <!-- ============================================================ -->
+      <tr data-section="commits">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Recent intent — last 5 commits</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px;">
+            <!-- Repeat <tr data-row="commit"> per commit. Newest first. -->
+            <tr data-row="commit">
+              <td style="padding:10px 14px; border-bottom:1px solid #e8e8e8; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">{{commit_1_sha}}</span>
+                <span style="color:#161616; margin-left:10px;">{{commit_1_message}}</span>
+              </td>
+            </tr>
+            <tr data-row="commit">
+              <td style="padding:10px 14px; border-bottom:1px solid #e8e8e8; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">{{commit_2_sha}}</span>
+                <span style="color:#161616; margin-left:10px;">{{commit_2_message}}</span>
+              </td>
+            </tr>
+            <tr data-row="commit">
+              <td style="padding:10px 14px; border-bottom:1px solid #e8e8e8; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">{{commit_3_sha}}</span>
+                <span style="color:#161616; margin-left:10px;">{{commit_3_message}}</span>
+              </td>
+            </tr>
+            <tr data-row="commit">
+              <td style="padding:10px 14px; border-bottom:1px solid #e8e8e8; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">{{commit_4_sha}}</span>
+                <span style="color:#161616; margin-left:10px;">{{commit_4_message}}</span>
+              </td>
+            </tr>
+            <tr data-row="commit">
+              <td style="padding:10px 14px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">{{commit_5_sha}}</span>
+                <span style="color:#161616; margin-left:10px;">{{commit_5_message}}</span>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- DIFF STAT                                                    -->
+      <!-- ============================================================ -->
+      <tr data-section="diff">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Uncommitted changes</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
+            <tr>
+              <td style="padding-right:8px; width:33%;">
+                <div style="padding:14px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px; text-align:center;">
+                  <div style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:22px; font-weight:700; color:#161616;">{{files_changed_count}}</div>
+                  <div style="margin-top:2px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Files</div>
+                </div>
+              </td>
+              <td style="padding:0 8px; width:33%;">
+                <div style="padding:14px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px; text-align:center;">
+                  <div style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:22px; font-weight:700; color:#34c759;">+{{lines_added}}</div>
+                  <div style="margin-top:2px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Added</div>
+                </div>
+              </td>
+              <td style="padding-left:8px; width:34%;">
+                <div style="padding:14px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px; text-align:center;">
+                  <div style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:22px; font-weight:700; color:#ff3b30;">−{{lines_removed}}</div>
+                  <div style="margin-top:2px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Removed</div>
+                </div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- WHAT I LOOKED AT (transparency footer)                       -->
+      <!-- ============================================================ -->
+      <tr data-section="evidence">
+        <td style="padding:28px 32px 32px 32px;">
+          <div style="padding:16px 18px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px;">
+            <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">What I looked at</div>
+            <div style="margin-top:10px; font-size:12px; color:#525252; line-height:1.6;">
+              <div><span style="color:#161616; font-weight:600;">Git:</span> {{evidence_git}}</div>
+              <div style="margin-top:4px;"><span style="color:#161616; font-weight:600;">Plan sources:</span> {{evidence_plan_sources}}</div>
+              <div style="margin-top:4px;"><span style="color:#161616; font-weight:600;">Files skimmed:</span> <span style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:11px;">{{evidence_files_skimmed}}</span></div>
+              <div style="margin-top:4px;"><span style="color:#161616; font-weight:600;">TODO/FIXME hits:</span> {{evidence_todo_hits}}</div>
+            </div>
+          </div>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- FOOTER                                                       -->
+      <!-- ============================================================ -->
+      <tr>
+        <td style="padding:18px 32px; border-top:1px solid #e8e8e8; background:#fafafa; border-radius:0 0 8px 8px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td style="font-size:11px; color:#7a7a7a;">
+                Generated by <span style="font-family:'IBM Plex Mono', ui-monospace, monospace; color:#161616;">/now-what</span> · {{project_name}}
+              </td>
+              <td align="right" style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:11px; color:#7a7a7a;">
+                {{git_short_sha}}
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+    </table>
+
+  </td></tr>
+</table>
+
+</body>
+</html>

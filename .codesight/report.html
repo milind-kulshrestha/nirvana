@@ -1,0 +1,1246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>nirvana — codesight report</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0a0a0f;--card:#12121a;--border:#1e1e2e;--text:#e0e0e8;--muted:#6b6b80;--accent:#6366f1;--accent2:#22d3ee;--green:#22c55e;--orange:#f59e0b;--red:#ef4444;--pink:#ec4899}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:2rem;max-width:1400px;margin:0 auto;line-height:1.6}
+h1{font-size:2.5rem;font-weight:800;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:.25rem}
+.subtitle{color:var(--muted);font-size:1rem;margin-bottom:2rem}
+.stack-badge{display:inline-block;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:2px 10px;font-size:.85rem;color:var(--accent2);margin:0 4px 4px 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem;margin:2rem 0}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:1.25rem;text-align:center}
+.stat-value{font-size:2rem;font-weight:800;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.stat-label{color:var(--muted);font-size:.85rem;margin-top:.25rem}
+.token-hero{background:linear-gradient(135deg,#1a1a2e,#16213e);border:1px solid var(--accent);border-radius:16px;padding:2rem;margin:2rem 0;text-align:center}
+.token-saved{font-size:3rem;font-weight:900;color:var(--green)}
+.token-detail{color:var(--muted);font-size:.9rem;margin-top:.5rem}
+.section{margin:2.5rem 0}
+.section h2{font-size:1.4rem;font-weight:700;margin-bottom:1rem;padding-bottom:.5rem;border-bottom:1px solid var(--border)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:1rem;transition:border-color .2s}
+.card:hover{border-color:var(--accent)}
+.card-title{font-weight:700;font-size:1rem;margin-bottom:.5rem}
+.card-meta{color:var(--muted);font-size:.8rem}
+.tag{display:inline-block;background:rgba(99,102,241,.15);color:var(--accent);border-radius:4px;padding:1px 6px;font-size:.75rem;margin:1px}
+.tag-auth{background:rgba(239,68,68,.15);color:var(--red)}
+.tag-db{background:rgba(34,211,238,.15);color:var(--accent2)}
+.tag-ai{background:rgba(236,72,153,.15);color:var(--pink)}
+.tag-payment{background:rgba(245,158,11,.15);color:var(--orange)}
+.tag-email{background:rgba(34,197,94,.15);color:var(--green)}
+.tag-queue{background:rgba(168,85,247,.15);color:#a855f7}
+.tag-cache{background:rgba(245,158,11,.15);color:var(--orange)}
+.method{font-weight:700;font-size:.8rem;padding:2px 6px;border-radius:4px;margin-right:6px}
+.method-GET{background:rgba(34,197,94,.2);color:var(--green)}
+.method-POST{background:rgba(99,102,241,.2);color:var(--accent)}
+.method-PUT{background:rgba(245,158,11,.2);color:var(--orange)}
+.method-PATCH{background:rgba(245,158,11,.2);color:var(--orange)}
+.method-DELETE{background:rgba(239,68,68,.2);color:var(--red)}
+.method-ALL{background:rgba(107,107,128,.2);color:var(--muted)}
+.route-path{font-family:'Fira Code',monospace;font-size:.9rem}
+.route-contract{color:var(--muted);font-size:.8rem;font-style:italic;margin-left:.5rem}
+.field{display:flex;gap:.5rem;padding:3px 0;font-size:.9rem}
+.field-name{font-family:monospace;color:var(--accent2)}
+.field-type{color:var(--muted);font-family:monospace}
+.field-flags{display:flex;gap:3px}
+.flag{font-size:.7rem;padding:0 4px;border-radius:3px;background:rgba(99,102,241,.1);color:var(--accent)}
+.flag-pk{background:rgba(245,158,11,.2);color:var(--orange)}
+.flag-fk{background:rgba(34,211,238,.2);color:var(--accent2)}
+.flag-unique{background:rgba(236,72,153,.2);color:var(--pink)}
+.hot-bar{height:8px;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:4px;margin-top:4px}
+.component-props{color:var(--muted);font-size:.85rem}
+.badge-client{background:rgba(34,197,94,.15);color:var(--green);font-size:.75rem;padding:1px 6px;border-radius:4px}
+.badge-server{background:rgba(99,102,241,.15);color:var(--accent);font-size:.75rem;padding:1px 6px;border-radius:4px}
+.env-required{color:var(--red);font-weight:600;font-size:.8rem}
+.env-default{color:var(--green);font-size:.8rem}
+.footer{text-align:center;color:var(--muted);margin-top:4rem;padding-top:2rem;border-top:1px solid var(--border);font-size:.85rem}
+.footer a{color:var(--accent);text-decoration:none}
+table{width:100%;border-collapse:collapse}
+table td,table th{padding:8px 12px;text-align:left;border-bottom:1px solid var(--border);font-size:.9rem}
+table th{color:var(--muted);font-size:.8rem;font-weight:600;text-transform:uppercase}
+</style>
+</head>
+<body>
+
+<h1>nirvana</h1>
+<div class="subtitle">AI Context Map — generated by codesight</div>
+
+<div>
+<span class="stack-badge">fastapi</span>
+<span class="stack-badge">sqlalchemy</span>
+<span class="stack-badge">react</span>
+<span class="stack-badge">python</span>
+<span class="stack-badge">monorepo</span>
+</div>
+
+<div class="token-hero">
+  <div class="token-saved">~50,742 tokens saved</div>
+  <div class="token-detail">
+    Output: 4,248 tokens — Exploration cost without codesight: ~54,990 tokens — 262 files scanned
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="stat-value">46</div><div class="stat-label">Routes</div></div>
+  <div class="stat"><div class="stat-value">11</div><div class="stat-label">Models</div></div>
+  <div class="stat"><div class="stat-value">40</div><div class="stat-label">Components</div></div>
+  <div class="stat"><div class="stat-value">7</div><div class="stat-label">Libraries</div></div>
+  <div class="stat"><div class="stat-value">12</div><div class="stat-label">Env Vars</div></div>
+  <div class="stat"><div class="stat-value">5</div><div class="stat-label">Middleware</div></div>
+  <div class="stat"><div class="stat-value">103</div><div class="stat-label">Import Links</div></div>
+</div>
+
+
+<div class="section">
+<h2>Routes</h2>
+<table>
+<tr><th>Method</th><th>Path</th><th>Contract</th><th>Tags</th><th>File</th></tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/ <span class="route-contract">params: </span></td>
+  <td></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/main.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/health <span class="route-contract">params: </span></td>
+  <td></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/main.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/register <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: RegisterRequest</span><span class="route-contract">out: UserResponse</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/auth.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/login <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: RegisterRequest</span><span class="route-contract">out: UserResponse</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/auth.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/logout <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: RegisterRequest</span><span class="route-contract">out: UserResponse</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/auth.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/me <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Use</span><span class="route-contract">out: UserResponse</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/auth.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/conversations <span class="route-contract">params: </span></td>
+  <td></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/chat.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/conversations <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Use</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/chat.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/conversations/{conversation_id}/messages <span class="route-contract">params: conversation_id</span></td>
+  <td></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/chat.py</td>
+</tr>
+<tr>
+  <td><span class="method method-DELETE">DELETE</span></td>
+  <td class="route-path">/conversations/{conversation_id} <span class="route-contract">params: conversation_id</span></td>
+  <td></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/chat.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/send <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Use</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/chat.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/actions/{action_id}/confirm <span class="route-contract">params: action_id</span></td>
+  <td><span class="route-contract">in: Use</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/chat.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/actions/{action_id}/reject <span class="route-contract">params: action_id</span></td>
+  <td><span class="route-contract">in: Use</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/chat.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/actions/pending <span class="route-contract">params: </span></td>
+  <td></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/chat.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/snapshot <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Use</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/etf.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/refresh <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Sessio</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/etf.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/holdings/{symbol} <span class="route-contract">params: symbol</span></td>
+  <td><span class="route-contract">in: Use</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/etf.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/custom <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Use</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/etf.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/custom/{symbol} <span class="route-contract">params: symbol</span></td>
+  <td><span class="route-contract">in: Sessio</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/etf.py</td>
+</tr>
+<tr>
+  <td><span class="method method-DELETE">DELETE</span></td>
+  <td class="route-path">/custom/{symbol} <span class="route-contract">params: symbol</span></td>
+  <td></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-cache">cache</span></td>
+  <td class="card-meta">backend/app/routes/etf.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/movers <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: st</span><span class="route-contract">out: MarketMoversResponse</span></td>
+  <td></td>
+  <td class="card-meta">backend/app/routes/market.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/calendar <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: st</span><span class="route-contract">out: MarketMoversResponse</span></td>
+  <td></td>
+  <td class="card-meta">backend/app/routes/market.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/import <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: UploadFile</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-upload">upload</span></td>
+  <td class="card-meta">backend/app/routes/portfolio.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/positions <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Sessio</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-upload">upload</span></td>
+  <td class="card-meta">backend/app/routes/portfolio.py</td>
+</tr>
+<tr>
+  <td><span class="method method-DELETE">DELETE</span></td>
+  <td class="route-path">/positions <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Sessio</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span><span class="tag tag-upload">upload</span></td>
+  <td class="card-meta">backend/app/routes/portfolio.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/api/securities/{symbol} <span class="route-contract">params: symbol</span></td>
+  <td><span class="route-contract">out: SecurityResponse</span></td>
+  <td></td>
+  <td class="card-meta">backend/app/routes/securities.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/api/securities/{symbol}/insider-trades <span class="route-contract">params: symbol</span></td>
+  <td><span class="route-contract">out: SecurityResponse</span></td>
+  <td></td>
+  <td class="card-meta">backend/app/routes/securities.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/api/securities/{symbol}/fundamentals <span class="route-contract">params: symbol</span></td>
+  <td><span class="route-contract">out: SecurityResponse</span></td>
+  <td></td>
+  <td class="card-meta">backend/app/routes/securities.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/api/securities/{symbol}/earnings <span class="route-contract">params: symbol</span></td>
+  <td><span class="route-contract">out: SecurityResponse</span></td>
+  <td></td>
+  <td class="card-meta">backend/app/routes/securities.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/api/securities/{symbol}/analyst <span class="route-contract">params: symbol</span></td>
+  <td><span class="route-contract">out: SecurityResponse</span></td>
+  <td></td>
+  <td class="card-meta">backend/app/routes/securities.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/api/securities/{symbol}/valuation <span class="route-contract">params: symbol</span></td>
+  <td><span class="route-contract">out: SecurityResponse</span></td>
+  <td></td>
+  <td class="card-meta">backend/app/routes/securities.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/api/settings <span class="route-contract">params: </span></td>
+  <td></td>
+  <td><span class="tag tag-db">db</span><span class="tag tag-ai">ai</span></td>
+  <td class="card-meta">backend/app/routes/settings.py</td>
+</tr>
+<tr>
+  <td><span class="method method-PUT">PUT</span></td>
+  <td class="route-path">/api/settings <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: UpdateSettingsRequest</span></td>
+  <td><span class="tag tag-db">db</span><span class="tag tag-ai">ai</span></td>
+  <td class="card-meta">backend/app/routes/settings.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/api/settings/models <span class="route-contract">params: </span></td>
+  <td></td>
+  <td><span class="tag tag-db">db</span><span class="tag tag-ai">ai</span></td>
+  <td class="card-meta">backend/app/routes/settings.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/api/settings/status <span class="route-contract">params: </span></td>
+  <td></td>
+  <td><span class="tag tag-db">db</span><span class="tag tag-ai">ai</span></td>
+  <td class="card-meta">backend/app/routes/settings.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/system <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Use</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/skills.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/{name} <span class="route-contract">params: name</span></td>
+  <td><span class="route-contract">in: Use</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/skills.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/ <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: CreateSkillRequest</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/skills.py</td>
+</tr>
+<tr>
+  <td><span class="method method-PUT">PUT</span></td>
+  <td class="route-path">/{skill_id} <span class="route-contract">params: skill_id</span></td>
+  <td></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/skills.py</td>
+</tr>
+<tr>
+  <td><span class="method method-DELETE">DELETE</span></td>
+  <td class="route-path">/{skill_id} <span class="route-contract">params: skill_id</span></td>
+  <td></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/skills.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path"> <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: Use</span><span class="route-contract">out: list</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/watchlists.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path"> <span class="route-contract">params: </span></td>
+  <td><span class="route-contract">in: CreateWatchlistRequest</span><span class="route-contract">out: list</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/watchlists.py</td>
+</tr>
+<tr>
+  <td><span class="method method-DELETE">DELETE</span></td>
+  <td class="route-path">/{watchlist_id} <span class="route-contract">params: watchlist_id</span></td>
+  <td><span class="route-contract">out: list</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/watchlists.py</td>
+</tr>
+<tr>
+  <td><span class="method method-GET">GET</span></td>
+  <td class="route-path">/{watchlist_id}/items <span class="route-contract">params: watchlist_id</span></td>
+  <td><span class="route-contract">in: Use</span><span class="route-contract">out: list</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/watchlists.py</td>
+</tr>
+<tr>
+  <td><span class="method method-POST">POST</span></td>
+  <td class="route-path">/{watchlist_id}/items <span class="route-contract">params: watchlist_id</span></td>
+  <td><span class="route-contract">in: CreateWatchlistRequest</span><span class="route-contract">out: list</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/watchlists.py</td>
+</tr>
+<tr>
+  <td><span class="method method-DELETE">DELETE</span></td>
+  <td class="route-path">/{watchlist_id}/items/{item_id} <span class="route-contract">params: watchlist_id, item_id</span></td>
+  <td><span class="route-contract">out: list</span></td>
+  <td><span class="tag tag-auth">auth</span><span class="tag tag-db">db</span></td>
+  <td class="card-meta">backend/app/routes/watchlists.py</td>
+</tr>
+</table>
+</div>
+
+
+<div class="section">
+<h2>Schema</h2>
+<div class="grid">
+<div class="card">
+  <div class="card-title">Conversation <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">user_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">title</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">created_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">updated_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">session_memory</span>
+    <span class="field-type">JSON</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span><span class="flag flag-default">default</span></span>
+  </div>
+  <div class="card-meta" style="margin-top:6px">Relations: user: User, messages: Message, memory_facts: MemoryFact, pending_actions: PendingAction</div>
+</div>
+<div class="card">
+  <div class="card-title">EtfCustomSymbol <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">symbol</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">added_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+  
+</div>
+<div class="card">
+  <div class="card-title">MemoryFact <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">user_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">conversation_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span><span class="flag flag-nullable">nullable</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">fact_type</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">content</span>
+    <span class="field-type">Text</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">confidence</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">created_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">expires_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+  <div class="card-meta" style="margin-top:6px">Relations: user: User, conversation: Conversation</div>
+</div>
+<div class="card">
+  <div class="card-title">Message <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">conversation_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">role</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">content</span>
+    <span class="field-type">Text</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">metadata_json</span>
+    <span class="field-type">JSON</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">created_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+  <div class="card-meta" style="margin-top:6px">Relations: conversation: Conversation</div>
+</div>
+<div class="card">
+  <div class="card-title">PendingAction <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">user_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">conversation_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">action_type</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">action_payload</span>
+    <span class="field-type">JSON</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">status</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">created_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">resolved_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+  <div class="card-meta" style="margin-top:6px">Relations: user: User, conversation: Conversation</div>
+</div>
+<div class="card">
+  <div class="card-title">PortfolioPosition <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">account_number</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">symbol</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">account_name</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">description</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">position_type</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">quantity</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">avg_cost_basis</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">cost_basis_total</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">broker_price</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">broker_price_change</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">current_value</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">today_gain_loss_dollar</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">today_gain_loss_pct</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">total_gain_loss_dollar</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">total_gain_loss_pct</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">percent_of_account</span>
+    <span class="field-type">Float</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">imported_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+  
+</div>
+<div class="card">
+  <div class="card-title">Skill <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">user_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">name</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">description</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">content</span>
+    <span class="field-type">Text</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">is_active</span>
+    <span class="field-type">Boolean</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">created_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">updated_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+  <div class="card-meta" style="margin-top:6px">Relations: user: User</div>
+</div>
+<div class="card">
+  <div class="card-title">StateLog <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">user_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">conversation_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">action_type</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">before_json</span>
+    <span class="field-type">JSON</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">after_json</span>
+    <span class="field-type">JSON</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">applied_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">pending_action_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-nullable">nullable</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">source</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+  
+</div>
+<div class="card">
+  <div class="card-title">User <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">email</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"><span class="flag flag-unique">unique</span><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">password_hash</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">created_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">updated_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">ai_memory_enabled</span>
+    <span class="field-type">Boolean</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+  <div class="card-meta" style="margin-top:6px">Relations: watchlists: Watchlist, conversations: Conversation, memory_facts: MemoryFact, pending_actions: PendingAction, skills: Skill</div>
+</div>
+<div class="card">
+  <div class="card-title">Watchlist <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">user_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">name</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">created_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">updated_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+  <div class="card-meta" style="margin-top:6px">Relations: user: User, items: WatchlistItem</div>
+</div>
+<div class="card">
+  <div class="card-title">WatchlistItem <span class="card-meta">sqlalchemy</span></div>
+  <div class="field">
+    <span class="field-name">id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-pk">pk</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">watchlist_id</span>
+    <span class="field-type">Integer</span>
+    <span class="field-flags"><span class="flag flag-fk">fk</span><span class="flag flag-index">index</span></span>
+  </div>
+<div class="field">
+    <span class="field-name">symbol</span>
+    <span class="field-type">String</span>
+    <span class="field-flags"></span>
+  </div>
+<div class="field">
+    <span class="field-name">added_at</span>
+    <span class="field-type">DateTime</span>
+    <span class="field-flags"><span class="flag flag-default">default</span></span>
+  </div>
+  <div class="card-meta" style="margin-top:6px">Relations: watchlist: Watchlist</div>
+</div>
+</div>
+</div>
+
+
+<div class="section">
+<h2>Components</h2>
+<div class="grid">
+<div class="card">
+  <div class="card-title">ProtectedRoute </div>
+  
+  <div class="card-meta">frontend/src/App.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">AnalystCoverage </div>
+  <div class="component-props">props: data, currentPrice</div>
+  <div class="card-meta">frontend/src/components/AnalystCoverage.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">CalendarWidget </div>
+  <div class="component-props">props: watchlistSymbols, filterMode</div>
+  <div class="card-meta">frontend/src/components/CalendarWidget.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">CandlestickChart </div>
+  <div class="component-props">props: symbol, ohlcv</div>
+  <div class="card-meta">frontend/src/components/CandlestickChart.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">CommandPalette </div>
+  
+  <div class="card-meta">frontend/src/components/CommandPalette.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">Earnings </div>
+  <div class="component-props">props: data</div>
+  <div class="card-meta">frontend/src/components/Earnings.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">EstimatesBadge </div>
+  <div class="component-props">props: estimates, currentPrice</div>
+  <div class="card-meta">frontend/src/components/EstimatesBadge.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">Fundamentals </div>
+  <div class="component-props">props: data</div>
+  <div class="card-meta">frontend/src/components/Fundamentals.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">InsiderTrades </div>
+  <div class="component-props">props: data</div>
+  <div class="card-meta">frontend/src/components/InsiderTrades.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">OnboardingWizard </div>
+  <div class="component-props">props: missingKeys, onComplete</div>
+  <div class="card-meta">frontend/src/components/OnboardingWizard.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">PerformanceTiles </div>
+  <div class="component-props">props: performance, compact</div>
+  <div class="card-meta">frontend/src/components/PerformanceTiles.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">PortfolioRow </div>
+  <div class="component-props">props: position, liveQuote, isExpanded, onToggle, isTradeable</div>
+  <div class="card-meta">frontend/src/components/PortfolioRow.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">SendToAIButton </div>
+  <div class="component-props">props: componentId, label</div>
+  <div class="card-meta">frontend/src/components/SendToAIButton.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">StartupScreen </div>
+  <div class="component-props">props: onReady</div>
+  <div class="card-meta">frontend/src/components/StartupScreen.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">StockRow </div>
+  <div class="component-props">props: item, onRemove, onToggle, isExpanded</div>
+  <div class="card-meta">frontend/src/components/StockRow.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">ValuationChart </div>
+  <div class="component-props">props: data</div>
+  <div class="card-meta">frontend/src/components/ValuationChart.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">CanvasBlock </div>
+  <div class="component-props">props: block</div>
+  <div class="card-meta">frontend/src/components/canvas/CanvasBlock.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">CanvasStream </div>
+  
+  <div class="card-meta">frontend/src/components/canvas/CanvasStream.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">WelcomeState </div>
+  
+  <div class="card-meta">frontend/src/components/canvas/WelcomeState.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">MessageBlock </div>
+  <div class="component-props">props: block</div>
+  <div class="card-meta">frontend/src/components/canvas/blocks/MessageBlock.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">NoteBlock </div>
+  <div class="component-props">props: block</div>
+  <div class="card-meta">frontend/src/components/canvas/blocks/NoteBlock.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">ChatMessageList </div>
+  
+  <div class="card-meta">frontend/src/components/chat/ChatMessageList.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">AppShell </div>
+  
+  <div class="card-meta">frontend/src/components/layout/AppShell.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">ComposeBar </div>
+  
+  <div class="card-meta">frontend/src/components/layout/ComposeBar.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">LeftSidebar </div>
+  
+  <div class="card-meta">frontend/src/components/layout/LeftSidebar.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">RightRail </div>
+  
+  <div class="card-meta">frontend/src/components/layout/RightRail.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">TopBar </div>
+  <div class="component-props">props: mode, onModeChange</div>
+  <div class="card-meta">frontend/src/components/layout/TopBar.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">RunSteps </div>
+  
+  <div class="card-meta">frontend/src/components/rightrail/RunSteps.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">SkillsPalette </div>
+  
+  <div class="card-meta">frontend/src/components/rightrail/SkillsPalette.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">SourcesPanel </div>
+  
+  <div class="card-meta">frontend/src/components/rightrail/SourcesPanel.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">ContextChipPicker </div>
+  
+  <div class="card-meta">frontend/src/components/topbar/ContextChipPicker.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">ContextChips </div>
+  
+  <div class="card-meta">frontend/src/components/topbar/ContextChips.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">AgentHub </div>
+  
+  <div class="card-meta">frontend/src/pages/AgentHub.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">Discover </div>
+  
+  <div class="card-meta">frontend/src/pages/Discover.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">ETFDashboard </div>
+  
+  <div class="card-meta">frontend/src/pages/ETFDashboard.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">LoginNew </div>
+  
+  <div class="card-meta">frontend/src/pages/LoginNew.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">Portfolio </div>
+  
+  <div class="card-meta">frontend/src/pages/Portfolio.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">Settings </div>
+  
+  <div class="card-meta">frontend/src/pages/Settings.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">WatchlistDetail </div>
+  
+  <div class="card-meta">frontend/src/pages/WatchlistDetail.jsx</div>
+</div>
+<div class="card">
+  <div class="card-title">WatchlistsNew </div>
+  
+  <div class="card-meta">frontend/src/pages/WatchlistsNew.jsx</div>
+</div>
+</div>
+</div>
+
+
+<div class="section">
+<h2>Dependency Hot Files</h2>
+<div class="grid">
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/config.js</div>
+  <div class="card-meta">imported by 16 files</div>
+  <div class="hot-bar" style="width:100%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/stores/chatStore.js</div>
+  <div class="card-meta">imported by 13 files</div>
+  <div class="hot-bar" style="width:81%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/stores/aiContextStore.js</div>
+  <div class="card-meta">imported by 5 files</div>
+  <div class="hot-bar" style="width:31%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/stores/canvasStore.js</div>
+  <div class="card-meta">imported by 4 files</div>
+  <div class="hot-bar" style="width:25%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/stores/etfStore.js</div>
+  <div class="card-meta">imported by 4 files</div>
+  <div class="hot-bar" style="width:25%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/stores/authStore.js</div>
+  <div class="card-meta">imported by 3 files</div>
+  <div class="hot-bar" style="width:19%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/stores/layoutStore.js</div>
+  <div class="card-meta">imported by 3 files</div>
+  <div class="hot-bar" style="width:19%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/components/ui/badge.jsx</div>
+  <div class="card-meta">imported by 2 files</div>
+  <div class="hot-bar" style="width:13%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/hooks/useAISerializable.js</div>
+  <div class="card-meta">imported by 2 files</div>
+  <div class="hot-bar" style="width:13%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/components/SendToAIButton.jsx</div>
+  <div class="card-meta">imported by 2 files</div>
+  <div class="hot-bar" style="width:13%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/components/StockRow.jsx</div>
+  <div class="card-meta">imported by 2 files</div>
+  <div class="hot-bar" style="width:13%"></div>
+</div>
+<div class="card">
+  <div class="card-title" style="font-size:.9rem">frontend/src/components/ui/button.jsx</div>
+  <div class="card-meta">imported by 2 files</div>
+  <div class="hot-bar" style="width:13%"></div>
+</div>
+</div>
+</div>
+
+
+<div class="section">
+<h2>Environment Variables</h2>
+<table>
+<tr><th>Variable</th><th>Status</th><th>Source</th></tr>
+<tr>
+  <td><code>ANTHROPIC_API_KEY</code></td>
+  <td><span class="env-required">required</span></td>
+  <td class="card-meta">backend/app/config.py</td>
+</tr>
+<tr>
+  <td><code>CORS_ORIGINS</code></td>
+  <td><span class="env-default">has default</span></td>
+  <td class="card-meta">backend/.env.example</td>
+</tr>
+<tr>
+  <td><code>DATABASE_URL</code></td>
+  <td><span class="env-default">has default</span></td>
+  <td class="card-meta">backend/.env.example</td>
+</tr>
+<tr>
+  <td><code>DEBUG</code></td>
+  <td><span class="env-default">has default</span></td>
+  <td class="card-meta">backend/.env.example</td>
+</tr>
+<tr>
+  <td><code>DEFAULT_MODEL</code></td>
+  <td><span class="env-required">required</span></td>
+  <td class="card-meta">backend/app/config.py</td>
+</tr>
+<tr>
+  <td><code>FMP_API_KEY</code></td>
+  <td><span class="env-default">has default</span></td>
+  <td class="card-meta">backend/.env</td>
+</tr>
+<tr>
+  <td><code>GOOGLE_API_KEY</code></td>
+  <td><span class="env-required">required</span></td>
+  <td class="card-meta">backend/app/config.py</td>
+</tr>
+<tr>
+  <td><code>GROQ_API_KEY</code></td>
+  <td><span class="env-required">required</span></td>
+  <td class="card-meta">backend/app/config.py</td>
+</tr>
+<tr>
+  <td><code>OPENAI_API_KEY</code></td>
+  <td><span class="env-required">required</span></td>
+  <td class="card-meta">backend/app/config.py</td>
+</tr>
+<tr>
+  <td><code>OPENBB_API_KEY</code></td>
+  <td><span class="env-required">required</span></td>
+  <td class="card-meta">backend/.env.example</td>
+</tr>
+<tr>
+  <td><code>SECRET_KEY</code></td>
+  <td><span class="env-default">has default</span></td>
+  <td class="card-meta">backend/.env.example</td>
+</tr>
+<tr>
+  <td><code>SINGLE_USER_MODE</code></td>
+  <td><span class="env-required">required</span></td>
+  <td class="card-meta">backend/app/config.py</td>
+</tr>
+</table>
+</div>
+
+
+<div class="section">
+<h2>Middleware</h2>
+<div class="grid">
+<div class="card">
+  <div class="card-title">auth <span class="tag tag-auth">auth</span></div>
+  <div class="card-meta">backend/app/lib/auth.py</div>
+</div>
+<div class="card">
+  <div class="card-title">auth <span class="tag tag-auth">auth</span></div>
+  <div class="card-meta">backend/app/routes/auth.py</div>
+</div>
+<div class="card">
+  <div class="card-title">authentication <span class="tag tag-auth">auth</span></div>
+  <div class="card-meta">docs/guides/authentication.md</div>
+</div>
+<div class="card">
+  <div class="card-title">2026-03-28-market-data-strategy <span class="tag tag-custom">custom</span></div>
+  <div class="card-meta">docs/plans/2026-03-28-market-data-strategy.md</div>
+</div>
+<div class="card">
+  <div class="card-title">authStore <span class="tag tag-auth">auth</span></div>
+  <div class="card-meta">frontend/src/stores/authStore.js</div>
+</div>
+</div>
+</div>
+
+<div class="footer">
+  Generated by <a href="https://github.com/Houseofmvps/codesight">codesight</a> — see your codebase clearly
+</div>
+
+</body>
+</html>

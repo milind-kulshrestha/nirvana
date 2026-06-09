@@ -1,253 +1,265 @@
-# Financial Tracker - Stock Watchlist MVP
+<div align="center">
 
-A minimal stock watchlist tracker with live market data powered by OpenBB.
+# Nirvana
+
+### Your AI-powered financial research assistant — local, private, programmable.
+
+Local AI that understands your portfolio, fetches live market data, and can take actions you approve—no cloud dependency.
+
+[Get Started](#quick-start) · [Features](#features) · [Architecture](#architecture)
+
+</div>
+
+---
+
+## Why Nirvana?
+
+Nirvana is a local-first AI research assistant for people who want control over their stack:
+
+- **Local & private** — Runs on your machine; data, cache, and workspace live under `~/.nirvana`. Outbound calls only when a tool needs market data or an LLM.
+- **Transparent tools** — Canvas shows each step (quotes, fundamentals, ETF snapshots, portfolio summaries). Writes/deletes always ask before executing.
+- **Programmable workspace** — Agents, skills, and instructions are markdown in `~/.nirvana/`. Edit a file and the next message reflects it—no redeploys.
+- **Multi-model choice** — Pick Claude, GPT-4o, Gemini, or Llama per thread; defaults tuned for research vs. extraction.
+- **Resilient** — SQLite for state, DuckDB for cached market data, background scheduler with sane TTLs; keeps working offline on cached data.
+- **Desktop-first** — Tauri shell with fast startup and low overhead; backend stays local without cloud services.
+
+---
 
 ## Features
 
-- User authentication (email/password with secure sessions)
-- Create multiple watchlists
-- Add stocks/crypto to watchlists by ticker symbol
-- View live prices, 200-day moving average, and volume
-- 6-month price history charts
-- RESTful API with FastAPI
+### AI Agent with Real Tools
 
-## Tech Stack
+The agent isn't just a chatbot — it has **20+ tools** that interact with live market data and your personal workspace:
 
-- **Backend**: FastAPI + SQLAlchemy + PostgreSQL
-- **Market Data**: OpenBB SDK (yfinance provider)
-- **Auth**: Session-based with signed cookies (no JWT)
+| Category | Tools |
+|----------|-------|
+| **Market Data** | Real-time quotes, fundamentals, earnings, analyst coverage, insider trades, valuations, web search |
+| **Watchlists** | Create, add/remove symbols, scan for setups |
+| **Portfolio** | Position summaries, sector exposure, gain/loss analysis |
+| **ETFs** | Snapshot comparisons, holdings drilldown, add/remove tracking |
+| **System** | Export reports, create monitors, propose actions with confirmation |
+
+### Multi-Model Support
+
+Switch between frontier models on the fly — use the best model for the task:
+
+- **Claude Sonnet 4.6 / Opus 4.6 / Haiku 4.5** (Anthropic)
+- **GPT-4o / GPT-4o Mini** (OpenAI)
+- **Gemini 2.0 Flash / 1.5 Pro** (Google)
+- **Llama 3.3 70B** (Groq)
+
+### Programmable Workspace
+
+Nirvana reads from `~/.nirvana/` — a file-based workspace you fully control:
+
+```
+~/.nirvana/
+├── agents/          # Custom agent personas (markdown + YAML frontmatter)
+├── skills/          # Reusable skill definitions injected into prompts
+├── instructions/    # Custom instructions applied per-conversation
+└── nirvana.db       # Local SQLite database
+```
+
+Edit these files in-app or with any text editor. Changes apply on the next message — no restart needed.
+
+### Canvas UI
+
+A modern streaming interface that shows the AI's work in real-time:
+
+- **Tool activity feed** — see what the agent is doing as it works
+- **Structured blocks** — charts, tables, and analysis rendered inline
+- **Pending actions bar** — confirm or reject write operations before they execute
+- **Command palette** (⌘K) — quick actions, conversation switching, navigation
+
+### Desktop-Native
+
+Built with **Tauri v2** — a lightweight native wrapper (not Electron). Fast startup, low memory, native feel on macOS.
+
+### More
+
+- **Portfolio import** — drag-and-drop CSV from any broker
+- **ETF dashboard** — track and compare ETF holdings & performance
+- **Candlestick charts** — interactive OHLCV with technical overlays
+- **Earnings calendar** — upcoming reports for your watchlist
+- **Memory system** — AI remembers facts across conversations
+- **Session compaction** — long conversations stay fast via automatic summarization
+- **Background scheduler** — market data refreshes automatically
+- **DuckDB cache** — fast analytical queries over cached market data
+- **Permissions & circuit breakers** — safety rails on destructive actions
+
+---
 
 ## Quick Start
 
 ### Prerequisites
 
-- Python 3.11+ (you have 3.13.1 ✓)
-- PostgreSQL 15+ (or use Docker Compose)
+- **Python 3.11+**
+- **Node.js 18+**
+- At least one LLM API key (Anthropic recommended)
 
-### Option 1: Docker Compose (Recommended)
-
-```bash
-# Start PostgreSQL + backend
-docker-compose up -d
-
-# Run migrations
-docker-compose exec backend alembic upgrade head
-
-# View logs
-docker-compose logs -f backend
-```
-
-### Option 2: Local Development
-
-1. **Set up virtual environment**
+### 1. Clone & install
 
 ```bash
+git clone https://github.com/your-org/nirvana.git
+cd nirvana
+
+# Backend
 cd backend
-python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-2. **Install dependencies**
-
-```bash
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+
+# Frontend
+cd ../frontend
+npm install
 ```
 
-3. **Set up database**
-
-```bash
-# Create database (if not using Docker)
-createdb watchlist
-
-# Or with psql:
-psql -U postgres -c "CREATE DATABASE watchlist;"
-```
-
-4. **Configure environment**
-
-```bash
-cp .env.example .env
-# Edit .env with your database credentials
-```
-
-5. **Run migrations**
-
-```bash
-alembic upgrade head
-```
-
-6. **Start development server**
-
-```bash
-uvicorn app.main:app --reload --port 8000
-```
-
-## API Documentation
-
-Once running, visit:
-
-- **API Docs (Swagger)**: http://localhost:8000/docs
-- **Alternative Docs (ReDoc)**: http://localhost:8000/redoc
-- **Health Check**: http://localhost:8000/health
-
-## API Endpoints
-
-### Authentication
-
-```
-POST   /api/auth/register  - Register new user
-POST   /api/auth/login     - Login (sets session cookie)
-POST   /api/auth/logout    - Logout (clears session)
-GET    /api/auth/me        - Get current user
-```
-
-### Watchlists
-
-```
-GET    /api/watchlists             - List all watchlists
-POST   /api/watchlists             - Create watchlist
-DELETE /api/watchlists/{id}        - Delete watchlist
-POST   /api/watchlists/{id}/items  - Add stock to watchlist
-DELETE /api/watchlists/{id}/items/{item_id}  - Remove stock
-```
-
-### Market Data
-
-```
-GET    /api/securities/{symbol}?include=quote,ma200,history
-       - Get stock data (quote, 200-day MA, 6-month history)
-```
-
-## Example Usage
-
-### 1. Register a user
-
-```bash
-curl -X POST http://localhost:8000/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"email": "user@example.com", "password": "password123"}'
-```
-
-### 2. Login
-
-```bash
-curl -X POST http://localhost:8000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email": "user@example.com", "password": "password123"}' \
-  -c cookies.txt
-```
-
-### 3. Create a watchlist
-
-```bash
-curl -X POST http://localhost:8000/api/watchlists \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Tech Stocks"}' \
-  -b cookies.txt
-```
-
-### 4. Add a stock
-
-```bash
-curl -X POST http://localhost:8000/api/watchlists/1/items \
-  -H "Content-Type: application/json" \
-  -d '{"symbol": "AAPL"}' \
-  -b cookies.txt
-```
-
-### 5. Get stock data
-
-```bash
-curl http://localhost:8000/api/securities/AAPL?include=quote,ma200,history
-```
-
-## Running Tests
+### 2. Configure API keys
 
 ```bash
 cd backend
-pytest
+cp .env.example .env
 ```
 
-## Database Migrations
+Edit `.env` and add your keys:
+
+```env
+ANTHROPIC_API_KEY=sk-ant-...
+SINGLE_USER_MODE=true
+# Optional: add more providers
+OPENAI_API_KEY=sk-...
+GOOGLE_API_KEY=AI...
+FMP_API_KEY=...
+```
+
+### 3. Run
 
 ```bash
-# Create a new migration
-alembic revision --autogenerate -m "Description"
+# Terminal 1: Backend (auto-creates SQLite DB)
+cd backend
+SINGLE_USER_MODE=true uvicorn app.main:app --reload --port 8000
 
-# Apply migrations
-alembic upgrade head
-
-# Rollback one migration
-alembic downgrade -1
+# Terminal 2: Frontend
+cd frontend
+npm run dev
 ```
+
+Open **http://localhost:5173** — that's it. No database to provision, no Docker required.
+
+### Desktop Mode (Optional)
+
+```bash
+cd frontend
+npx tauri dev    # Opens native Nirvana.app window
+```
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────┐
+│  Tauri Shell (Rust)                                 │
+│  ┌───────────────────────────────────────────────┐  │
+│  │  React + Vite + TailwindCSS + shadcn/ui       │  │
+│  │  Zustand state │ Canvas stream │ Command bar  │  │
+│  └───────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────┘
+                          │ HTTP + SSE
+┌─────────────────────────────────────────────────────┐
+│  FastAPI Backend                                    │
+│  ┌────────────┐  ┌────────────┐  ┌──────────────┐  │
+│  │ Agent      │  │ Market     │  │ Workspace    │  │
+│  │ Harness    │  │ Data Layer │  │ (files API)  │  │
+│  │ (LiteLLM)  │  │ (FMP+cache)│  │              │  │
+│  └────────────┘  └────────────┘  └──────────────┘  │
+│  ┌────────────┐  ┌────────────┐  ┌──────────────┐  │
+│  │ Tool       │  │ Permission │  │ Memory &     │  │
+│  │ Registry   │  │ System     │  │ Compaction   │  │
+│  └────────────┘  └────────────┘  └──────────────┘  │
+└─────────────────────────────────────────────────────┘
+                          │
+          ┌───────────────┼───────────────┐
+          │               │               │
+    ┌───────────┐   ┌───────────┐   ┌───────────┐
+    │  SQLite   │   │  DuckDB   │   │ ~/.nirvana │
+    │  (state)  │   │  (cache)  │   │  (config)  │
+    └───────────┘   └───────────┘   └───────────┘
+```
+
+### Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| **Desktop shell** | Tauri v2 (Rust + WebView) |
+| **Frontend** | React 18, Vite, TailwindCSS, shadcn/ui, Zustand, Recharts |
+| **Backend** | FastAPI, SQLAlchemy, LiteLLM, APScheduler |
+| **AI** | Multi-provider via LiteLLM (Anthropic, OpenAI, Google, Groq) |
+| **Market data** | Financial Modeling Prep (FMP) with DuckDB analytical cache |
+| **Database** | SQLite (app state) + DuckDB (market data cache) |
+| **Workspace** | Markdown + YAML frontmatter files in `~/.nirvana/` |
+
+---
 
 ## Project Structure
 
 ```
-backend/
-├── app/
-│   ├── models/          # SQLAlchemy models
-│   │   ├── user.py
-│   │   ├── watchlist.py
-│   │   └── watchlist_item.py
-│   ├── routes/          # API endpoints
-│   │   ├── auth.py
-│   │   ├── watchlists.py
-│   │   └── securities.py
-│   ├── lib/             # Utilities
-│   │   ├── auth.py      # Password & session management
-│   │   ├── openbb.py    # Market data integration
-│   │   └── validators.py
-│   ├── config.py        # Settings
-│   ├── database.py      # DB connection
-│   └── main.py          # FastAPI app
-├── tests/               # Tests
-├── alembic/             # DB migrations
-└── requirements.txt
+nirvana/
+├── backend/
+│   ├── app/
+│   │   ├── lib/agent/       # AI harness, tools, permissions, memory, compaction
+│   │   ├── lib/files/       # Workspace file layer (agents, skills, instructions)
+│   │   ├── lib/             # Market data, caching, scheduling, portfolio
+│   │   ├── models/          # SQLAlchemy models (11 tables)
+│   │   ├── routes/          # FastAPI endpoints (46 routes)
+│   │   └── services/        # Business logic (chat, actions)
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── components/      # 40+ React components
+│   │   ├── stores/          # Zustand state management
+│   │   ├── pages/           # Route pages (Agent, Portfolio, ETF, Settings, etc.)
+│   │   └── hooks/           # Custom React hooks
+│   └── src-tauri/           # Tauri desktop shell (Rust)
+└── docs/                    # Architecture docs, guides, plans
 ```
+
+---
+
+## Development
+
+```bash
+# Run tests
+cd backend && pytest
+
+# Lint
+ruff check backend/
+
+# Build desktop app
+cd frontend && npx tauri build
+```
+
+### API Documentation
+
+With the backend running: **http://localhost:8000/docs** (Swagger UI)
+
+---
 
 ## Environment Variables
 
-See `.env.example` for all available configuration options:
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `SINGLE_USER_MODE` | Yes | Set `true` for local/desktop use (bypasses auth) |
+| `ANTHROPIC_API_KEY` | Yes* | Claude models |
+| `OPENAI_API_KEY` | No | GPT models |
+| `GOOGLE_API_KEY` | No | Gemini models |
+| `GROQ_API_KEY` | No | Llama models (fast inference) |
+| `FMP_API_KEY` | No | Financial Modeling Prep (market data) |
+| `SECRET_KEY` | No | Session signing (auto-generated if missing) |
+| `DATABASE_URL` | No | Defaults to SQLite at `~/.nirvana/nirvana.db` |
 
-- `DEBUG` - Enable debug mode
-- `SECRET_KEY` - Session signing key (generate with `openssl rand -hex 32`)
-- `DATABASE_URL` - PostgreSQL connection string
-- `CORS_ORIGINS` - Allowed frontend origins
-- `OPENBB_API_KEY` - Optional OpenBB API key for premium features
+*At least one LLM provider key is required.
 
-## Troubleshooting
-
-### Database connection errors
-
-```bash
-# Check PostgreSQL is running
-pg_isready
-
-# Check database exists
-psql -l | grep watchlist
-```
-
-### OpenBB errors
-
-The app uses the free `yfinance` provider. If you encounter rate limits:
-- Wait a few minutes between requests
-- Consider getting an OpenBB API key for higher limits
-
-### Import errors
-
-Make sure you're in the virtual environment:
-
-```bash
-which python  # Should show venv/bin/python
-```
-
-## What's Next?
-
-This is V1 (Week 1 backend). Next steps:
-
-- **Week 2**: Build React frontend with Vite + TailwindCSS
-- **Week 3**: Polish UI, add tests, deploy to production
+---
 
 ## License
 

@@ -180,3 +180,14 @@ The agent chat **canvas** (`components/canvas/`) renders streamed assistant outp
 - Mutations (anything writing to the DB on the user's behalf) should go through the permission pipeline and emit a `StateLog` entry. If the action is destructive or reaches outside the app, classify the tool as requiring `Ask`.
 - Frontend tests use Vitest with `happy-dom`; backend tests use pytest with SQLite (no Docker required). Test files live next to the code (`*.test.js` for stores, `backend/tests/test_*.py`).
 - Path alias `@/` resolves to `frontend/src/` (configured in `vite.config.js`).
+
+- **Preserve functionality — never drop a feature without asking.** When redesigning, restyling, or refactoring (especially UI), keep existing behavior
+  intact. Do not replace working features with placeholders/stubs (e.g. swapping a real OHLC chart or a Fundamentals/Earnings/Insiders tab for "ask the
+  agent" text), and do not silently delete data wiring, tabs, routes, or props. If a redesign seems to require removing or degrading something, STOP and
+  ask the user first — list what would be lost and confirm before proceeding. A restyle should change look-and-feel, not capability.
+  - **Honor the theme system.** Style with the shadcn semantic tokens (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`,
+  `border-border`, `text-primary`, `text-success`, `text-destructive`, `text-warning`, etc.) so components flip correctly under the `.dark` class. Do not
+  hardcode light hex/`gray-*` values or off-palette accent colors (the app accent is Apple-blue `primary`, not amber). For canvas/SVG libraries that need
+  concrete colors (e.g. `lightweight-charts`), resolve them from CSS vars at render time.
+  
+

@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Now What — Nirvana · May 17</title>
+<!--
+  NOW-WHAT report template
+  ========================
+  Single self-contained HTML doc. Email-safe: styles are written
+  in both a <style> block (for preview) AND inlined on key
+  elements (for mail clients that strip <style>).
+
+  Placeholders use {{double_braces}}. See the companion
+  `now-what.md` for the full list and population rules.
+
+  Sections are conditional. To omit a section, delete the whole
+  <tr data-section="..."> row. To repeat a row (e.g. an action
+  item, a file row, a risk), duplicate the marked <tr> inside
+  the repeating block.
+-->
+<style>
+  /* Nirvana tokens — inlined so the file is self-contained */
+  :root {
+    --bg:        #fafafa;
+    --card:      #ffffff;
+    --fg:        #161616;
+    --muted-fg:  #7a7a7a;
+    --muted:     #f5f5f5;
+    --border:    #e8e8e8;
+    --primary:   #f59e0b;
+    --primary-fg:#1a1205;
+    --success:   #34c759;
+    --destructive:#ff3b30;
+    --warning:   #ff9500;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Monaco, Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "San Francisco", "Helvetica Neue", sans-serif;
+  }
+  body { margin:0; background:#f0f0f0; font-family: var(--sans); color: var(--fg); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .micro { font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted-fg); }
+  /* Print: drop the gray page bg so the report fills the sheet */
+  @media print {
+    @page { size: A4 portrait; margin: 12mm; }
+    html, body { background: #fff !important; }
+    body { padding: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-adjust: exact; }
+    /* Strip the page-padded outer wrapper table's padding so the card fills the sheet */
+    body > table { padding: 0 !important; background: #fff !important; }
+    body > table > tbody > tr > td { padding: 0 !important; }
+    .wrap {
+      width: 100% !important;
+      max-width: 100% !important;
+      box-shadow: none !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+    }
+    /* Don't slice a section across pages if it can be helped */
+    tr[data-section] { break-inside: avoid; page-break-inside: avoid; }
+    tr[data-row] { break-inside: avoid; page-break-inside: avoid; }
+    /* Keep headings with the content that follows them */
+    h1, h2 { break-after: avoid-page; page-break-after: avoid; }
+    /* Force color chips, sev bars, status pills to render at full strength */
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  }
+</style>
+</head>
+<body style="margin:0; background:#f0f0f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color:#161616;">
+
+<!-- Email preheader (hidden, shown as preview text in inbox) -->
+<div style="display:none; max-height:0; overflow:hidden; opacity:0; color:transparent;">
+  Extending the ETF dashboard with a per-row RsSparkline column and a leveraged-pair cross-ref popover. Wiring is done; popover is using mock data. — next: Replace the mock pair-data in EtfRow.tsx (line 142) with a real call to useLeveragedPairs(symbol), then commit. Should unblock the rest of the phase.
+</div>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f0f0f0; padding:32px 16px;">
+  <tr><td align="center">
+
+    <table class="wrap" role="presentation" width="720" cellpadding="0" cellspacing="0" border="0"
+           style="width:720px; max-width:100%; background:#ffffff; border:1px solid #e8e8e8; border-radius:8px; box-shadow:0 1px 2px 0 rgba(0,0,0,0.04);">
+
+      <!-- ============================================================ -->
+      <!-- HEADER                                                       -->
+      <!-- ============================================================ -->
+      <tr>
+        <td style="padding:24px 32px 20px 32px; border-bottom:1px solid #e8e8e8;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td style="vertical-align:middle;">
+                <div style="display:inline-block; width:28px; height:28px; background:#f59e0b; border-radius:6px; text-align:center; line-height:28px; font-weight:700; color:#1a1205; font-size:15px; vertical-align:middle;">N</div>
+                <span style="display:inline-block; margin-left:10px; font-weight:700; letter-spacing:-0.01em; font-size:16px; vertical-align:middle;">Nirvana</span>
+                <span style="display:inline-block; margin-left:10px; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a; background:#f5f5f5; border-radius:999px; vertical-align:middle;">Now What</span>
+              </td>
+              <td align="right" style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:11px; color:#7a7a7a; vertical-align:middle;">
+                May 17, 2026 · 14:32 PT
+              </td>
+            </tr>
+          </table>
+
+          <!-- Status strip -->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;">
+            <tr>
+              <td style="padding-right:16px; width:33%;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Branch</div>
+                <div style="margin-top:4px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:13px; font-weight:600; color:#161616;">feature/etf-relative-strength</div>
+              </td>
+              <td style="padding-right:16px; width:33%;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">vs. main</div>
+                <div style="margin-top:4px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:13px; font-weight:600; color:#161616;">
+                  <span style="color:#34c759;">+7</span>
+                  <span style="color:#7a7a7a;"> / </span>
+                  <span style="color:#ff3b30;">−0</span>
+                </div>
+              </td>
+              <td style="width:34%;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Working tree</div>
+                <div style="margin-top:4px;">
+                  <span style="display:inline-block; padding:3px 8px; font-size:11px; font-weight:600; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#fef0ef; color:#c62820;">Dirty · 12 files</span>
+                </div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- 30-SECOND SUMMARY                                            -->
+      <!-- ============================================================ -->
+      <tr data-section="summary">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">30-second summary</div>
+          <h1 style="margin:10px 0 0 0; font-size:22px; font-weight:700; letter-spacing:-0.01em; line-height:1.3; color:#161616;">
+            Wiring relative-strength sparklines into the ETF dashboard; row click handler still half-mocked.
+          </h1>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px; border:1px solid #e8e8e8; border-radius:8px;">
+            <tr>
+              <td style="padding:14px 16px; border-bottom:1px solid #e8e8e8;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Current focus</div>
+                <div style="margin-top:4px; font-size:14px; line-height:1.45; color:#161616;">Extending the ETF dashboard with a per-row RsSparkline column and a leveraged-pair cross-ref popover. Wiring is done; popover is using mock data.</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:14px 16px;">
+                <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Next best action</div>
+                <div style="margin-top:4px; font-size:14px; line-height:1.45; color:#161616;">Replace the mock pair-data in EtfRow.tsx (line 142) with a real call to useLeveragedPairs(symbol), then commit. Should unblock the rest of the phase.</div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- BIG PICTURE PLAN                                             -->
+      <!-- ============================================================ -->
+      <tr data-section="plan">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Big picture plan</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">
+            <tr>
+              <td style="width:50%; padding-right:8px; vertical-align:top;">
+                <div style="padding:14px 16px; background:#fef6e7; border:1px solid #f5e3b3; border-radius:8px;">
+                  <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#8a5a00;">Current phase</div>
+                  <div style="margin-top:6px; font-size:16px; font-weight:700; color:#161616;">Phase 3 — ETF Dashboard polish</div>
+                  <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.45;">4 of 6 deliverables landed. Sparkline + grade bars shipped, popover + ATR column outstanding.</div>
+                </div>
+              </td>
+              <td style="width:50%; padding-left:8px; vertical-align:top;">
+                <div style="padding:14px 16px; background:#ffffff; border:1px solid #e8e8e8; border-radius:8px;">
+                  <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Next phase</div>
+                  <div style="margin-top:6px; font-size:16px; font-weight:700; color:#161616;">Phase 4 — Portfolio CSV import</div>
+                  <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.45;">Schwab/Fidelity CSV → enriched positions table with live quotes. Already scaffolded behind a feature flag.</div>
+                </div>
+              </td>
+            </tr>
+          </table>
+
+          <div style="margin-top:16px; padding:14px 16px; background:#f5f5f5; border-radius:8px;">
+            <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Success criteria</div>
+            <div style="margin-top:6px; font-size:13px; line-height:1.5; color:#161616;">ETF page renders the full 9-column institutional layout (ticker · grade · 1D · 5D · 20D · ATR · sparkline · pair · note) at 60fps on a 200-symbol list, with sortable headers and no layout shift on quote refresh.</div>
+          </div>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- RECOMMENDED NEXT ACTIONS (ranked)                            -->
+      <!-- ============================================================ -->
+      <tr data-section="actions">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Recommended next actions</div>
+
+          <!-- Repeat the <tr data-row="action"> block for each action (rank 1..N). -->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
+
+            <tr data-row="action">
+              <td style="padding:14px 0; border-bottom:1px solid #e8e8e8; vertical-align:top;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td width="32" style="vertical-align:top;">
+                      <div style="width:24px; height:24px; border-radius:6px; background:#f59e0b; color:#1a1205; font-weight:700; font-size:12px; text-align:center; line-height:24px; font-family:'IBM Plex Mono', ui-monospace, monospace;">1</div>
+                    </td>
+                    <td style="vertical-align:top; padding-left:4px;">
+                      <div style="font-size:14px; font-weight:600; color:#161616; line-height:1.4;">Replace mock leveraged-pair data in EtfRow popover</div>
+                      <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.5;">EtfRow.tsx:142 is hard-coded to return ['TQQQ','SQQQ']. Swap in useLeveragedPairs(symbol) — the hook already exists in src/hooks/. This is the single thing keeping the popover from being demoable.</div>
+                      <div style="margin-top:8px;">
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#fef6e7; color:#8a5a00;">20 min</span>
+                        <span style="display:inline-block; margin-left:6px; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">Unblocks demo</span>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr data-row="action">
+              <td style="padding:14px 0; border-bottom:1px solid #e8e8e8; vertical-align:top;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td width="32" style="vertical-align:top;">
+                      <div style="width:24px; height:24px; border-radius:6px; background:#f5f5f5; color:#161616; font-weight:700; font-size:12px; text-align:center; line-height:24px; font-family:'IBM Plex Mono', ui-monospace, monospace;">2</div>
+                    </td>
+                    <td style="vertical-align:top; padding-left:4px;">
+                      <div style="font-size:14px; font-weight:600; color:#161616; line-height:1.4;">Add ATR column with 14-day sparkline</div>
+                      <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.5;">Backend already returns atr_14 in the /etf/dashboard payload. Need a new column cell in EtfRow plus a header sort handler. Style: matches existing 1D/5D/20D bar columns.</div>
+                      <div style="margin-top:8px;">
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">~2h</span>
+                        <span style="display:inline-block; margin-left:6px; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">Phase 3</span>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr data-row="action">
+              <td style="padding:14px 0; vertical-align:top;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td width="32" style="vertical-align:top;">
+                      <div style="width:24px; height:24px; border-radius:6px; background:#f5f5f5; color:#161616; font-weight:700; font-size:12px; text-align:center; line-height:24px; font-family:'IBM Plex Mono', ui-monospace, monospace;">3</div>
+                    </td>
+                    <td style="vertical-align:top; padding-left:4px;">
+                      <div style="font-size:14px; font-weight:600; color:#161616; line-height:1.4;">Decide: virtualize the table or cap at 200 rows?</div>
+                      <div style="margin-top:4px; font-size:13px; color:#525252; line-height:1.5;">Profiler shows frame drops above ~180 rows on the M1 Air. react-window would fix it but breaks the sticky-header pattern. Open question for the user — see risks below.</div>
+                      <div style="margin-top:8px;">
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">Decision</span>
+                        <span style="display:inline-block; margin-left:6px; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#f5f5f5; color:#525252;">Phase 4 blocker</span>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- IMPACTED FILES                                               -->
+      <!-- ============================================================ -->
+      <tr data-section="files">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Impacted files — expected next phase</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px; border:1px solid #e8e8e8; border-radius:8px; overflow:hidden;">
+            <tr style="background:#fafafa;">
+              <td style="padding:8px 14px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a; border-bottom:1px solid #e8e8e8;">File / Area</td>
+              <td style="padding:8px 14px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a; border-bottom:1px solid #e8e8e8; width:100px;">Action</td>
+              <td style="padding:8px 14px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a; border-bottom:1px solid #e8e8e8;">Why</td>
+            </tr>
+
+            <!-- Repeat <tr data-row="file"> for each file row. -->
+            <tr data-row="file">
+              <td style="padding:10px 14px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px; color:#161616; border-bottom:1px solid #f0f0f0; vertical-align:top;">src/pages/EtfDashboard.tsx</td>
+              <td style="padding:10px 14px; border-bottom:1px solid #f0f0f0; vertical-align:top;">
+                <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#fef6e7; color:#8a5a00;">Edit</span>
+              </td>
+              <td style="padding:10px 14px; font-size:13px; color:#525252; line-height:1.45; border-bottom:1px solid #f0f0f0; vertical-align:top;">Wire useLeveragedPairs hook into the row popover; remove the mock data fallback.</td>
+            </tr>
+            <tr data-row="file">
+              <td style="padding:10px 14px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px; color:#161616; border-bottom:1px solid #f0f0f0; vertical-align:top;">src/components/EtfRow.tsx</td>
+              <td style="padding:10px 14px; border-bottom:1px solid #f0f0f0; vertical-align:top;">
+                <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#fef6e7; color:#8a5a00;">Edit</span>
+              </td>
+              <td style="padding:10px 14px; font-size:13px; color:#525252; line-height:1.45; border-bottom:1px solid #f0f0f0; vertical-align:top;">Add ATR column + sparkline. Reuse the RsSparkline 80×28 component already in the file.</td>
+            </tr>
+            <tr data-row="file">
+              <td style="padding:10px 14px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px; color:#161616; vertical-align:top;">src/hooks/useLeveragedPairs.ts</td>
+              <td style="padding:10px 14px; vertical-align:top;">
+                <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#eaf8ed; color:#1d7a3a;">New</span>
+              </td>
+              <td style="padding:10px 14px; font-size:13px; color:#525252; line-height:1.45; vertical-align:top;">Hook scaffolded but the fetcher is still a TODO — implement the /etf/pairs/:symbol call.</td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- RISKS / BLOCKERS / OPEN QUESTIONS                            -->
+      <!-- ============================================================ -->
+      <tr data-section="risks">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Risks, blockers &amp; open questions</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
+
+            <!-- Repeat <tr data-row="risk"> for each risk. severity controls the left bar + chip color. -->
+            <tr data-row="risk">
+              <td style="padding:0 0 12px 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e8e8e8; border-left:3px solid #ff3b30; border-radius:6px;">
+                  <tr>
+                    <td style="padding:12px 14px;">
+                      <div>
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#fef0ef; color:#c62820;">Blocker</span>
+                        <span style="display:inline-block; margin-left:8px; font-size:14px; font-weight:600; color:#161616;">Decision needed on table virtualization</span>
+                      </div>
+                      <div style="margin-top:6px; font-size:13px; color:#525252; line-height:1.5;">Without virtualization, the ETF page degrades past ~180 rows. With it, the sticky header pattern breaks and we lose hover-to-pin. Need direction before starting Phase 4.</div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr data-row="risk">
+              <td style="padding:0 0 12px 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e8e8e8; border-left:3px solid #ff9500; border-radius:6px;">
+                  <tr>
+                    <td style="padding:12px 14px;">
+                      <div>
+                        <span style="display:inline-block; padding:2px 8px; font-size:10px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; font-family:'IBM Plex Mono', ui-monospace, monospace; border-radius:999px; background:#fff4e6; color:#a35d00;">Watch</span>
+                        <span style="display:inline-block; margin-left:8px; font-size:14px; font-weight:600; color:#161616;">Tauri 2.0 IPC quotas on the live-quote stream</span>
+                      </div>
+                      <div style="margin-top:6px; font-size:13px; color:#525252; line-height:1.5;">At 200 symbols × 1s refresh we are at 60% of the IPC budget on Windows. Plenty of headroom on macOS. Worth a perf pass before Portfolio import doubles the symbol count.</div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- RECENT COMMITS (intent)                                      -->
+      <!-- ============================================================ -->
+      <tr data-section="commits">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Recent intent — last 5 commits</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px;">
+            <!-- Repeat <tr data-row="commit"> per commit. Newest first. -->
+            <tr data-row="commit">
+              <td style="padding:10px 14px; border-bottom:1px solid #e8e8e8; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">8a3f1d2</span>
+                <span style="color:#161616; margin-left:10px;">etf: wire RsSparkline into row, sort by 20D return</span>
+              </td>
+            </tr>
+            <tr data-row="commit">
+              <td style="padding:10px 14px; border-bottom:1px solid #e8e8e8; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">2c91b40</span>
+                <span style="color:#161616; margin-left:10px;">etf: ABC letter grades, amber/green/orange chips</span>
+              </td>
+            </tr>
+            <tr data-row="commit">
+              <td style="padding:10px 14px; border-bottom:1px solid #e8e8e8; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">7e44a1c</span>
+                <span style="color:#161616; margin-left:10px;">theme: swap primary from blue → bloomberg amber</span>
+              </td>
+            </tr>
+            <tr data-row="commit">
+              <td style="padding:10px 14px; border-bottom:1px solid #e8e8e8; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">b1d9f02</span>
+                <span style="color:#161616; margin-left:10px;">agent: stream tool-use steps to right rail</span>
+              </td>
+            </tr>
+            <tr data-row="commit">
+              <td style="padding:10px 14px; font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:12px;">
+                <span style="color:#f59e0b; font-weight:600;">fa20e88</span>
+                <span style="color:#161616; margin-left:10px;">watchlists: expandable Fundamentals tab</span>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- DIFF STAT                                                    -->
+      <!-- ============================================================ -->
+      <tr data-section="diff">
+        <td style="padding:28px 32px 8px 32px;">
+          <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Uncommitted changes</div>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
+            <tr>
+              <td style="padding-right:8px; width:33%;">
+                <div style="padding:14px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px; text-align:center;">
+                  <div style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:22px; font-weight:700; color:#161616;">12</div>
+                  <div style="margin-top:2px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Files</div>
+                </div>
+              </td>
+              <td style="padding:0 8px; width:33%;">
+                <div style="padding:14px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px; text-align:center;">
+                  <div style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:22px; font-weight:700; color:#34c759;">+487</div>
+                  <div style="margin-top:2px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Added</div>
+                </div>
+              </td>
+              <td style="padding-left:8px; width:34%;">
+                <div style="padding:14px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px; text-align:center;">
+                  <div style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:22px; font-weight:700; color:#ff3b30;">−63</div>
+                  <div style="margin-top:2px; font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">Removed</div>
+                </div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- WHAT I LOOKED AT (transparency footer)                       -->
+      <!-- ============================================================ -->
+      <tr data-section="evidence">
+        <td style="padding:28px 32px 32px 32px;">
+          <div style="padding:16px 18px; background:#fafafa; border:1px solid #e8e8e8; border-radius:8px;">
+            <div style="font-size:10px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; color:#7a7a7a;">What I looked at</div>
+            <div style="margin-top:10px; font-size:12px; color:#525252; line-height:1.6;">
+              <div><span style="color:#161616; font-weight:600;">Git:</span> status, branch, ahead/behind, last 5 commits, diff --stat (12 files / +487 / −63)</div>
+              <div style="margin-top:4px;"><span style="color:#161616; font-weight:600;">Plan sources:</span> docs/project/status.md (Phase 3 of 6), branch name (feature/etf-relative-strength), recent commit messages</div>
+              <div style="margin-top:4px;"><span style="color:#161616; font-weight:600;">Files skimmed:</span> <span style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:11px;">src/pages/EtfDashboard.tsx, src/components/EtfRow.tsx, src/hooks/useLeveragedPairs.ts, docs/project/status.md, src/index.css</span></div>
+              <div style="margin-top:4px;"><span style="color:#161616; font-weight:600;">TODO/FIXME hits:</span> 3 actionable (EtfRow.tsx:142 mock data, useLeveragedPairs.ts:8 fetcher, EtfDashboard.tsx:67 virtualization)</div>
+            </div>
+          </div>
+        </td>
+      </tr>
+
+      <!-- ============================================================ -->
+      <!-- FOOTER                                                       -->
+      <!-- ============================================================ -->
+      <tr>
+        <td style="padding:18px 32px; border-top:1px solid #e8e8e8; background:#fafafa; border-radius:0 0 8px 8px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td style="font-size:11px; color:#7a7a7a;">
+                Generated by <span style="font-family:'IBM Plex Mono', ui-monospace, monospace; color:#161616;">/now-what</span> · Nirvana
+              </td>
+              <td align="right" style="font-family:'IBM Plex Mono', ui-monospace, monospace; font-size:11px; color:#7a7a7a;">
+                8a3f1d2
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+
+    </table>
+
+  </td></tr>
+</table>
+
+<script>
+  // Auto-print: wait for fonts + a small safety delay so layout is settled.
+  (async () => {
+    try {
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+    } catch (e) { /* ignore */ }
+    await new Promise(r => setTimeout(r, 500));
+    window.print();
+  })();
+</script>
+</body>
+</html>
