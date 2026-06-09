@@ -107,6 +107,26 @@ const usePortfolioStore = create((set, get) => ({
     }
   },
 
+  updateAccountType: async (accountNumber, accountType) => {
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/portfolio/accounts/${encodeURIComponent(accountNumber)}`,
+        {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ account_type: accountType }),
+        },
+      );
+      if (!res.ok) throw new Error('Failed to update account type');
+      // Reload so positions + accounts reflect the new type
+      await get().fetchPositions();
+    } catch (err) {
+      console.error('Account type update error:', err);
+      throw err;
+    }
+  },
+
   deleteAll: async () => {
     try {
       const res = await fetch(`${API_BASE}/api/portfolio/positions`, {

@@ -3,13 +3,19 @@
 Each handler is a standalone async function registered into a ToolRegistry
 via build_builtin_registry().
 """
+
 import json
 import logging
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.lib.agent.tool_protocol import Tool, ToolResult, ToolClassification, ToolContext
+from app.lib.agent.tool_protocol import (
+    Tool,
+    ToolResult,
+    ToolClassification,
+    ToolContext,
+)
 from app.lib.agent.tool_registry import ToolRegistry
 from app.lib.agent.market_envelope import wrap_market_result
 from app.models.watchlist import Watchlist
@@ -17,6 +23,7 @@ from app.models.watchlist_item import WatchlistItem
 from app.models.pending_action import PendingAction
 from app.models.memory_fact import MemoryFact
 from app.lib import market_data
+from app.lib.portfolio_match import resolve_accounts
 
 logger = logging.getLogger(__name__)
 
@@ -28,17 +35,19 @@ def _get_readonly_connection():
     """Get a read-only DuckDB connection (defense-in-depth layer 2)."""
     from app.lib.market_cache import _DB_PATH
     import duckdb
+
     return duckdb.connect(str(_DB_PATH), read_only=True)
 
 
 # TTL constants matching market_cache.py
-_QUOTE_TTL_SECONDS = 900           # 15 minutes
+_QUOTE_TTL_SECONDS = 900  # 15 minutes
 _FUNDAMENTALS_TTL_SECONDS = 86400  # 24 hours
 
 
 # ---------------------------------------------------------------------------
 # Handlers
 # ---------------------------------------------------------------------------
+
 
 async def handle_get_quote(input: dict, ctx: ToolContext) -> ToolResult:
     """Get real-time quote with 200-day moving average."""
@@ -55,20 +64,18 @@ async def handle_get_quote(input: dict, ctx: ToolContext) -> ToolResult:
 
 async def handle_get_watchlists(input: dict, ctx: ToolContext) -> ToolResult:
     """List user's watchlists with item counts."""
-    watchlists = (
-        ctx.db.query(Watchlist)
-        .filter(Watchlist.user_id == ctx.user_id)
-        .all()
+    watchlists = ctx.db.query(Watchlist).filter(Watchlist.user_id == ctx.user_id).all()
+    return ToolResult(
+        output=[
+            {
+                "id": w.id,
+                "name": w.name,
+                "item_count": len(w.items),
+                "created_at": w.created_at.isoformat(),
+            }
+            for w in watchlists
+        ]
     )
-    return ToolResult(output=[
-        {
-            "id": w.id,
-            "name": w.name,
-            "item_count": len(w.items),
-            "created_at": w.created_at.isoformat(),
-        }
-        for w in watchlists
-    ])
 
 
 async def handle_get_watchlist_items(input: dict, ctx: ToolContext) -> ToolResult:
@@ -89,16 +96,23 @@ async def handle_get_watchlist_items(input: dict, ctx: ToolContext) -> ToolResul
     for item in watchlist.items:
         env = market_data.get_quote(item.symbol)
         if env["data"] is None:
-            items.append({"symbol": item.symbol, "error": env["meta"].get("error") or "Failed to fetch quote"})
+            items.append(
+                {
+                    "symbol": item.symbol,
+                    "error": env["meta"].get("error") or "Failed to fetch quote",
+                }
+            )
         else:
             items.append({"symbol": item.symbol, **env["data"]})
 
-    return ToolResult(output=wrap_market_result(
-        data=items,
-        symbol="watchlist",
-        source="yfinance",
-        ttl_seconds=_QUOTE_TTL_SECONDS,
-    ))
+    return ToolResult(
+        output=wrap_market_result(
+            data=items,
+            symbol="watchlist",
+            source="yfinance",
+            ttl_seconds=_QUOTE_TTL_SECONDS,
+        )
+    )
 
 
 async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
@@ -108,19 +122,23 @@ async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
     if env["data"] is None:
         return ToolResult(error=env["meta"].get("error") or "History unavailable")
     rows = env["data"]
-    return ToolResult(output={
-        "data": {"symbol": symbol, "data": rows, "count": len(rows)},
-        "meta": env["meta"],
-    })
+    return ToolResult(
+        output={
+            "data": {"symbol": symbol, "data": rows, "count": len(rows)},
+            "meta": env["meta"],
+        }
+    )
 
 
 async def handle_get_financial_ratios(input: dict, ctx: ToolContext) -> ToolResult:
     """Placeholder — fundamentals are now available via market_data.get_fundamentals; this tool is unused but the schema is retained for backward compat."""
     symbol = input["symbol"].upper()
-    return ToolResult(output={
-        "symbol": symbol,
-        "message": "Financial ratios not yet available. Coming in Phase 2.",
-    })
+    return ToolResult(
+        output={
+            "symbol": symbol,
+            "message": "Financial ratios not yet available. Coming in Phase 2.",
+        }
+    )
 
 
 async def handle_search_symbol(input: dict, ctx: ToolContext) -> ToolResult:
@@ -128,19 +146,23 @@ async def handle_search_symbol(input: dict, ctx: ToolContext) -> ToolResult:
     query = input["query"]
     try:
         import yfinance as yf
+
         results = yf.Search(query, max_results=10)
         quotes = results.quotes or []
         if not quotes:
             return ToolResult(output={"results": [], "message": "No results found"})
-        return ToolResult(output=[
-            {
-                "symbol": q.get("symbol"),
-                "name": q.get("longname") or q.get("shortname") or "",
-                "exchange": q.get("exchDisp") or q.get("exchange"),
-                "type": q.get("typeDisp") or q.get("quoteType"),
-            }
-            for q in quotes if q.get("symbol")
-        ])
+        return ToolResult(
+            output=[
+                {
+                    "symbol": q.get("symbol"),
+                    "name": q.get("longname") or q.get("shortname") or "",
+                    "exchange": q.get("exchDisp") or q.get("exchange"),
+                    "type": q.get("typeDisp") or q.get("quoteType"),
+                }
+                for q in quotes
+                if q.get("symbol")
+            ]
+        )
     except Exception as e:
         return ToolResult(error=f"Search failed: {str(e)}")
 
@@ -158,27 +180,27 @@ async def handle_propose_action(input: dict, ctx: ToolContext) -> ToolResult:
         ctx.db.add(action)
         ctx.db.commit()
         ctx.db.refresh(action)
-        return ToolResult(output={
-            "pending_action_id": action.id,
-            "requires_confirmation": True,
-            "description": input["description"],
-            "action_type": input["action_type"],
-        })
+        return ToolResult(
+            output={
+                "pending_action_id": action.id,
+                "requires_confirmation": True,
+                "description": input["description"],
+                "action_type": input["action_type"],
+            }
+        )
     except Exception as e:
         return ToolResult(error=str(e))
 
 
 async def handle_get_user_memory(input: dict, ctx: ToolContext) -> ToolResult:
     """Get remembered facts about the user."""
-    facts = (
-        ctx.db.query(MemoryFact)
-        .filter(MemoryFact.user_id == ctx.user_id)
-        .all()
+    facts = ctx.db.query(MemoryFact).filter(MemoryFact.user_id == ctx.user_id).all()
+    return ToolResult(
+        output=[
+            {"type": f.fact_type, "content": f.content, "confidence": f.confidence}
+            for f in facts
+        ]
     )
-    return ToolResult(output=[
-        {"type": f.fact_type, "content": f.content, "confidence": f.confidence}
-        for f in facts
-    ])
 
 
 async def handle_create_monitor(input: dict, ctx: ToolContext) -> ToolResult:
@@ -213,14 +235,16 @@ async def handle_create_monitor(input: dict, ctx: ToolContext) -> ToolResult:
         monitors.append(monitor)
         monitors_path.write_text(json.dumps(monitors, indent=2))
 
-        return ToolResult(output={
-            "monitor_id": monitor["id"],
-            "symbol": symbol,
-            "condition": condition,
-            "threshold": threshold,
-            "message": message,
-            "status": "created",
-        })
+        return ToolResult(
+            output={
+                "monitor_id": monitor["id"],
+                "symbol": symbol,
+                "condition": condition,
+                "threshold": threshold,
+                "message": message,
+                "status": "created",
+            }
+        )
     except Exception as e:
         return ToolResult(error=str(e))
 
@@ -247,12 +271,14 @@ async def handle_export_report(input: dict, ctx: ToolContext) -> ToolResult:
         report_content = f"# {title}\n\n*Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*\n\n{content}"
         file_path.write_text(report_content)
 
-        return ToolResult(output={
-            "filename": filename,
-            "path": str(file_path),
-            "size_bytes": file_path.stat().st_size,
-            "status": "exported",
-        })
+        return ToolResult(
+            output={
+                "filename": filename,
+                "path": str(file_path),
+                "size_bytes": file_path.stat().st_size,
+                "status": "exported",
+            }
+        )
     except Exception as e:
         return ToolResult(error=str(e))
 
@@ -264,7 +290,9 @@ async def handle_query_market_data(input: dict, ctx: ToolContext) -> ToolResult:
     # Only allow SELECT queries
     first_keyword = query.split()[0].upper() if query else ""
     if first_keyword not in ("SELECT", "WITH", "EXPLAIN"):
-        return ToolResult(error="Only SELECT queries are allowed. INSERT/UPDATE/DELETE/DROP are not permitted.")
+        return ToolResult(
+            error="Only SELECT queries are allowed. INSERT/UPDATE/DELETE/DROP are not permitted."
+        )
 
     # Block dangerous keywords even within CTEs
     dangerous = re.search(
@@ -273,7 +301,9 @@ async def handle_query_market_data(input: dict, ctx: ToolContext) -> ToolResult:
         re.IGNORECASE,
     )
     if dangerous:
-        return ToolResult(error=f"Query contains forbidden keyword: {dangerous.group(0)}. Only read-only queries are allowed.")
+        return ToolResult(
+            error=f"Query contains forbidden keyword: {dangerous.group(0)}. Only read-only queries are allowed."
+        )
 
     try:
         conn = _get_readonly_connection()
@@ -289,12 +319,14 @@ async def handle_query_market_data(input: dict, ctx: ToolContext) -> ToolResult:
                 row_dict[col] = val
             rows.append(row_dict)
 
-        return ToolResult(output={
-            "columns": columns,
-            "rows": rows,
-            "row_count": len(rows),
-            "truncated": len(result) > 500,
-        })
+        return ToolResult(
+            output={
+                "columns": columns,
+                "rows": rows,
+                "row_count": len(rows),
+                "truncated": len(result) > 500,
+            }
+        )
     except Exception as e:
         return ToolResult(error=f"Query failed: {str(e)}")
 
@@ -305,13 +337,17 @@ async def handle_heartbeat(input: dict, ctx: ToolContext) -> ToolResult:
     try:
         if action == "view":
             if not _HEARTBEAT_PATH.exists():
-                return ToolResult(output="No heartbeat configured yet. Use 'update' action to create one.")
+                return ToolResult(
+                    output="No heartbeat configured yet. Use 'update' action to create one."
+                )
             return ToolResult(output=_HEARTBEAT_PATH.read_text())
         elif action == "update":
             content = input.get("content", "")
             _NIRVANA_DIR.mkdir(parents=True, exist_ok=True)
             _HEARTBEAT_PATH.write_text(content)
-            return ToolResult(output=f"Heartbeat checklist updated ({len(content)} chars).")
+            return ToolResult(
+                output=f"Heartbeat checklist updated ({len(content)} chars)."
+            )
         return ToolResult(error=f"Unknown heartbeat action: {action}")
     except Exception as e:
         return ToolResult(error=str(e))
@@ -320,18 +356,27 @@ async def handle_heartbeat(input: dict, ctx: ToolContext) -> ToolResult:
 async def handle_create_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
     """Create a new watchlist with a given name."""
     from sqlalchemy import func
+
     name = input.get("name", "").strip()
     if not name:
         return ToolResult(error="Watchlist name is required")
-    existing = ctx.db.query(Watchlist).filter(
-        Watchlist.user_id == ctx.user_id,
-        func.lower(Watchlist.name) == name.lower(),
-    ).first()
+    existing = (
+        ctx.db.query(Watchlist)
+        .filter(
+            Watchlist.user_id == ctx.user_id,
+            func.lower(Watchlist.name) == name.lower(),
+        )
+        .first()
+    )
     if existing:
-        return ToolResult(output={"id": existing.id, "name": existing.name, "status": "exists"})
-    existing_count = ctx.db.query(func.count(Watchlist.id)).filter(
-        Watchlist.user_id == ctx.user_id
-    ).scalar()
+        return ToolResult(
+            output={"id": existing.id, "name": existing.name, "status": "exists"}
+        )
+    existing_count = (
+        ctx.db.query(func.count(Watchlist.id))
+        .filter(Watchlist.user_id == ctx.user_id)
+        .scalar()
+    )
     if existing_count >= 10:
         return ToolResult(error="Maximum watchlist limit (10) reached")
     wl = Watchlist(name=name, user_id=ctx.user_id)
@@ -347,14 +392,20 @@ async def handle_add_to_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
     symbol = input.get("symbol", "").upper()
     if not watchlist_id or not symbol:
         return ToolResult(error="watchlist_id and symbol are required")
-    wl = ctx.db.query(Watchlist).filter(
-        Watchlist.id == watchlist_id, Watchlist.user_id == ctx.user_id
-    ).first()
+    wl = (
+        ctx.db.query(Watchlist)
+        .filter(Watchlist.id == watchlist_id, Watchlist.user_id == ctx.user_id)
+        .first()
+    )
     if not wl:
         return ToolResult(error="Watchlist not found")
-    existing = ctx.db.query(WatchlistItem).filter(
-        WatchlistItem.watchlist_id == watchlist_id, WatchlistItem.symbol == symbol
-    ).first()
+    existing = (
+        ctx.db.query(WatchlistItem)
+        .filter(
+            WatchlistItem.watchlist_id == watchlist_id, WatchlistItem.symbol == symbol
+        )
+        .first()
+    )
     if existing:
         return ToolResult(output={"message": f"{symbol} already in {wl.name}"})
     item = WatchlistItem(watchlist_id=watchlist_id, symbol=symbol)
@@ -368,9 +419,11 @@ async def handle_delete_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
     watchlist_id = input.get("watchlist_id")
     if not watchlist_id:
         return ToolResult(error="watchlist_id is required")
-    wl = ctx.db.query(Watchlist).filter(
-        Watchlist.id == watchlist_id, Watchlist.user_id == ctx.user_id
-    ).first()
+    wl = (
+        ctx.db.query(Watchlist)
+        .filter(Watchlist.id == watchlist_id, Watchlist.user_id == ctx.user_id)
+        .first()
+    )
     if not wl:
         return ToolResult(error="Watchlist not found")
     name = wl.name
@@ -385,10 +438,16 @@ async def handle_remove_from_watchlist(input: dict, ctx: ToolContext) -> ToolRes
     symbol = input.get("symbol", "").upper()
     if not watchlist_id or not symbol:
         return ToolResult(error="watchlist_id and symbol are required")
-    item = ctx.db.query(WatchlistItem).filter(
-        WatchlistItem.watchlist_id == watchlist_id,
-        WatchlistItem.symbol == symbol,
-    ).join(Watchlist).filter(Watchlist.user_id == ctx.user_id).first()
+    item = (
+        ctx.db.query(WatchlistItem)
+        .filter(
+            WatchlistItem.watchlist_id == watchlist_id,
+            WatchlistItem.symbol == symbol,
+        )
+        .join(Watchlist)
+        .filter(Watchlist.user_id == ctx.user_id)
+        .first()
+    )
     if not item:
         return ToolResult(error=f"{symbol} not found in watchlist")
     ctx.db.delete(item)
@@ -400,15 +459,24 @@ async def handle_get_etf_snapshot(input: dict, ctx: ToolContext) -> ToolResult:
     """Return cached ETF snapshot."""
     try:
         from app.lib.market_cache import get_etf_snapshot
+
         snapshot = get_etf_snapshot()
         if snapshot is None:
-            return ToolResult(output={"groups": {}, "built_at": None, "message": "No ETF snapshot available yet"})
-        return ToolResult(output=wrap_market_result(
-            data=snapshot,
-            symbol="etf_dashboard",
-            source="cache",
-            ttl_seconds=_QUOTE_TTL_SECONDS,
-        ))
+            return ToolResult(
+                output={
+                    "groups": {},
+                    "built_at": None,
+                    "message": "No ETF snapshot available yet",
+                }
+            )
+        return ToolResult(
+            output=wrap_market_result(
+                data=snapshot,
+                symbol="etf_dashboard",
+                source="cache",
+                ttl_seconds=_QUOTE_TTL_SECONDS,
+            )
+        )
     except Exception as e:
         return ToolResult(error=str(e))
 
@@ -425,22 +493,26 @@ async def handle_get_etf_holdings(input: dict, ctx: ToolContext) -> ToolResult:
 
         cached = get_etf_holdings(symbol)
         if cached is not None:
-            return ToolResult(output=wrap_market_result(
-                data=cached,
-                symbol=symbol,
-                source="cache",
-                ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
-            ))
+            return ToolResult(
+                output=wrap_market_result(
+                    data=cached,
+                    symbol=symbol,
+                    source="cache",
+                    ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
+                )
+            )
 
         data = await asyncio.to_thread(fetch_etf_holdings_sync, symbol)
         if data:
             save_etf_holdings(symbol, data)
-        return ToolResult(output=wrap_market_result(
-            data=data or {"message": f"No holdings data for {symbol}"},
-            symbol=symbol,
-            source="yfinance",
-            ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
-        ))
+        return ToolResult(
+            output=wrap_market_result(
+                data=data or {"message": f"No holdings data for {symbol}"},
+                symbol=symbol,
+                source="yfinance",
+                ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
+            )
+        )
     except Exception as e:
         return ToolResult(error=str(e))
 
@@ -448,6 +520,7 @@ async def handle_get_etf_holdings(input: dict, ctx: ToolContext) -> ToolResult:
 async def handle_add_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
     """Add a custom ETF symbol to the dashboard."""
     from app.models.etf_custom_symbol import EtfCustomSymbol
+
     symbol = input.get("symbol", "").upper()
     if not symbol:
         return ToolResult(error="symbol is required")
@@ -462,6 +535,7 @@ async def handle_add_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
 async def handle_remove_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
     """Remove a custom ETF symbol from the dashboard."""
     from app.models.etf_custom_symbol import EtfCustomSymbol
+
     symbol = input.get("symbol", "").upper()
     if not symbol:
         return ToolResult(error="symbol is required")
@@ -473,24 +547,83 @@ async def handle_remove_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
     return ToolResult(output={"symbol": symbol, "status": "removed"})
 
 
+def _distinct_accounts(rows) -> list[dict]:
+    """Collapse position rows into a distinct account list (first non-null type wins)."""
+    seen: dict = {}
+    for r in rows:
+        if r.account_number not in seen:
+            seen[r.account_number] = {
+                "number": r.account_number,
+                "name": r.account_name,
+                "type": r.account_type,
+            }
+        elif r.account_type and not seen[r.account_number]["type"]:
+            seen[r.account_number]["type"] = r.account_type
+    return list(seen.values())
+
+
+def _resolve_account_filter(input: dict, rows):
+    """Apply fuzzy account filters to rows.
+
+    Returns ``(filtered_rows, accounts, no_match_output)``. When account filters
+    were supplied but matched nothing, ``no_match_output`` is a dict describing
+    the available accounts (so the agent can ask); otherwise it is None.
+    """
+    accounts = _distinct_accounts(rows)
+    acct_number = input.get("account_number")
+    acct_name = input.get("account_name")
+    acct_type = input.get("account_type")
+    if not (acct_number or acct_name or acct_type):
+        return rows, accounts, None
+
+    res = resolve_accounts(
+        accounts,
+        account_number=acct_number,
+        account_name=acct_name,
+        account_type=acct_type,
+    )
+    if not res["matched"]:
+        ref = acct_number or acct_name or acct_type
+        return (
+            [],
+            accounts,
+            {
+                "message": f"No account matched '{ref}'.",
+                "available_accounts": accounts,
+            },
+        )
+    matched_numbers = {a["number"] for a in res["matched"]}
+    return [r for r in rows if r.account_number in matched_numbers], accounts, None
+
+
 async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolResult:
     """Return portfolio positions with live quotes."""
     from app.models.portfolio_position import PortfolioPosition
 
-    query = ctx.db.query(PortfolioPosition)
-    account_number = input.get("account_number")
-    if account_number:
-        query = query.filter(PortfolioPosition.account_number == account_number)
-    rows = query.order_by(PortfolioPosition.account_number, PortfolioPosition.symbol).all()
+    all_rows = (
+        ctx.db.query(PortfolioPosition)
+        .order_by(PortfolioPosition.account_number, PortfolioPosition.symbol)
+        .all()
+    )
 
-    if not rows:
-        return ToolResult(output={"positions": [], "message": "No portfolio positions found. Import a brokerage CSV first."})
+    if not all_rows:
+        return ToolResult(
+            output={
+                "positions": [],
+                "message": "No portfolio positions found. Import a brokerage CSV first.",
+            }
+        )
+
+    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
+    if no_match:
+        return ToolResult(output=no_match)
 
     positions = []
     for r in rows:
         pos = {
             "account_number": r.account_number,
             "account_name": r.account_name,
+            "account_type": r.account_type,
             "symbol": r.symbol,
             "description": r.description,
             "position_type": r.position_type,
@@ -501,7 +634,12 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
         }
         # Try to get live quote for tradeable positions
         ptype = (r.position_type or "").lower()
-        if "cash" not in ptype and "money market" not in ptype and r.symbol and "**" not in r.symbol:
+        if (
+            "cash" not in ptype
+            and "money market" not in ptype
+            and r.symbol
+            and "**" not in r.symbol
+        ):
             env = market_data.get_quote(r.symbol)
             if env["data"] is not None:
                 live_price = env["data"].get("price", 0)
@@ -511,43 +649,58 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
                 pos["live_value"] = live_value
                 if r.cost_basis_total:
                     pos["total_gain_loss"] = live_value - r.cost_basis_total
-                    pos["total_gain_loss_pct"] = ((live_value - r.cost_basis_total) / r.cost_basis_total) * 100
+                    pos["total_gain_loss_pct"] = (
+                        (live_value - r.cost_basis_total) / r.cost_basis_total
+                    ) * 100
             else:
                 pos["live_price"] = None
         positions.append(pos)
 
-    accounts = list({r.account_number: r.account_name for r in rows}.items())
     data = {
-        "accounts": [{"number": n, "name": nm} for n, nm in accounts],
+        "accounts": _distinct_accounts(rows),
         "positions": positions,
         "count": len(positions),
     }
-    return ToolResult(output=wrap_market_result(
-        data=data,
-        symbol="portfolio",
-        source="yfinance",
-        ttl_seconds=_QUOTE_TTL_SECONDS,
-    ))
+    return ToolResult(
+        output=wrap_market_result(
+            data=data,
+            symbol="portfolio",
+            source="yfinance",
+            ttl_seconds=_QUOTE_TTL_SECONDS,
+        )
+    )
 
 
 async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolResult:
     """Return portfolio summary with totals by account."""
     from app.models.portfolio_position import PortfolioPosition
 
-    rows = ctx.db.query(PortfolioPosition).all()
-    if not rows:
-        return ToolResult(output={"message": "No portfolio positions found. Import a brokerage CSV first."})
+    all_rows = ctx.db.query(PortfolioPosition).all()
+    if not all_rows:
+        return ToolResult(
+            output={
+                "message": "No portfolio positions found. Import a brokerage CSV first."
+            }
+        )
+
+    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
+    if no_match:
+        return ToolResult(output=no_match)
 
     # Group by account
     by_account = {}
     for r in rows:
-        acct = by_account.setdefault(r.account_number, {
-            "account_name": r.account_name,
-            "total_value": 0,
-            "cost_basis": 0,
-            "day_gain_loss": 0,
-            "positions": 0,
-        })
+        acct = by_account.setdefault(
+            r.account_number,
+            {
+                "account_name": r.account_name,
+                "account_type": r.account_type,
+                "total_value": 0,
+                "cost_basis": 0,
+                "day_gain_loss": 0,
+                "positions": 0,
+            },
+        )
         acct["total_value"] += r.current_value or 0
         acct["cost_basis"] += r.cost_basis_total or 0
         acct["day_gain_loss"] += r.today_gain_loss_dollar or 0
@@ -559,16 +712,21 @@ async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolRes
     grand_day = 0
     for num, acct in by_account.items():
         total_pnl = acct["total_value"] - acct["cost_basis"]
-        total_pnl_pct = (total_pnl / acct["cost_basis"] * 100) if acct["cost_basis"] else 0
-        summary_accounts.append({
-            "account_number": num,
-            "account_name": acct["account_name"],
-            "total_value": round(acct["total_value"], 2),
-            "total_pnl": round(total_pnl, 2),
-            "total_pnl_pct": round(total_pnl_pct, 2),
-            "day_gain_loss": round(acct["day_gain_loss"], 2),
-            "positions_count": acct["positions"],
-        })
+        total_pnl_pct = (
+            (total_pnl / acct["cost_basis"] * 100) if acct["cost_basis"] else 0
+        )
+        summary_accounts.append(
+            {
+                "account_number": num,
+                "account_name": acct["account_name"],
+                "account_type": acct["account_type"],
+                "total_value": round(acct["total_value"], 2),
+                "total_pnl": round(total_pnl, 2),
+                "total_pnl_pct": round(total_pnl_pct, 2),
+                "day_gain_loss": round(acct["day_gain_loss"], 2),
+                "positions_count": acct["positions"],
+            }
+        )
         grand_value += acct["total_value"]
         grand_cost += acct["cost_basis"]
         grand_day += acct["day_gain_loss"]
@@ -576,13 +734,15 @@ async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolRes
     grand_pnl = grand_value - grand_cost
     grand_pnl_pct = (grand_pnl / grand_cost * 100) if grand_cost else 0
 
-    return ToolResult(output={
-        "total_value": round(grand_value, 2),
-        "total_pnl": round(grand_pnl, 2),
-        "total_pnl_pct": round(grand_pnl_pct, 2),
-        "day_gain_loss": round(grand_day, 2),
-        "accounts": summary_accounts,
-    })
+    return ToolResult(
+        output={
+            "total_value": round(grand_value, 2),
+            "total_pnl": round(grand_pnl, 2),
+            "total_pnl_pct": round(grand_pnl_pct, 2),
+            "day_gain_loss": round(grand_day, 2),
+            "accounts": summary_accounts,
+        }
+    )
 
 
 async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
@@ -612,7 +772,9 @@ async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
 
     api_key = settings.EXA_API_KEY
     if not api_key:
-        return ToolResult(error="EXA_API_KEY not configured. Set it in ~/.nirvana/config.json or as an environment variable.")
+        return ToolResult(
+            error="EXA_API_KEY not configured. Set it in ~/.nirvana/config.json or as an environment variable."
+        )
 
     query = input.get("query", "").strip()
     if not query:
@@ -624,6 +786,7 @@ async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
 
     try:
         from exa_py import Exa
+
         exa = Exa(api_key=api_key)
 
         kwargs = {
@@ -650,11 +813,13 @@ async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
                 item["highlights"] = r.highlights
             results.append(item)
 
-        return ToolResult(output={
-            "query": query,
-            "num_results": len(results),
-            "results": results,
-        })
+        return ToolResult(
+            output={
+                "query": query,
+                "num_results": len(results),
+                "results": results,
+            }
+        )
     except ImportError:
         return ToolResult(error="exa-py package not installed. Run: pip install exa-py")
     except Exception as e:
@@ -665,6 +830,7 @@ async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
 # ---------------------------------------------------------------------------
 # Registry builder
 # ---------------------------------------------------------------------------
+
 
 def build_builtin_registry() -> ToolRegistry:
     """Build and return a ToolRegistry with all builtin tools registered."""
@@ -678,66 +844,182 @@ def build_builtin_registry() -> ToolRegistry:
 
     # (name, handler, classification, display_name, activity_template) tuples
     tool_specs = [
-        ("get_quote", handle_get_quote, ToolClassification.READ,
-         "Stock Quote", "Fetching quote for {symbol}"),
-        ("get_watchlists", handle_get_watchlists, ToolClassification.READ,
-         "Watchlists", "Loading your watchlists"),
-        ("get_watchlist_items", handle_get_watchlist_items, ToolClassification.READ,
-         "Watchlist Items", "Fetching watchlist stocks"),
-        ("get_price_history", handle_get_price_history, ToolClassification.READ,
-         "Price History", "Loading price history for {symbol}"),
-        ("get_financial_ratios", handle_get_financial_ratios, ToolClassification.READ,
-         "Financial Ratios", "Fetching ratios for {symbol}"),
-        ("search_symbol", handle_search_symbol, ToolClassification.READ,
-         "Symbol Search", "Searching for {query}"),
-        ("get_user_memory", handle_get_user_memory, ToolClassification.READ,
-         "User Memory", "Recalling your preferences"),
-        ("query_market_data", handle_query_market_data, ToolClassification.READ,
-         "Market Data Query", "Running market data query"),
-        ("skill", handle_skill, ToolClassification.READ,
-         "Skill", "Loading skill {skill}"),
-        ("heartbeat", handle_heartbeat, ToolClassification.WRITE,
-         "Heartbeat", None),
-        ("propose_action", handle_propose_action, ToolClassification.WRITE,
-         "Propose Action", None),
-        ("create_monitor", handle_create_monitor, ToolClassification.WRITE,
-         "Create Monitor", "Setting up monitor for {symbol}"),
-        ("export_report", handle_export_report, ToolClassification.WRITE,
-         "Export Report", "Exporting report: {title}"),
-        ("create_watchlist", handle_create_watchlist, ToolClassification.WRITE,
-         "Create Watchlist", "Creating watchlist: {name}"),
-        ("add_to_watchlist", handle_add_to_watchlist, ToolClassification.WRITE,
-         "Add to Watchlist", "Adding {symbol} to watchlist"),
-        ("remove_from_watchlist", handle_remove_from_watchlist, ToolClassification.WRITE,
-         "Remove from Watchlist", "Removing {symbol} from watchlist"),
-        ("delete_watchlist", handle_delete_watchlist, ToolClassification.DESTRUCTIVE,
-         "Delete Watchlist", "Deleting watchlist"),
-        ("get_etf_snapshot", handle_get_etf_snapshot, ToolClassification.READ,
-         "ETF Snapshot", "Loading ETF dashboard"),
-        ("get_etf_holdings", handle_get_etf_holdings, ToolClassification.READ,
-         "ETF Holdings", "Fetching holdings for {symbol}"),
-        ("add_etf_symbol", handle_add_etf_symbol, ToolClassification.WRITE,
-         "Add ETF Symbol", "Adding {symbol} to ETF dashboard"),
-        ("remove_etf_symbol", handle_remove_etf_symbol, ToolClassification.WRITE,
-         "Remove ETF Symbol", "Removing {symbol} from ETF dashboard"),
-        ("get_portfolio_positions", handle_get_portfolio_positions, ToolClassification.READ,
-         "Portfolio Positions", "Loading portfolio positions"),
-        ("get_portfolio_summary", handle_get_portfolio_summary, ToolClassification.READ,
-         "Portfolio Summary", "Calculating portfolio summary"),
-        ("web_search", handle_web_search, ToolClassification.READ,
-         "Web Search", "Searching the web for {query}"),
+        (
+            "get_quote",
+            handle_get_quote,
+            ToolClassification.READ,
+            "Stock Quote",
+            "Fetching quote for {symbol}",
+        ),
+        (
+            "get_watchlists",
+            handle_get_watchlists,
+            ToolClassification.READ,
+            "Watchlists",
+            "Loading your watchlists",
+        ),
+        (
+            "get_watchlist_items",
+            handle_get_watchlist_items,
+            ToolClassification.READ,
+            "Watchlist Items",
+            "Fetching watchlist stocks",
+        ),
+        (
+            "get_price_history",
+            handle_get_price_history,
+            ToolClassification.READ,
+            "Price History",
+            "Loading price history for {symbol}",
+        ),
+        (
+            "get_financial_ratios",
+            handle_get_financial_ratios,
+            ToolClassification.READ,
+            "Financial Ratios",
+            "Fetching ratios for {symbol}",
+        ),
+        (
+            "search_symbol",
+            handle_search_symbol,
+            ToolClassification.READ,
+            "Symbol Search",
+            "Searching for {query}",
+        ),
+        (
+            "get_user_memory",
+            handle_get_user_memory,
+            ToolClassification.READ,
+            "User Memory",
+            "Recalling your preferences",
+        ),
+        (
+            "query_market_data",
+            handle_query_market_data,
+            ToolClassification.READ,
+            "Market Data Query",
+            "Running market data query",
+        ),
+        (
+            "skill",
+            handle_skill,
+            ToolClassification.READ,
+            "Skill",
+            "Loading skill {skill}",
+        ),
+        ("heartbeat", handle_heartbeat, ToolClassification.WRITE, "Heartbeat", None),
+        (
+            "propose_action",
+            handle_propose_action,
+            ToolClassification.WRITE,
+            "Propose Action",
+            None,
+        ),
+        (
+            "create_monitor",
+            handle_create_monitor,
+            ToolClassification.WRITE,
+            "Create Monitor",
+            "Setting up monitor for {symbol}",
+        ),
+        (
+            "export_report",
+            handle_export_report,
+            ToolClassification.WRITE,
+            "Export Report",
+            "Exporting report: {title}",
+        ),
+        (
+            "create_watchlist",
+            handle_create_watchlist,
+            ToolClassification.WRITE,
+            "Create Watchlist",
+            "Creating watchlist: {name}",
+        ),
+        (
+            "add_to_watchlist",
+            handle_add_to_watchlist,
+            ToolClassification.WRITE,
+            "Add to Watchlist",
+            "Adding {symbol} to watchlist",
+        ),
+        (
+            "remove_from_watchlist",
+            handle_remove_from_watchlist,
+            ToolClassification.WRITE,
+            "Remove from Watchlist",
+            "Removing {symbol} from watchlist",
+        ),
+        (
+            "delete_watchlist",
+            handle_delete_watchlist,
+            ToolClassification.DESTRUCTIVE,
+            "Delete Watchlist",
+            "Deleting watchlist",
+        ),
+        (
+            "get_etf_snapshot",
+            handle_get_etf_snapshot,
+            ToolClassification.READ,
+            "ETF Snapshot",
+            "Loading ETF dashboard",
+        ),
+        (
+            "get_etf_holdings",
+            handle_get_etf_holdings,
+            ToolClassification.READ,
+            "ETF Holdings",
+            "Fetching holdings for {symbol}",
+        ),
+        (
+            "add_etf_symbol",
+            handle_add_etf_symbol,
+            ToolClassification.WRITE,
+            "Add ETF Symbol",
+            "Adding {symbol} to ETF dashboard",
+        ),
+        (
+            "remove_etf_symbol",
+            handle_remove_etf_symbol,
+            ToolClassification.WRITE,
+            "Remove ETF Symbol",
+            "Removing {symbol} from ETF dashboard",
+        ),
+        (
+            "get_portfolio_positions",
+            handle_get_portfolio_positions,
+            ToolClassification.READ,
+            "Portfolio Positions",
+            "Loading portfolio positions",
+        ),
+        (
+            "get_portfolio_summary",
+            handle_get_portfolio_summary,
+            ToolClassification.READ,
+            "Portfolio Summary",
+            "Calculating portfolio summary",
+        ),
+        (
+            "web_search",
+            handle_web_search,
+            ToolClassification.READ,
+            "Web Search",
+            "Searching the web for {query}",
+        ),
     ]
 
     for name, handler, classification, display, template in tool_specs:
         defn = defs[name]
-        registry.register(Tool(
-            name=name,
-            description=defn["description"],
-            input_schema=defn["input_schema"],
-            classification=classification,
-            handler=handler,
-            display_name=display,
-            activity_template=template,
-        ))
+        registry.register(
+            Tool(
+                name=name,
+                description=defn["description"],
+                input_schema=defn["input_schema"],
+                classification=classification,
+                handler=handler,
+                display_name=display,
+                activity_template=template,
+            )
+        )
 
     return registry

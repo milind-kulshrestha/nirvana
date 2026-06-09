@@ -4,6 +4,7 @@ Agent tool handlers now consume envelopes from ``app.lib.market_data`` and
 either pass them through or compose them. These tests verify the envelope
 shape that handlers surface to the agent.
 """
+
 import pytest
 from datetime import datetime, timezone
 from unittest.mock import patch, MagicMock
@@ -56,10 +57,20 @@ def _failure_envelope(symbol="FAKE", err="not found", err_class="SymbolNotFoundE
 class TestGetQuoteEnvelope:
     @pytest.mark.asyncio
     async def test_returns_envelope_with_meta(self, ctx):
-        quote_env = _envelope({"price": 150.0, "change": 1.5, "change_percent": 1.0, "volume": 1_000_000})
+        quote_env = _envelope(
+            {"price": 150.0, "change": 1.5, "change_percent": 1.0, "volume": 1_000_000}
+        )
         ma_env = _envelope(145.0, ttl=86400)
-        with patch("app.lib.agent.builtin_tools.market_data.get_quote", return_value=quote_env), \
-             patch("app.lib.agent.builtin_tools.market_data.get_ma_200", return_value=ma_env):
+        with (
+            patch(
+                "app.lib.agent.builtin_tools.market_data.get_quote",
+                return_value=quote_env,
+            ),
+            patch(
+                "app.lib.agent.builtin_tools.market_data.get_ma_200",
+                return_value=ma_env,
+            ),
+        ):
             result = await handle_get_quote({"symbol": "AAPL"}, ctx)
 
         assert not result.is_error
@@ -77,16 +88,26 @@ class TestGetQuoteEnvelope:
             is_stale=True,
         )
         ma_env = _envelope(145.0, ttl=86400)
-        with patch("app.lib.agent.builtin_tools.market_data.get_quote", return_value=quote_env), \
-             patch("app.lib.agent.builtin_tools.market_data.get_ma_200", return_value=ma_env):
+        with (
+            patch(
+                "app.lib.agent.builtin_tools.market_data.get_quote",
+                return_value=quote_env,
+            ),
+            patch(
+                "app.lib.agent.builtin_tools.market_data.get_ma_200",
+                return_value=ma_env,
+            ),
+        ):
             result = await handle_get_quote({"symbol": "AAPL"}, ctx)
         assert result.output["meta"]["is_stale"] is True
 
     @pytest.mark.asyncio
     async def test_failure_envelope_becomes_tool_error(self, ctx):
         """A failure envelope from market_data surfaces as ToolResult.error."""
-        with patch("app.lib.agent.builtin_tools.market_data.get_quote",
-                   return_value=_failure_envelope(err="FAKE not found")):
+        with patch(
+            "app.lib.agent.builtin_tools.market_data.get_quote",
+            return_value=_failure_envelope(err="FAKE not found"),
+        ):
             result = await handle_get_quote({"symbol": "FAKE"}, ctx)
         assert result.is_error
         assert result.output is None
@@ -100,8 +121,10 @@ class TestGetPriceHistoryEnvelope:
             {"date": "2026-01-01", "close": 150.0},
             {"date": "2026-01-02", "close": 151.0},
         ]
-        with patch("app.lib.agent.builtin_tools.market_data.get_history",
-                   return_value=_envelope(rows, ttl=3600)):
+        with patch(
+            "app.lib.agent.builtin_tools.market_data.get_history",
+            return_value=_envelope(rows, ttl=3600),
+        ):
             result = await handle_get_price_history({"symbol": "AAPL"}, ctx)
 
         assert not result.is_error
@@ -118,9 +141,12 @@ class TestGetWatchlistItemsEnvelope:
         mock_wl.items = [MagicMock(symbol="AAPL"), MagicMock(symbol="MSFT")]
         ctx.db.query.return_value.filter.return_value.first.return_value = mock_wl
 
-        with patch("app.lib.agent.builtin_tools.market_data.get_quote",
-                   return_value=_envelope({"price": 150.0, "change": 1.0,
-                                           "change_percent": 0.5, "volume": 100})):
+        with patch(
+            "app.lib.agent.builtin_tools.market_data.get_quote",
+            return_value=_envelope(
+                {"price": 150.0, "change": 1.0, "change_percent": 0.5, "volume": 100}
+            ),
+        ):
             result = await handle_get_watchlist_items({"watchlist_id": 1}, ctx)
 
         assert not result.is_error
@@ -164,34 +190,90 @@ class TestGetEtfHoldingsEnvelope:
         assert result.output["meta"]["symbol"] == "SPY"
 
 
+def _mock_position(number, name, acct_type, symbol):
+    pos = MagicMock()
+    pos.account_number = number
+    pos.account_name = name
+    pos.account_type = acct_type
+    pos.symbol = symbol
+    pos.description = f"{symbol} Inc"
+    pos.position_type = "EQUITY"
+    pos.quantity = 10
+    pos.cost_basis_total = 1400.0
+    pos.avg_cost_basis = 140.0
+    pos.current_value = 1500.0
+    pos.today_gain_loss_dollar = 5.0
+    return pos
+
+
 class TestGetPortfolioPositionsEnvelope:
     @pytest.mark.asyncio
     async def test_returns_envelope(self, ctx):
-        mock_pos = MagicMock()
-        mock_pos.account_number = "123"
-        mock_pos.account_name = "Brokerage"
-        mock_pos.symbol = "AAPL"
-        mock_pos.description = "Apple Inc"
-        mock_pos.position_type = "EQUITY"
-        mock_pos.quantity = 10
-        mock_pos.cost_basis_total = 1400.0
-        mock_pos.avg_cost_basis = 140.0
-        mock_pos.current_value = 1500.0
-        ctx.db.query.return_value.filter.return_value.order_by.return_value.all.return_value = [mock_pos]
+        mock_pos = _mock_position("123", "Brokerage", "Individual", "AAPL")
         ctx.db.query.return_value.order_by.return_value.all.return_value = [mock_pos]
 
-        with patch("app.lib.agent.builtin_tools.market_data.get_quote",
-                   return_value=_envelope({"price": 155.0})):
-            result = await handle_get_portfolio_positions({"account_number": "123"}, ctx)
+        with patch(
+            "app.lib.agent.builtin_tools.market_data.get_quote",
+            return_value=_envelope({"price": 155.0}),
+        ):
+            result = await handle_get_portfolio_positions(
+                {"account_number": "123"}, ctx
+            )
 
         assert not result.is_error
         output = result.output
         assert output["meta"]["symbol"] == "portfolio"
         assert output["data"]["count"] == 1
+        assert output["data"]["accounts"][0]["type"] == "Individual"
+        assert output["data"]["positions"][0]["account_type"] == "Individual"
+
+    @pytest.mark.asyncio
+    async def test_filter_by_account_name_fuzzy(self, ctx):
+        roth = _mock_position("R1", "John Roth IRA", "Roth IRA", "AAPL")
+        ind = _mock_position("I1", "Brokerage", "Individual", "MSFT")
+        ctx.db.query.return_value.order_by.return_value.all.return_value = [roth, ind]
+
+        with patch(
+            "app.lib.agent.builtin_tools.market_data.get_quote",
+            return_value=_envelope({"price": 155.0}),
+        ):
+            result = await handle_get_portfolio_positions(
+                {"account_name": "my roth"}, ctx
+            )
+
+        assert not result.is_error
+        positions = result.output["data"]["positions"]
+        assert {p["account_number"] for p in positions} == {"R1"}
+
+    @pytest.mark.asyncio
+    async def test_filter_by_account_type(self, ctx):
+        roth = _mock_position("R1", "John Roth IRA", "Roth IRA", "AAPL")
+        ind = _mock_position("I1", "Brokerage", "Individual", "MSFT")
+        ctx.db.query.return_value.order_by.return_value.all.return_value = [roth, ind]
+
+        with patch(
+            "app.lib.agent.builtin_tools.market_data.get_quote",
+            return_value=_envelope({"price": 155.0}),
+        ):
+            result = await handle_get_portfolio_positions(
+                {"account_type": "Individual"}, ctx
+            )
+
+        positions = result.output["data"]["positions"]
+        assert {p["account_number"] for p in positions} == {"I1"}
+
+    @pytest.mark.asyncio
+    async def test_no_match_returns_available_accounts(self, ctx):
+        roth = _mock_position("R1", "John Roth IRA", "Roth IRA", "AAPL")
+        ctx.db.query.return_value.order_by.return_value.all.return_value = [roth]
+
+        result = await handle_get_portfolio_positions({"account_type": "401(k)"}, ctx)
+        assert not result.is_error
+        assert "No account matched" in result.output["message"]
+        assert result.output["available_accounts"][0]["number"] == "R1"
 
     @pytest.mark.asyncio
     async def test_empty_portfolio_not_wrapped(self, ctx):
-        ctx.db.query.return_value.filter.return_value.order_by.return_value.all.return_value = []
         ctx.db.query.return_value.order_by.return_value.all.return_value = []
         result = await handle_get_portfolio_positions({}, ctx)
         assert not result.is_error

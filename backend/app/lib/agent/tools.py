@@ -240,7 +240,10 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "watchlist_id": {"type": "integer", "description": "The watchlist ID"},
-                "symbol": {"type": "string", "description": "Stock ticker symbol (e.g., AAPL)"},
+                "symbol": {
+                    "type": "string",
+                    "description": "Stock ticker symbol (e.g., AAPL)",
+                },
             },
             "required": ["watchlist_id", "symbol"],
         },
@@ -251,7 +254,10 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "watchlist_id": {"type": "integer", "description": "The watchlist ID to delete"},
+                "watchlist_id": {
+                    "type": "integer",
+                    "description": "The watchlist ID to delete",
+                },
             },
             "required": ["watchlist_id"],
         },
@@ -263,7 +269,10 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "watchlist_id": {"type": "integer", "description": "The watchlist ID"},
-                "symbol": {"type": "string", "description": "Stock ticker symbol to remove"},
+                "symbol": {
+                    "type": "string",
+                    "description": "Stock ticker symbol to remove",
+                },
             },
             "required": ["watchlist_id", "symbol"],
         },
@@ -279,7 +288,10 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "ETF ticker symbol (e.g., SPY, QQQ)"},
+                "symbol": {
+                    "type": "string",
+                    "description": "ETF ticker symbol (e.g., SPY, QQQ)",
+                },
             },
             "required": ["symbol"],
         },
@@ -301,20 +313,31 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "ETF ticker symbol to remove"},
+                "symbol": {
+                    "type": "string",
+                    "description": "ETF ticker symbol to remove",
+                },
             },
             "required": ["symbol"],
         },
     },
     {
         "name": "get_portfolio_positions",
-        "description": "Get all portfolio positions with live values and account breakdown. Returns positions imported from brokerage CSV exports.",
+        "description": "Get all portfolio positions with live values and account breakdown. Returns positions imported from brokerage CSV exports. Filter by account number, name, or type — name/type are fuzzy-matched, so loose phrasing like 'my Roth IRA' or 'brokerage' works.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "account_number": {
                     "type": "string",
-                    "description": "Optional: filter to a specific account number",
+                    "description": "Optional: filter to a specific account number (full or last-4 digits)",
+                },
+                "account_name": {
+                    "type": "string",
+                    "description": "Optional: account name or natural-language reference (e.g. 'Roth IRA', 'my brokerage', 'retirement'). Fuzzy matched.",
+                },
+                "account_type": {
+                    "type": "string",
+                    "description": "Optional: account type, e.g. 'Roth IRA', 'Traditional IRA', '401(k)', 'Individual'.",
                 },
             },
             "required": [],
@@ -322,10 +345,23 @@ TOOL_DEFINITIONS = [
     },
     {
         "name": "get_portfolio_summary",
-        "description": "Get portfolio summary: total value, day P&L, total P&L, broken down by account",
+        "description": "Get portfolio summary: total value, day P&L, total P&L, broken down by account. Optionally filter to specific account(s) by number, name, or type (name/type fuzzy-matched).",
         "input_schema": {
             "type": "object",
-            "properties": {},
+            "properties": {
+                "account_number": {
+                    "type": "string",
+                    "description": "Optional: filter to a specific account number (full or last-4 digits)",
+                },
+                "account_name": {
+                    "type": "string",
+                    "description": "Optional: account name or natural-language reference (e.g. 'Roth IRA', 'my brokerage', 'retirement'). Fuzzy matched.",
+                },
+                "account_type": {
+                    "type": "string",
+                    "description": "Optional: account type, e.g. 'Roth IRA', 'Traditional IRA', '401(k)', 'Individual'.",
+                },
+            },
             "required": [],
         },
     },

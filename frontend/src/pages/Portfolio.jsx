@@ -2,7 +2,20 @@ import { useEffect, useState, useMemo, useRef } from 'react';
 import usePortfolioStore from '../stores/portfolioStore';
 import PortfolioRow from '../components/PortfolioRow';
 import { Button } from '@/components/ui/button';
-import { Upload, Loader2, ArrowUpDown } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
+import { Upload, Loader2, ArrowUpDown, ChevronDown } from 'lucide-react';
+
+// Canonical account-type labels (mirror backend derive_account_type)
+const ACCOUNT_TYPES = [
+  'Roth IRA', 'Traditional IRA', 'Rollover IRA', 'SEP IRA', 'SIMPLE IRA',
+  '401(k)', '403(b)', 'HSA', '529', 'Joint', 'Custodial', 'Trust', 'Individual',
+];
 
 function isTradeable(p) {
   const type = (p.position_type || '').toLowerCase();
@@ -45,8 +58,25 @@ export default function Portfolio() {
   const {
     positions, accounts, liveQuotes, quotesLoading,
     lastImport, activeAccount, status,
-    fetchPositions, importCSV, setActiveAccount,
+    fetchPositions, importCSV, setActiveAccount, updateAccountType,
   } = usePortfolioStore();
+
+  const activeAccountObj = useMemo(
+    () => accounts.find((a) => a.number === activeAccount) || null,
+    [accounts, activeAccount],
+  );
+  // The account whose type is editable: the selected tab, or the sole account.
+  const typeEditAccount =
+    activeAccountObj || (accounts.length === 1 ? accounts[0] : null);
+
+  const handleSetType = async (type) => {
+    if (!typeEditAccount) return;
+    try {
+      await updateAccountType(typeEditAccount.number, type);
+    } catch {
+      /* error already logged in store */
+    }
+  };
 
   const fileInputRef = useRef(null);
   const [expandedKey, setExpandedKey] = useState(null);
@@ -257,9 +287,45 @@ export default function Portfolio() {
                     ${activeAccount === acct.number ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'}`}
                 >
                   {acct.name}
+                  {acct.type && (
+                    <span className="ml-1.5 opacity-70 font-normal">· {acct.type}</span>
+                  )}
                   <span className="ml-1 opacity-50">{acct.number.slice(-4)}</span>
                 </button>
               ))}
+            </div>
+          )}
+
+          {/* Account type override */}
+          {typeEditAccount && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-muted-foreground">
+                Account type{accounts.length > 1 ? ` for ${typeEditAccount.name}` : ''}:
+              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 font-medium text-foreground hover:bg-muted transition-colors">
+                  {typeEditAccount.type || 'Set type'}
+                  <ChevronDown className="h-3 w-3 opacity-60" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
+                  {ACCOUNT_TYPES.map((t) => (
+                    <DropdownMenuItem key={t} onSelect={() => handleSetType(t)}>
+                      {t}
+                    </DropdownMenuItem>
+                  ))}
+                  {typeEditAccount.type && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onSelect={() => handleSetType(null)}
+                        className="text-muted-foreground"
+                      >
+                        Clear
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           )}
 

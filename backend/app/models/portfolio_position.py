@@ -1,4 +1,5 @@
 """PortfolioPosition model — imported brokerage positions."""
+
 from datetime import datetime
 from sqlalchemy import Column, String, Float, DateTime
 
@@ -13,6 +14,7 @@ class PortfolioPosition(Base):
     account_number = Column(String, primary_key=True)
     symbol = Column(String(20), primary_key=True)
     account_name = Column(String)
+    account_type = Column(String, nullable=True)
     description = Column(String)
     position_type = Column(String)
     quantity = Column(Float)

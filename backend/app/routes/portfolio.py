@@ -1,6 +1,8 @@
 """Portfolio import and positions routes."""
+
 import logging
 from fastapi import APIRouter, Depends, File, UploadFile, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -39,6 +41,23 @@ async def import_csv(
     # Determine which accounts are in the upload
     account_numbers = list({p["account_number"] for p in positions})
 
+    # Preserve any existing account_type (possibly a user override) for the
+    # accounts being re-imported. The replace strategy below would otherwise
+    # discard manual edits; auto-derived values only fill accounts with none.
+    existing_types = {
+        n: t
+        for n, t in db.query(
+            PortfolioPosition.account_number, PortfolioPosition.account_type
+        )
+        .filter(PortfolioPosition.account_number.in_(account_numbers))
+        .distinct()
+        if t
+    }
+    for p in positions:
+        kept = existing_types.get(p["account_number"])
+        if kept:
+            p["account_type"] = kept
+
     # Delete existing rows for those accounts (replace strategy)
     db.query(PortfolioPosition).filter(
         PortfolioPosition.account_number.in_(account_numbers)
@@ -64,23 +83,32 @@ async def get_positions(
     current_user: User = Depends(get_current_user),
 ):
     """Return all portfolio positions and a distinct accounts list."""
-    rows = db.query(PortfolioPosition).order_by(
-        PortfolioPosition.account_number,
-        PortfolioPosition.symbol,
-    ).all()
+    rows = (
+        db.query(PortfolioPosition)
+        .order_by(
+            PortfolioPosition.account_number,
+            PortfolioPosition.symbol,
+        )
+        .all()
+    )
 
-    # Build distinct accounts list
+    # Build distinct accounts list (first non-null type seen wins)
     seen = {}
     for r in rows:
         if r.account_number not in seen:
-            seen[r.account_number] = r.account_name
+            seen[r.account_number] = {"name": r.account_name, "type": r.account_type}
+        elif r.account_type and not seen[r.account_number]["type"]:
+            seen[r.account_number]["type"] = r.account_type
 
-    accounts = [{"number": k, "name": v} for k, v in seen.items()]
+    accounts = [
+        {"number": k, "name": v["name"], "type": v["type"]} for k, v in seen.items()
+    ]
 
     positions = [
         {
             "account_number": r.account_number,
             "account_name": r.account_name,
+            "account_type": r.account_type,
             "symbol": r.symbol,
             "description": r.description,
             "position_type": r.position_type,
@@ -101,6 +129,30 @@ async def get_positions(
     ]
 
     return {"accounts": accounts, "positions": positions}
+
+
+class AccountUpdate(BaseModel):
+    account_type: str | None = None
+
+
+@router.patch("/accounts/{account_number}")
+async def update_account(
+    account_number: str,
+    body: AccountUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Override the account_type for every position in an account."""
+    new_type = (body.account_type or "").strip() or None
+    updated = (
+        db.query(PortfolioPosition)
+        .filter(PortfolioPosition.account_number == account_number)
+        .update({"account_type": new_type}, synchronize_session="fetch")
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Account not found")
+    db.commit()
+    return {"updated": updated, "account_type": new_type}
 
 
 @router.delete("/positions")
