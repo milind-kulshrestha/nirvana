@@ -19,6 +19,10 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+def conversation_short_name(conversation_id: int) -> str:
+    return f"C{conversation_id}"
+
+
 # Pydantic schemas
 class SendMessageRequest(BaseModel):
     content: str
@@ -59,6 +63,7 @@ async def list_conversations(
     return [
         {
             "id": c.id,
+            "short_name": conversation_short_name(c.id),
             "title": c.title,
             "created_at": c.created_at.isoformat(),
             "updated_at": c.updated_at.isoformat(),
@@ -81,6 +86,7 @@ async def create_conversation(
     conv = service.get_or_create_conversation()
     return {
         "id": conv.id,
+        "short_name": conversation_short_name(conv.id),
         "title": conv.title,
         "created_at": conv.created_at.isoformat(),
         "updated_at": conv.updated_at.isoformat(),

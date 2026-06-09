@@ -40,7 +40,7 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
   }, [loadConversations]);
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
-  const displayName = currentConv?.title || 'New Analysis';
+  const displayName = currentConv?.short_name || 'New Analysis';
 
   const handleNewChat = async () => {
     await createConversation();
@@ -101,9 +101,14 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
                           selectConversation(conv.id);
                           setShowConversations(false);
                         }}
-                        className="flex-1 truncate"
+                        className="flex-1 min-w-0"
                       >
-                        {conv.title || 'Untitled'}
+                        <span className="font-mono text-xs font-semibold mr-2">
+                          {conv.short_name || `C${conv.id}`}
+                        </span>
+                        <span className="text-muted-foreground truncate">
+                          {conv.title || 'Untitled'}
+                        </span>
                       </span>
                       <button
                         onClick={(e) => {

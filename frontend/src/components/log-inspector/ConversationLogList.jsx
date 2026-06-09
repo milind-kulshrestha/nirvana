@@ -39,6 +39,7 @@ export default function ConversationLogList() {
     const q = query.toLowerCase();
     return conversations.filter(
       (c) =>
+        (c.short_name || '').toLowerCase().includes(q) ||
         (c.title || '').toLowerCase().includes(q) ||
         String(c.conversation_id).includes(q)
     );
@@ -90,15 +91,18 @@ export default function ConversationLogList() {
             >
               <div className="flex items-center justify-between mb-1">
                 <span
-                  className={`text-sm font-medium truncate ${
+                  className={`text-xs font-mono font-semibold shrink-0 ${
                     isActive ? 'text-primary' : 'text-foreground'
                   }`}
                 >
-                  {c.title || `Conversation ${c.conversation_id}`}
+                  {c.short_name || `C${c.conversation_id}`}
                 </span>
                 <span className="text-[10px] text-muted-foreground/60 shrink-0 ml-2">
                   {formatDate(c.last_ts)}
                 </span>
+              </div>
+              <div className="text-xs text-muted-foreground truncate mb-1.5">
+                {c.title || `Conversation ${c.conversation_id}`}
               </div>
               <div className="flex items-center gap-3 text-[10px] text-muted-foreground/70">
                 <span className="flex items-center gap-0.5">

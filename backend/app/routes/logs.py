@@ -19,6 +19,10 @@ from app.routes.auth import get_current_user
 router = APIRouter()
 
 
+def conversation_short_name(conversation_id: int) -> str:
+    return f"C{conversation_id}"
+
+
 @router.get("")
 async def list_logs(
     current_user: User = Depends(get_current_user),
@@ -41,6 +45,7 @@ async def list_logs(
 
     for log in logs:
         cid = log["conversation_id"]
+        log["short_name"] = conversation_short_name(cid)
         log["title"] = title_map.get(cid, f"Conversation {cid}")
 
     return logs
@@ -68,6 +73,7 @@ async def get_log(
     events = read_log(conversation_id)
     return {
         "conversation_id": conversation_id,
+        "short_name": conversation_short_name(conversation_id),
         "title": convo.title,
         "events": events,
     }

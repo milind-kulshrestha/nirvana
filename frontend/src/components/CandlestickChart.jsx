@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createChart, CandlestickSeries, LineSeries, AreaSeries, HistogramSeries } from 'lightweight-charts';
 import { useAISerializable } from '../hooks/useAISerializable';
+import useThemeStore from '../stores/themeStore';
 import SendToAIButton from './SendToAIButton';
 
 const CHART_TYPES = [
@@ -9,10 +10,22 @@ const CHART_TYPES = [
   { key: 'area', label: 'Area' },
 ];
 
+// Resolve a theme CSS variable (stored as raw HSL components, e.g. "0 0% 91%")
+// into a concrete color string lightweight-charts can paint. Re-read on each
+// chart build so candles track the active light/dark theme.
+function cssVar(name, fallback, alpha) {
+  if (typeof window === 'undefined') return fallback;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  if (!v) return fallback;
+  return alpha != null ? `hsl(${v} / ${alpha})` : `hsl(${v})`;
+}
+
 export default function CandlestickChart({ symbol, ohlcv }) {
   const chartContainerRef = useRef(null);
   const chartRef = useRef(null);
   const [chartType, setChartType] = useState('candlestick');
+  // Re-create the chart when the theme flips so colors stay in sync.
+  const themeMode = useThemeStore((s) => s.mode);
 
   const serializeFn = useCallback(() => {
     if (!ohlcv || ohlcv.length === 0) return { type: 'candlestick-chart', symbol, dataPoints: 0 };
@@ -38,26 +51,35 @@ export default function CandlestickChart({ symbol, ohlcv }) {
 
     const container = chartContainerRef.current;
 
+    // Theme-aware palette, resolved from the active CSS variables.
+    const gridColor = cssVar('--border', '#e8e8e8');
+    const textColor = cssVar('--muted-foreground', '#7a7a7a');
+    const upColor = cssVar('--success', '#34c759');
+    const downColor = cssVar('--destructive', '#ff3b30');
+    const accentColor = cssVar('--primary', '#0071e3');
+    const upFill = cssVar('--success', 'rgba(52, 199, 89, 0.3)', 0.3);
+    const downFill = cssVar('--destructive', 'rgba(255, 59, 48, 0.3)', 0.3);
+
     const chart = createChart(container, {
       width: container.clientWidth,
       height: 320,
       layout: {
         background: { color: 'transparent' },
-        textColor: '#7a7a7a',
+        textColor,
         fontSize: 12,
       },
       grid: {
-        vertLines: { color: '#e8e8e8' },
-        horzLines: { color: '#e8e8e8' },
+        vertLines: { color: gridColor },
+        horzLines: { color: gridColor },
       },
       crosshair: {
         mode: 0,
       },
       rightPriceScale: {
-        borderColor: '#e8e8e8',
+        borderColor: gridColor,
       },
       timeScale: {
-        borderColor: '#e8e8e8',
+        borderColor: gridColor,
         timeVisible: false,
       },
     });
@@ -82,25 +104,25 @@ export default function CandlestickChart({ symbol, ohlcv }) {
     // Add price series based on chart type
     if (chartType === 'candlestick') {
       const series = chart.addSeries(CandlestickSeries, {
-        upColor: '#34c759',
-        downColor: '#ff3b30',
-        borderUpColor: '#34c759',
-        borderDownColor: '#ff3b30',
-        wickUpColor: '#34c759',
-        wickDownColor: '#ff3b30',
+        upColor: upColor,
+        downColor: downColor,
+        borderUpColor: upColor,
+        borderDownColor: downColor,
+        wickUpColor: upColor,
+        wickDownColor: downColor,
       });
       series.setData(candleData);
     } else if (chartType === 'line') {
       const series = chart.addSeries(LineSeries, {
-        color: '#0071e3',
+        color: accentColor,
         lineWidth: 2,
       });
       series.setData(lineData);
     } else if (chartType === 'area') {
       const series = chart.addSeries(AreaSeries, {
-        topColor: 'rgba(0, 113, 227, 0.3)',
-        bottomColor: 'rgba(0, 113, 227, 0.05)',
-        lineColor: '#0071e3',
+        topColor: cssVar('--primary', 'rgba(0, 113, 227, 0.3)', 0.3),
+        bottomColor: cssVar('--primary', 'rgba(0, 113, 227, 0.05)', 0.05),
+        lineColor: accentColor,
         lineWidth: 2,
       });
       series.setData(lineData);
@@ -121,7 +143,7 @@ export default function CandlestickChart({ symbol, ohlcv }) {
       .map((d) => ({
         time: d.date,
         value: d.volume,
-        color: d.close >= d.open ? 'rgba(52, 199, 89, 0.3)' : 'rgba(255, 59, 48, 0.3)',
+        color: d.close >= d.open ? upFill : downFill,
       }));
 
     volumeSeries.setData(volumeData);
@@ -142,7 +164,7 @@ export default function CandlestickChart({ symbol, ohlcv }) {
       chart.remove();
       chartRef.current = null;
     };
-  }, [ohlcv, chartType]);
+  }, [ohlcv, chartType, themeMode]);
 
   if (!ohlcv || ohlcv.length === 0) {
     return (
