@@ -1,4 +1,5 @@
 """FastAPI application setup."""
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -7,6 +8,7 @@ from app.routes import auth, watchlists, securities, chat, skills, files, memory
 from app.routes import settings as settings_routes
 from app.routes import etf as etf_routes
 from app.routes import portfolio as portfolio_routes
+from app.routes import bindings as bindings_routes
 
 # Create FastAPI app
 app = FastAPI(
@@ -34,6 +36,7 @@ app.include_router(securities.router, prefix="/api/securities", tags=["Securitie
 app.include_router(chat.router, prefix="/api/chat", tags=["Chat"])
 app.include_router(skills.router, prefix="/api/skills", tags=["Skills"])
 app.include_router(files.router, prefix="/api/files", tags=["Files"])
+app.include_router(bindings_routes.router, prefix="/api/bindings", tags=["Bindings"])
 app.include_router(memory.router, prefix="/api/memory", tags=["Memory"])
 app.include_router(settings_routes.router, prefix="/api/settings", tags=["Settings"])
 app.include_router(etf_routes.router, prefix="/api/etf", tags=["ETF"])
@@ -46,6 +49,7 @@ async def init_database():
     """Auto-create tables in SQLite mode (replaces Alembic)."""
     if settings.SINGLE_USER_MODE or settings.is_sqlite:
         from app.database import init_db
+
         init_db()
         print(f"✓ Database initialized ({settings.DATABASE_URL})")
 
@@ -55,11 +59,14 @@ async def seed_file_config():
     """Copy starter agents/skills/instructions/mcp-servers if missing."""
     try:
         from app.lib.files.seed import seed_all
+
         summary = seed_all()
         total = sum(len(v) for v in summary.values())
         if total:
-            print(f"✓ Seeded {total} starter file(s): "
-                  + ", ".join(f"{k}={len(v)}" for k, v in summary.items() if v))
+            print(
+                f"✓ Seeded {total} starter file(s): "
+                + ", ".join(f"{k}={len(v)}" for k, v in summary.items() if v)
+            )
     except Exception as e:
         print(f"⚠ File seeder failed: {e}")
 
@@ -90,6 +97,7 @@ async def start_scheduler():
     """Start the background market-data refresh scheduler."""
     try:
         from app.lib.scheduler import scheduler
+
         scheduler.start()
         print("✓ Background scheduler started")
     except Exception as e:
@@ -101,6 +109,7 @@ async def stop_scheduler():
     """Shut down the background scheduler gracefully."""
     try:
         from app.lib.scheduler import scheduler
+
         if scheduler.running:
             scheduler.shutdown(wait=False)
             print("✓ Background scheduler stopped")

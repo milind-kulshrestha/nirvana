@@ -1,7 +1,7 @@
 # backend/tests/test_builtin_tools.py
 import pytest
 from unittest.mock import MagicMock, patch
-from app.lib.agent.tool_protocol import ToolContext, ToolResult, ToolClassification
+from app.lib.agent.tool_protocol import ToolContext, ToolClassification
 from app.lib.agent.builtin_tools import build_builtin_registry
 
 
@@ -14,18 +14,36 @@ def ctx():
 def test_registry_has_all_tools():
     reg = build_builtin_registry()
     expected = {
-        "get_quote", "get_watchlists", "get_watchlist_items", "get_price_history",
-        "get_financial_ratios", "search_symbol", "propose_action", "get_user_memory",
-        "create_monitor", "export_report", "query_market_data", "heartbeat", "skill",
+        "get_quote",
+        "get_watchlists",
+        "get_watchlist_items",
+        "get_price_history",
+        "get_financial_ratios",
+        "search_symbol",
+        "propose_action",
+        "get_user_memory",
+        "create_monitor",
+        "export_report",
+        "query_market_data",
+        "heartbeat",
+        "skill",
     }
     assert expected.issubset(reg.names)
 
 
 def test_read_tools_classified_correctly():
     reg = build_builtin_registry()
-    read_tools = {"get_quote", "get_watchlists", "get_watchlist_items",
-                  "get_price_history", "get_financial_ratios", "search_symbol",
-                  "get_user_memory", "query_market_data", "skill"}
+    read_tools = {
+        "get_quote",
+        "get_watchlists",
+        "get_watchlist_items",
+        "get_price_history",
+        "get_financial_ratios",
+        "search_symbol",
+        "get_user_memory",
+        "query_market_data",
+        "skill",
+    }
     for name in read_tools:
         tool = reg.get(name)
         assert tool is not None, f"Missing tool: {name}"
@@ -34,7 +52,12 @@ def test_read_tools_classified_correctly():
 
 def test_new_watchlist_tools_in_registry():
     reg = build_builtin_registry()
-    for name in ("create_watchlist", "delete_watchlist", "add_to_watchlist", "remove_from_watchlist"):
+    for name in (
+        "create_watchlist",
+        "delete_watchlist",
+        "add_to_watchlist",
+        "remove_from_watchlist",
+    ):
         assert reg.get(name) is not None, f"Missing tool: {name}"
 
 
@@ -55,7 +78,9 @@ def test_write_tools_classified_correctly():
     for name in write_tools:
         tool = reg.get(name)
         assert tool is not None, f"Missing tool: {name}"
-        assert tool.classification == ToolClassification.WRITE, f"{name} should be WRITE"
+        assert tool.classification == ToolClassification.WRITE, (
+            f"{name} should be WRITE"
+        )
 
 
 @pytest.mark.asyncio
@@ -63,15 +88,36 @@ async def test_get_quote_handler(ctx):
     reg = build_builtin_registry()
     tool = reg.get("get_quote")
     quote_env = {
-        "data": {"price": 150.0, "change": 1.5, "change_percent": 1.0, "volume": 1000000},
-        "meta": {"symbol": "AAPL", "as_of": "2026-05-10T00:00:00+00:00",
-                 "source": "yfinance", "ttl_seconds": 900, "is_stale": False},
+        "data": {
+            "price": 150.0,
+            "change": 1.5,
+            "change_percent": 1.0,
+            "volume": 1000000,
+        },
+        "meta": {
+            "symbol": "AAPL",
+            "as_of": "2026-05-10T00:00:00+00:00",
+            "source": "yfinance",
+            "ttl_seconds": 900,
+            "is_stale": False,
+        },
     }
-    ma_env = {"data": 145.0, "meta": {"symbol": "AAPL", "source": "cache",
-                                       "ttl_seconds": 86400, "is_stale": False,
-                                       "as_of": "2026-05-10T00:00:00+00:00"}}
-    with patch("app.lib.agent.builtin_tools.market_data.get_quote", return_value=quote_env):
-        with patch("app.lib.agent.builtin_tools.market_data.get_ma_200", return_value=ma_env):
+    ma_env = {
+        "data": 145.0,
+        "meta": {
+            "symbol": "AAPL",
+            "source": "cache",
+            "ttl_seconds": 86400,
+            "is_stale": False,
+            "as_of": "2026-05-10T00:00:00+00:00",
+        },
+    }
+    with patch(
+        "app.lib.agent.builtin_tools.market_data.get_quote", return_value=quote_env
+    ):
+        with patch(
+            "app.lib.agent.builtin_tools.market_data.get_ma_200", return_value=ma_env
+        ):
             result = await tool.handler({"symbol": "AAPL"}, ctx)
     assert not result.is_error
     assert result.output["data"]["price"] == 150.0
@@ -105,7 +151,7 @@ async def test_create_watchlist_handler(ctx):
     count_query = MagicMock()
     count_query.filter.return_value.scalar.return_value = 0
     ctx.db.query.side_effect = [existing_query, count_query]
-    ctx.db.refresh = MagicMock(side_effect=lambda x: setattr(x, 'id', 1))
+    ctx.db.refresh = MagicMock(side_effect=lambda x: setattr(x, "id", 1))
 
     result = await reg.get("create_watchlist").handler({"name": "Tech"}, ctx)
     assert not result.is_error
@@ -139,9 +185,50 @@ async def test_create_watchlist_rejects_empty_name(ctx):
     assert "required" in result.error.lower()
 
 
+@pytest.mark.asyncio
+async def test_create_watchlist_seeds_optional_symbols():
+    """create_watchlist accepts optional symbols[] so one confirmation can
+    create + populate atomically (GH #19 compounding wrinkle)."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.database import Base
+    from app.models.user import User
+    from app.models.watchlist import Watchlist
+    from app.models.watchlist_item import WatchlistItem
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    session.add(User(id=1, email="t@t.com", password_hash="x"))
+    session.commit()
+
+    reg = build_builtin_registry()
+    local_ctx = ToolContext(db=session, user_id=1, conversation_id=1)
+    result = await reg.get("create_watchlist").handler(
+        {"name": "Memory Stocks", "symbols": ["mu", "sk hynix", "MU", "WDC", ""]},
+        local_ctx,
+    )
+    assert not result.is_error
+    assert result.output["status"] == "created"
+    # Dedup (MU appears twice) + uppercased + blanks dropped.
+    assert result.output["symbols_added"] == ["MU", "SK HYNIX", "WDC"]
+
+    wl = session.query(Watchlist).filter(Watchlist.user_id == 1).first()
+    items = (
+        session.query(WatchlistItem).filter(WatchlistItem.watchlist_id == wl.id).all()
+    )
+    assert {i.symbol for i in items} == {"MU", "SK HYNIX", "WDC"}
+    session.close()
+
+
 def test_etf_tools_in_registry():
     reg = build_builtin_registry()
-    for name in ("get_etf_snapshot", "get_etf_holdings", "add_etf_symbol", "remove_etf_symbol"):
+    for name in (
+        "get_etf_snapshot",
+        "get_etf_holdings",
+        "add_etf_symbol",
+        "remove_etf_symbol",
+    ):
         assert reg.get(name) is not None, f"Missing tool: {name}"
 
 
@@ -155,3 +242,165 @@ def test_etf_write_tools_classified():
     reg = build_builtin_registry()
     for name in ("add_etf_symbol", "remove_etf_symbol"):
         assert reg.get(name).classification == ToolClassification.WRITE
+
+
+# ---------------------------------------------------------------------------
+# Artifact tools: save_research / get_research / save_view / get_view
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def nirvana_home(tmp_path, monkeypatch):
+    """Redirect ~/.nirvana to a temp dir and reset artifact-kind caches."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    from app.lib.files import base
+
+    monkeypatch.setattr(base, "NIRVANA_ROOT", tmp_path / ".nirvana")
+    (tmp_path / ".nirvana").mkdir()
+
+    from app.lib.files import research, views
+
+    for mod in (research, views):
+        mod._cache.clear()
+        mod._cache_loaded = False
+        mod._cache_fingerprint = (0.0, 0)
+
+    yield tmp_path
+
+
+def test_artifact_tools_in_registry():
+    reg = build_builtin_registry()
+    for name in ("save_research", "get_research", "save_view", "get_view"):
+        assert reg.get(name) is not None, f"Missing tool: {name}"
+
+
+def test_artifact_tools_classified():
+    reg = build_builtin_registry()
+    assert reg.get("save_research").classification == ToolClassification.WRITE
+    assert reg.get("save_view").classification == ToolClassification.WRITE
+    assert reg.get("get_research").classification == ToolClassification.READ
+    assert reg.get("get_view").classification == ToolClassification.READ
+
+
+@pytest.mark.asyncio
+async def test_save_research_writes_doc_and_sets_last_updated(ctx, nirvana_home):
+    from app.lib.files import research as research_lib
+
+    reg = build_builtin_registry()
+    result = await reg.get("save_research").handler(
+        {
+            "symbol": "AAPL",
+            "name": "Apple Inc.",
+            "conviction": "high",
+            "tags": ["mega-cap"],
+            "metrics": [{"label": "Gross Margin", "value": "46.6%", "trend": "up"}],
+            "body": "## Thesis\nServices flywheel.",
+        },
+        ctx,
+    )
+
+    assert not result.is_error
+    assert result.output["slug"] == "aapl"
+    doc = research_lib.get_research_by_symbol("AAPL")
+    assert doc is not None
+    assert doc.last_updated  # set automatically by the tool
+    assert "Services flywheel" in doc.body
+
+
+@pytest.mark.asyncio
+async def test_save_research_validation_error_reaches_model(ctx, nirvana_home):
+    reg = build_builtin_registry()
+    result = await reg.get("save_research").handler(
+        {"symbol": "AAPL", "conviction": "yolo", "body": "x"}, ctx
+    )
+
+    assert result.is_error
+    assert "conviction" in result.error
+
+
+@pytest.mark.asyncio
+async def test_get_research_single_and_missing(ctx, nirvana_home):
+    from app.lib.files import research as research_lib
+
+    research_lib.save_research(
+        "aapl", {"symbol": "AAPL", "conviction": "high"}, "## Thesis\nGood."
+    )
+    reg = build_builtin_registry()
+
+    found = await reg.get("get_research").handler({"symbol": "AAPL"}, ctx)
+    assert not found.is_error
+    assert found.output["conviction"] == "high"
+
+    missing = await reg.get("get_research").handler({"symbol": "ZZZZ"}, ctx)
+    assert not missing.is_error
+    assert missing.output["found"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_research_without_symbol_lists_summaries(ctx, nirvana_home):
+    from app.lib.files import research as research_lib
+
+    research_lib.save_research("aapl", {"symbol": "AAPL"}, "a")
+    research_lib.save_research("msft", {"symbol": "MSFT"}, "b")
+    reg = build_builtin_registry()
+
+    result = await reg.get("get_research").handler({}, ctx)
+
+    assert not result.is_error
+    symbols = [r["symbol"] for r in result.output["research"]]
+    assert symbols == ["AAPL", "MSFT"]
+
+
+VIEW = {
+    "schema_version": 1,
+    "title": "Semis",
+    "blocks": [
+        {"kind": "markdown", "content": "## Margins"},
+        {"kind": "quote_card", "binding": {"source": "quote", "symbol": "NVDA"}},
+    ],
+}
+
+
+@pytest.mark.asyncio
+async def test_save_view_round_trip(ctx, nirvana_home):
+    from app.lib.files import views as views_lib
+
+    reg = build_builtin_registry()
+    result = await reg.get("save_view").handler({"slug": "semis", "view": VIEW}, ctx)
+
+    assert not result.is_error
+    assert result.output["slug"] == "semis"
+    assert "/views/semis" in result.output["url"]
+    assert views_lib.get_view("semis").title == "Semis"
+
+
+@pytest.mark.asyncio
+async def test_save_view_validation_error_verbatim(ctx, nirvana_home):
+    reg = build_builtin_registry()
+    bad = dict(VIEW, blocks=[{"kind": "hologram"}])
+
+    result = await reg.get("save_view").handler({"slug": "bad", "view": bad}, ctx)
+
+    assert result.is_error
+    assert "hologram" in result.error
+
+
+@pytest.mark.asyncio
+async def test_get_view_single_and_list(ctx, nirvana_home):
+    from app.lib.files import views as views_lib
+
+    views_lib.save_view("semis", VIEW)
+    reg = build_builtin_registry()
+
+    one = await reg.get("get_view").handler({"slug": "semis"}, ctx)
+    assert not one.is_error
+    assert len(one.output["blocks"]) == 2
+
+    listing = await reg.get("get_view").handler({}, ctx)
+    assert not listing.is_error
+    assert [v["slug"] for v in listing.output["views"]] == ["semis"]
+
+    missing = await reg.get("get_view").handler({"slug": "nope"}, ctx)
+    assert not missing.is_error
+    assert missing.output["found"] is False

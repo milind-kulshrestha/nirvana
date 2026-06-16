@@ -2,7 +2,7 @@
 
 > **Navigation aid.** Route list and file locations extracted via AST. Read the source files listed below before implementing or modifying this subsystem.
 
-The Securities subsystem handles **6 routes**.
+The Securities subsystem handles **4 routes**.
 
 ## Routes
 
@@ -13,10 +13,6 @@ The Securities subsystem handles **6 routes**.
 - `GET` `/api/securities/{symbol}/fundamentals` params(symbol) → out: SecurityResponse
   `backend/app/routes/securities.py`
 - `GET` `/api/securities/{symbol}/earnings` params(symbol) → out: SecurityResponse
-  `backend/app/routes/securities.py`
-- `GET` `/api/securities/{symbol}/analyst` params(symbol) → out: SecurityResponse
-  `backend/app/routes/securities.py`
-- `GET` `/api/securities/{symbol}/valuation` params(symbol) → out: SecurityResponse
   `backend/app/routes/securities.py`
 
 ## Source Files

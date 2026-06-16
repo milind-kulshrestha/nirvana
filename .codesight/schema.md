@@ -7,6 +7,11 @@
 - created_at: DateTime (default)
 - updated_at: DateTime (default)
 - session_memory: JSON (nullable, default)
+- agent_slug: String (nullable)
+- skill_slugs: JSON (nullable, default)
+- mcp_server_slugs: JSON (nullable, default)
+- custom_instruction_slugs: JSON (nullable, default)
+- model: String (nullable)
 - _relations_: user: User, messages: Message, memory_facts: MemoryFact, pending_actions: PendingAction
 
 ### EtfCustomSymbol
@@ -48,6 +53,7 @@
 - account_number: String (pk)
 - symbol: String (pk)
 - account_name: String
+- account_type: String (nullable)
 - description: String
 - position_type: String
 - quantity: Float

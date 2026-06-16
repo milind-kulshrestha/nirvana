@@ -1,0 +1,195 @@
+"""Tests for the confirm-action → agent-resume path (GH #19).
+
+After an ``Ask``-gated action is confirmed, the tool must execute (committing the
+mutation + a StateLog row) AND the agent must re-enter its streaming loop so it
+sees the result and can continue its plan. Covers both the harness
+``resume_context`` plumbing and the ``ChatService.resume_after_action`` glue.
+"""
+
+import pytest
+from unittest.mock import MagicMock, patch
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.database import Base
+from app.models.user import User
+from app.models.conversation import Conversation
+from app.models.pending_action import PendingAction
+from app.models.state_log import StateLog
+from app.models.watchlist import Watchlist
+
+
+@pytest.fixture
+def db():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    user = User(id=1, email="test@test.com", password_hash="x")
+    session.add(user)
+    session.commit()
+    yield session
+    session.close()
+
+
+def _make_chunk(content=None, tool_calls=None, finish_reason=None):
+    chunk = MagicMock()
+    chunk.choices = [MagicMock()]
+    chunk.choices[0].delta.content = content
+    chunk.choices[0].delta.tool_calls = tool_calls
+    chunk.choices[0].finish_reason = finish_reason
+    chunk.usage = None
+    chunk._hidden_params = {"response_cost": None}
+    return chunk
+
+
+def _make_usage_chunk(prompt_tokens=10, completion_tokens=5, response_cost=0.001):
+    """Final LiteLLM usage chunk: empty choices, populated usage + real cost."""
+    chunk = MagicMock()
+    chunk.choices = []
+    chunk.usage = MagicMock(
+        prompt_tokens=prompt_tokens, completion_tokens=completion_tokens
+    )
+    chunk._hidden_params = {"response_cost": response_cost}
+    return chunk
+
+
+@pytest.mark.asyncio
+async def test_resume_context_feeds_tool_result_into_prompt():
+    """``resume_context`` seeds the executed tool result into the next LLM call."""
+    from app.lib.agent.harness import InvestmentAgent
+    from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+    from app.lib.agent.tool_registry import ToolRegistry
+    from app.lib.agent.tool_protocol import ToolContext
+
+    captured = {}
+
+    async def fake_acompletion(**kwargs):
+        captured["messages"] = kwargs["messages"]
+
+        async def _gen():
+            yield _make_chunk(content="Created your watchlist.")
+            yield _make_chunk(finish_reason="stop")
+            yield _make_usage_chunk()
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = InvestmentAgent.__new__(InvestmentAgent)
+        agent.user_id = 1
+        agent.db = db
+        agent.conversation_id = None
+        agent.model = "anthropic/claude-sonnet-4-6"
+        agent.system_prompt = "You are helpful."
+        agent.skill_manager = MagicMock()
+        agent.config = DEFAULT_HARNESS_CONFIG
+        agent.registry = ToolRegistry()
+        agent.tool_context = ToolContext(db=db, user_id=1)
+
+        events = []
+        async for event in agent.stream_response(
+            [{"role": "user", "content": "make a tech watchlist"}],
+            resume_context={
+                "tool_name": "create_watchlist",
+                "tool_input": {"name": "Tech"},
+                "result": '{"id": 5, "name": "Tech", "status": "created"}',
+            },
+        ):
+            events.append(event)
+
+    # The resumed first LLM call must carry the executed tool result so the
+    # agent can continue rather than re-proposing the action.
+    prompt_text = " ".join(str(m.get("content", "")) for m in captured["messages"])
+    assert "create_watchlist" in prompt_text
+    assert "Tech" in prompt_text
+    # The agent continued and produced a normal answer (no dead end).
+    done = next(e for e in events if e["type"] == "done")
+    assert "Created your watchlist." in done["content"]
+
+
+@pytest.mark.asyncio
+async def test_resume_after_action_executes_and_resumes(db, tmp_path, monkeypatch):
+    """End-to-end: confirm executes the tool, logs state, and resumes the agent."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".nirvana").mkdir()
+
+    from app.services.chat_service import ChatService
+
+    conv = Conversation(user_id=1, title="t")
+    db.add(conv)
+    db.commit()
+    db.refresh(conv)
+
+    action = PendingAction(
+        user_id=1,
+        conversation_id=conv.id,
+        action_type="create_watchlist",
+        action_payload={"tool_input": {"name": "Semis"}},
+        status="pending",
+    )
+    db.add(action)
+    db.commit()
+    db.refresh(action)
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="All set — Semis is ready.")
+            yield _make_chunk(finish_reason="stop")
+            yield _make_usage_chunk()
+
+        return _gen()
+
+    service = ChatService(db, user_id=1)
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        events = []
+        async for event in service.resume_after_action(action.id):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+
+    # 1. action_executed emitted first (frontend refresh signal).
+    assert "action_executed" in types
+    executed = next(e for e in events if e["type"] == "action_executed")
+    assert executed["action_type"] == "create_watchlist"
+    assert executed["action_id"] == action.id
+
+    # 2. The mutation actually committed.
+    wl = db.query(Watchlist).filter(Watchlist.user_id == 1).first()
+    assert wl is not None
+    assert wl.name == "Semis"
+
+    # 3. A StateLog row records the confirmed action.
+    logs = db.query(StateLog).filter(StateLog.user_id == 1).all()
+    assert len(logs) == 1
+    assert logs[0].action_type == "create_watchlist"
+    assert logs[0].pending_action_id == action.id
+
+    # 4. The action is no longer pending.
+    db.refresh(action)
+    assert action.status == "executed"
+
+    # 5. The agent resumed and produced a continuation.
+    assert "done" in types
+    assert any(e["type"] == "token" for e in events)
+
+
+@pytest.mark.asyncio
+async def test_resume_after_action_rejects_unknown_action(db):
+    """Confirming a missing/processed action yields an error, not a crash."""
+    from app.services.chat_service import ChatService
+
+    service = ChatService(db, user_id=1)
+    events = []
+    async for event in service.resume_after_action(99999):
+        events.append(event)
+
+    assert events == [
+        {"type": "error", "message": "Action not found or already processed"}
+    ]

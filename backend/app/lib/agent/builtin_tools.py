@@ -354,12 +354,25 @@ async def handle_heartbeat(input: dict, ctx: ToolContext) -> ToolResult:
 
 
 async def handle_create_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
-    """Create a new watchlist with a given name."""
+    """Create a new watchlist, optionally seeding it with symbols.
+
+    Accepting an optional ``symbols[]`` lets a single confirmation create *and*
+    populate the watchlist atomically, instead of forcing a separate
+    ``Ask``-gated ``add_to_watchlist`` call per ticker (GH #19).
+    """
     from sqlalchemy import func
 
     name = input.get("name", "").strip()
     if not name:
         return ToolResult(error="Watchlist name is required")
+
+    # Normalize optional seed symbols: upper-case, drop blanks, dedupe (order-preserving).
+    symbols: list[str] = []
+    for raw in input.get("symbols") or []:
+        sym = str(raw).strip().upper()
+        if sym and sym not in symbols:
+            symbols.append(sym)
+
     existing = (
         ctx.db.query(Watchlist)
         .filter(
@@ -369,21 +382,42 @@ async def handle_create_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
         .first()
     )
     if existing:
-        return ToolResult(
-            output={"id": existing.id, "name": existing.name, "status": "exists"}
+        wl = existing
+        status = "exists"
+    else:
+        existing_count = (
+            ctx.db.query(func.count(Watchlist.id))
+            .filter(Watchlist.user_id == ctx.user_id)
+            .scalar()
         )
-    existing_count = (
-        ctx.db.query(func.count(Watchlist.id))
-        .filter(Watchlist.user_id == ctx.user_id)
-        .scalar()
-    )
-    if existing_count >= 10:
-        return ToolResult(error="Maximum watchlist limit (10) reached")
-    wl = Watchlist(name=name, user_id=ctx.user_id)
-    ctx.db.add(wl)
-    ctx.db.commit()
-    ctx.db.refresh(wl)
-    return ToolResult(output={"id": wl.id, "name": wl.name, "status": "created"})
+        if existing_count >= 10:
+            return ToolResult(error="Maximum watchlist limit (10) reached")
+        wl = Watchlist(name=name, user_id=ctx.user_id)
+        ctx.db.add(wl)
+        ctx.db.commit()
+        ctx.db.refresh(wl)
+        status = "created"
+
+    output = {"id": wl.id, "name": wl.name, "status": status}
+
+    if symbols:
+        present = {
+            i.symbol
+            for i in ctx.db.query(WatchlistItem)
+            .filter(WatchlistItem.watchlist_id == wl.id)
+            .all()
+        }
+        added = []
+        for sym in symbols:
+            if sym in present:
+                continue
+            ctx.db.add(WatchlistItem(watchlist_id=wl.id, symbol=sym))
+            added.append(sym)
+        if added:
+            ctx.db.commit()
+        output["symbols_added"] = added
+
+    return ToolResult(output=output)
 
 
 async def handle_add_to_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
@@ -828,8 +862,116 @@ async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
 
 
 # ---------------------------------------------------------------------------
+# Artifact tools: research docs + composed views (user-space files)
+# ---------------------------------------------------------------------------
+
+
+async def handle_save_research(input: dict, ctx: ToolContext) -> ToolResult:
+    """Save (overwrite) the per-symbol research doc; last_updated is automatic."""
+    from app.lib.files import research as research_lib
+    from app.lib.files.base import FrontmatterError, SlugError
+
+    try:
+        symbol = str(input["symbol"]).strip().upper()
+        slug = research_lib.symbol_to_slug(symbol)
+        meta: dict = {
+            "symbol": symbol,
+            "last_updated": datetime.now(timezone.utc).date().isoformat(),
+        }
+        for key in ("name", "conviction", "tags", "metrics"):
+            if input.get(key) is not None:
+                meta[key] = input[key]
+        doc = research_lib.save_research(slug, meta, input["body"])
+        return ToolResult(
+            output={
+                "slug": slug,
+                "symbol": symbol,
+                "path": str(doc.path),
+                "status": "saved",
+            }
+        )
+    except KeyError as e:
+        return ToolResult(error=f"missing required field: {e}")
+    except (FrontmatterError, SlugError) as e:
+        return ToolResult(error=str(e))
+    except Exception as e:
+        logger.error(f"save_research failed: {e}")
+        return ToolResult(error=f"save_research failed: {e}")
+
+
+async def handle_get_research(input: dict, ctx: ToolContext) -> ToolResult:
+    """Read one research doc by symbol, or list summaries when symbol omitted."""
+    from app.lib.files import research as research_lib
+    from app.lib.files.base import SlugError
+
+    symbol = str(input.get("symbol") or "").strip()
+    if not symbol:
+        return ToolResult(
+            output={"research": [r.summary() for r in research_lib.list_research()]}
+        )
+    try:
+        doc = research_lib.get_research_by_symbol(symbol)
+    except SlugError as e:
+        return ToolResult(error=str(e))
+    if doc is None:
+        return ToolResult(output={"found": False, "symbol": symbol.upper()})
+    return ToolResult(output=doc.to_dict())
+
+
+async def handle_save_view(input: dict, ctx: ToolContext) -> ToolResult:
+    """Validate and save a composed dashboard view; renders at /views/{slug}."""
+    from app.lib.files import views as views_lib
+    from app.lib.files.base import FrontmatterError, SlugError
+
+    try:
+        doc = views_lib.save_view(input["slug"], input["view"])
+        return ToolResult(
+            output={
+                "slug": doc.slug,
+                "title": doc.title,
+                "url": f"/views/{doc.slug}",
+                "status": "saved",
+            }
+        )
+    except KeyError as e:
+        return ToolResult(error=f"missing required field: {e}")
+    except (FrontmatterError, SlugError) as e:
+        return ToolResult(error=str(e))
+    except Exception as e:
+        logger.error(f"save_view failed: {e}")
+        return ToolResult(error=f"save_view failed: {e}")
+
+
+async def handle_get_view(input: dict, ctx: ToolContext) -> ToolResult:
+    """Read one view by slug, or list summaries when slug omitted."""
+    from app.lib.files import views as views_lib
+
+    slug = str(input.get("slug") or "").strip()
+    if not slug:
+        return ToolResult(
+            output={"views": [v.summary() for v in views_lib.list_views()]}
+        )
+    doc = views_lib.get_view(slug)
+    if doc is None:
+        return ToolResult(output={"found": False, "slug": slug})
+    return ToolResult(output=doc.to_dict())
+
+
+# ---------------------------------------------------------------------------
 # Registry builder
 # ---------------------------------------------------------------------------
+
+
+# Maps tool name -> frontend render hint for typed artifact rendering (Epic #18 P1).
+# Tools not listed fall through to None (rendered as raw-JSON fallback). "metric" is
+# reserved in the artifact vocabulary but emitted by no tool until the P2/P3 metric spine.
+RENDER_HINTS = {
+    "query_market_data": "table",
+    "get_portfolio_positions": "table",
+    "get_watchlist_items": "table",
+    "get_price_history": "chart",
+    "get_quote": "quote_card",
+}
 
 
 def build_builtin_registry() -> ToolRegistry:
@@ -1006,6 +1148,34 @@ def build_builtin_registry() -> ToolRegistry:
             "Web Search",
             "Searching the web for {query}",
         ),
+        (
+            "save_research",
+            handle_save_research,
+            ToolClassification.WRITE,
+            "Save Research",
+            "Saving research for {symbol}",
+        ),
+        (
+            "get_research",
+            handle_get_research,
+            ToolClassification.READ,
+            "Get Research",
+            None,
+        ),
+        (
+            "save_view",
+            handle_save_view,
+            ToolClassification.WRITE,
+            "Save View",
+            "Saving view: {slug}",
+        ),
+        (
+            "get_view",
+            handle_get_view,
+            ToolClassification.READ,
+            "Get View",
+            None,
+        ),
     ]
 
     for name, handler, classification, display, template in tool_specs:
@@ -1019,6 +1189,7 @@ def build_builtin_registry() -> ToolRegistry:
                 handler=handler,
                 display_name=display,
                 activity_template=template,
+                render_hint=RENDER_HINTS.get(name),
             )
         )
 

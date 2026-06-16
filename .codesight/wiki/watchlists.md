@@ -6,11 +6,11 @@ The Watchlists subsystem handles **6 routes** and touches: auth, db.
 
 ## Routes
 
-- `GET` `` → in: Use, out: list [auth, db]
-  `backend/app/routes/watchlists.py`
 - `POST` `` → in: CreateWatchlistRequest, out: list [auth, db]
   `backend/app/routes/watchlists.py`
 - `DELETE` `/{watchlist_id}` params(watchlist_id) → out: list [auth, db]
+  `backend/app/routes/watchlists.py`
+- `PATCH` `/{watchlist_id}` params(watchlist_id) → out: list [auth, db]
   `backend/app/routes/watchlists.py`
 - `GET` `/{watchlist_id}/items` params(watchlist_id) → in: Use, out: list [auth, db]
   `backend/app/routes/watchlists.py`

@@ -1,4 +1,5 @@
 """Chat service for managing AI agent conversations."""
+
 import json
 import logging
 from typing import AsyncGenerator
@@ -23,13 +24,19 @@ class ChatService:
         self.db = db
         self.user_id = user_id
 
-    def get_or_create_conversation(self, conversation_id: int | None = None) -> Conversation:
+    def get_or_create_conversation(
+        self, conversation_id: int | None = None
+    ) -> Conversation:
         """Get existing conversation or create a new one."""
         if conversation_id:
-            conv = self.db.query(Conversation).filter(
-                Conversation.id == conversation_id,
-                Conversation.user_id == self.user_id,
-            ).first()
+            conv = (
+                self.db.query(Conversation)
+                .filter(
+                    Conversation.id == conversation_id,
+                    Conversation.user_id == self.user_id,
+                )
+                .first()
+            )
             if conv:
                 return conv
 
@@ -40,7 +47,9 @@ class ChatService:
         self.db.refresh(conv)
         return conv
 
-    def save_user_message(self, conversation: Conversation, content: str, metadata: dict | None = None) -> Message:
+    def save_user_message(
+        self, conversation: Conversation, content: str, metadata: dict | None = None
+    ) -> Message:
         """Save a user message to the conversation."""
         msg = Message(
             conversation_id=conversation.id,
@@ -58,7 +67,9 @@ class ChatService:
         self.db.refresh(msg)
         return msg
 
-    def save_assistant_message(self, conversation: Conversation, content: str, metadata: dict | None = None) -> Message:
+    def save_assistant_message(
+        self, conversation: Conversation, content: str, metadata: dict | None = None
+    ) -> Message:
         """Save an assistant response to the conversation."""
         msg = Message(
             conversation_id=conversation.id,
@@ -71,11 +82,19 @@ class ChatService:
         self.db.refresh(msg)
         return msg
 
-    def get_conversation_messages(self, conversation_id: int, limit: int = MAX_CONTEXT_MESSAGES) -> list[dict]:
+    def get_conversation_messages(
+        self, conversation_id: int, limit: int = MAX_CONTEXT_MESSAGES
+    ) -> list[dict]:
         """Get recent messages for a conversation in Anthropic API format."""
-        messages = self.db.query(Message).filter(
-            Message.conversation_id == conversation_id,
-        ).order_by(Message.created_at.desc()).limit(limit).all()
+        messages = (
+            self.db.query(Message)
+            .filter(
+                Message.conversation_id == conversation_id,
+            )
+            .order_by(Message.created_at.desc())
+            .limit(limit)
+            .all()
+        )
 
         # Reverse to chronological order
         messages = list(reversed(messages))
@@ -84,24 +103,39 @@ class ChatService:
         api_messages = []
         for msg in messages:
             if msg.role in ("user", "assistant"):
-                api_messages.append({
-                    "role": msg.role,
-                    "content": msg.content,
-                })
+                api_messages.append(
+                    {
+                        "role": msg.role,
+                        "content": msg.content,
+                    }
+                )
         return api_messages
 
-    def list_conversations(self, limit: int = 50, offset: int = 0) -> list[Conversation]:
+    def list_conversations(
+        self, limit: int = 50, offset: int = 0
+    ) -> list[Conversation]:
         """List user's conversations, most recent first."""
-        return self.db.query(Conversation).filter(
-            Conversation.user_id == self.user_id,
-        ).order_by(Conversation.updated_at.desc()).limit(limit).offset(offset).all()
+        return (
+            self.db.query(Conversation)
+            .filter(
+                Conversation.user_id == self.user_id,
+            )
+            .order_by(Conversation.updated_at.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
 
     def delete_conversation(self, conversation_id: int) -> bool:
         """Delete a conversation and all its messages."""
-        conv = self.db.query(Conversation).filter(
-            Conversation.id == conversation_id,
-            Conversation.user_id == self.user_id,
-        ).first()
+        conv = (
+            self.db.query(Conversation)
+            .filter(
+                Conversation.id == conversation_id,
+                Conversation.user_id == self.user_id,
+            )
+            .first()
+        )
         if not conv:
             return False
         self.db.delete(conv)
@@ -131,7 +165,9 @@ class ChatService:
         if (skill_slugs or None) != (conversation.skill_slugs or None):
             conversation.skill_slugs = skill_slugs or None
             composition_dirty = True
-        if (custom_instruction_slugs or None) != (conversation.custom_instruction_slugs or None):
+        if (custom_instruction_slugs or None) != (
+            conversation.custom_instruction_slugs or None
+        ):
             conversation.custom_instruction_slugs = custom_instruction_slugs or None
             composition_dirty = True
         if model and model != conversation.model:
@@ -204,4 +240,105 @@ class ChatService:
             logger.error(f"Memory extraction failed: {e}")
 
         # Yield final done event with conversation_id
+        yield {"type": "done", "conversation_id": conversation.id}
+
+    async def resume_after_action(
+        self,
+        action_id: int,
+        model: str | None = None,
+    ) -> AsyncGenerator[dict, None]:
+        """Execute a confirmed pending action, then resume the agent turn.
+
+        Fixes the GH #19 dead end: after an ``Ask``-gated action is confirmed,
+        the tool runs and the agent re-enters the streaming loop so it sees the
+        result and can continue its plan (follow-up tool calls, summary, etc.).
+
+        Works in both run modes — it reuses ``ActionExecutor`` (which commits the
+        mutation + StateLog) and the same scratchpad-backed harness path as
+        ``stream_chat``.
+
+        Yields SSE-compatible event dicts. The first informative event is
+        ``action_executed`` (carrying the affected resource so the frontend can
+        refresh stale views); the agent's continuation follows as normal
+        token/tool/done events.
+        """
+        from app.models.pending_action import PendingAction
+        from app.services.action_executor import ActionExecutor
+
+        action = (
+            self.db.query(PendingAction)
+            .filter(
+                PendingAction.id == action_id,
+                PendingAction.user_id == self.user_id,
+            )
+            .first()
+        )
+        if not action or action.status != "pending":
+            yield {"type": "error", "message": "Action not found or already processed"}
+            return
+
+        conversation_id = action.conversation_id
+        action_type = action.action_type
+        tool_input = (action.action_payload or {}).get("tool_input", {})
+
+        executor = ActionExecutor(self.db, self.user_id)
+        exec_result = await executor.execute(action_id)
+
+        if "error" in exec_result:
+            yield {"type": "error", "message": exec_result["error"]}
+            return
+
+        # Tell the frontend the action landed so it can refetch affected stores.
+        yield {
+            "type": "action_executed",
+            "action_id": action_id,
+            "action_type": action_type,
+            "conversation_id": conversation_id,
+            "result": exec_result.get("result"),
+        }
+
+        if not conversation_id:
+            # No conversation to resume into (defensive). The mutation is done.
+            yield {"type": "done", "conversation_id": conversation_id}
+            return
+
+        conversation = self.get_or_create_conversation(conversation_id)
+
+        # Replay prior turns so the resumed agent has conversation context.
+        messages = self.get_conversation_messages(conversation.id)
+        if not messages:
+            messages = [{"role": "user", "content": ""}]
+
+        agent = InvestmentAgent(
+            user_id=self.user_id,
+            db=self.db,
+            conversation_id=conversation.id,
+            model=model,
+        )
+
+        resume_context = {
+            "tool_name": action_type,
+            "tool_input": tool_input,
+            "result": exec_result.get("result"),
+        }
+
+        full_response = ""
+        usage_data = None
+        async for event in agent.stream_response(
+            messages, resume_context=resume_context
+        ):
+            if event["type"] == "token":
+                full_response += event["content"]
+            elif event["type"] == "done":
+                full_response = event.get("content", full_response)
+                usage_data = event.get("usage")
+            yield event
+
+        if full_response:
+            self.save_assistant_message(
+                conversation,
+                full_response,
+                metadata={"usage": usage_data} if usage_data else None,
+            )
+
         yield {"type": "done", "conversation_id": conversation.id}

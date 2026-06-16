@@ -1,4 +1,5 @@
 """Chat routes for AI agent conversations."""
+
 import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException
@@ -105,16 +106,25 @@ async def get_messages(
 ):
     """Get messages for a conversation."""
     # Verify ownership
-    conv = db.query(Conversation).filter(
-        Conversation.id == conversation_id,
-        Conversation.user_id == current_user.id,
-    ).first()
+    conv = (
+        db.query(Conversation)
+        .filter(
+            Conversation.id == conversation_id,
+            Conversation.user_id == current_user.id,
+        )
+        .first()
+    )
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    messages = db.query(Message).filter(
-        Message.conversation_id == conversation_id,
-    ).order_by(Message.created_at.asc()).all()
+    messages = (
+        db.query(Message)
+        .filter(
+            Message.conversation_id == conversation_id,
+        )
+        .order_by(Message.created_at.asc())
+        .all()
+    )
 
     return [
         {
@@ -184,12 +194,55 @@ async def confirm_action(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Confirm and execute a pending action."""
+    """Confirm and execute a pending action (non-streaming, no agent resume).
+
+    Kept for back-compat / callers that don't need the agent to continue. The
+    streaming variant below resumes the agent turn (GH #19).
+    """
     executor = ActionExecutor(db, current_user.id)
     result = await executor.execute(action_id)
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
     return result
+
+
+class ConfirmActionRequest(BaseModel):
+    model: Optional[str] = None
+
+
+@router.post("/actions/{action_id}/confirm/stream")
+async def confirm_action_stream(
+    action_id: int,
+    request: Optional[ConfirmActionRequest] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Confirm a pending action, execute it, then resume the agent via SSE.
+
+    Mirrors ``/send``: the agent re-enters its streaming loop so it sees the
+    executed tool's result and can continue (follow-up tool calls, a summary,
+    etc.) instead of dead-ending after the confirmation (GH #19).
+    """
+    service = ChatService(db, current_user.id)
+    model = request.model if request else None
+
+    async def event_stream():
+        try:
+            async for event in service.resume_after_action(action_id, model=model):
+                yield f"data: {json.dumps(event)}\n\n"
+        except Exception as e:
+            logger.error(f"Resume stream error: {e}")
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/actions/{action_id}/reject")

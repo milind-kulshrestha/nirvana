@@ -224,11 +224,20 @@ TOOL_DEFINITIONS = [
     },
     {
         "name": "create_watchlist",
-        "description": "Create a new watchlist with a given name",
+        "description": (
+            "Create a new watchlist with a given name. Optionally pass "
+            "symbols[] to seed it in one step — prefer this over a separate "
+            "add_to_watchlist call per ticker when the list is known up front."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "name": {"type": "string", "description": "Name for the new watchlist"},
+                "symbols": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional ticker symbols to add immediately (e.g. ['AAPL', 'MSFT'])",
+                },
             },
             "required": ["name"],
         },
@@ -394,6 +403,117 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["query"],
+        },
+    },
+    {
+        "name": "save_research",
+        "description": (
+            "Save the per-symbol research document (~/.nirvana/research/). One "
+            "document per symbol — saving OVERWRITES any existing doc, so call "
+            "get_research first and carry forward what still holds. "
+            "last_updated is set automatically. Metric items may carry a live "
+            "binding instead of a static value: "
+            "{label, binding: {source, symbol, field?}}."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "Ticker symbol, e.g. AAPL or BRK.B",
+                },
+                "body": {
+                    "type": "string",
+                    "description": (
+                        "Markdown body: investment thesis, metric rationale, "
+                        "earnings insights, risks"
+                    ),
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Company name",
+                },
+                "conviction": {
+                    "type": "string",
+                    "enum": ["high", "medium", "low", "none"],
+                    "description": "Conviction level for the thesis",
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Free-form tags, e.g. mega-cap, turnaround",
+                },
+                "metrics": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": (
+                        "Key metrics to track: "
+                        "{label, value? | binding?, trend?: up|down|flat}"
+                    ),
+                },
+            },
+            "required": ["symbol", "body"],
+        },
+    },
+    {
+        "name": "get_research",
+        "description": (
+            "Read saved research. With symbol: the full document (thesis body, "
+            "metrics, conviction). Without symbol: summaries of all research docs."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "type": "string",
+                    "description": "Ticker symbol; omit to list all research",
+                },
+            },
+        },
+    },
+    {
+        "name": "save_view",
+        "description": (
+            "Save a composed dashboard view (~/.nirvana/views/<slug>.json), "
+            "rendered for the user at /views/<slug>. Saving OVERWRITES an "
+            "existing slug. View shape: {schema_version: 1, title, "
+            "description?, subjects?, blocks: [...]} with block kinds "
+            "markdown | metric_grid | table | chart | quote_card; data slots "
+            "take static data or a live binding. Load the 'view-authoring' "
+            "skill for the full schema and binding sources before composing."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "slug": {
+                    "type": "string",
+                    "description": (
+                        "URL slug: lowercase letters/digits/hyphens, starts "
+                        "with a letter"
+                    ),
+                },
+                "view": {
+                    "type": "object",
+                    "description": "The full view document (validated on save)",
+                },
+            },
+            "required": ["slug", "view"],
+        },
+    },
+    {
+        "name": "get_view",
+        "description": (
+            "Read a saved view by slug, or list all view summaries when slug "
+            "is omitted."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "slug": {
+                    "type": "string",
+                    "description": "View slug; omit to list all views",
+                },
+            },
         },
     },
 ]

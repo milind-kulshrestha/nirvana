@@ -9,16 +9,16 @@ Writes to ``~/.nirvana/logs/{conversation_id}.jsonl``.  Two detail levels:
 The active level is read from ``~/.nirvana/config.json`` key ``log_level``
 (default ``"detailed"``).
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +212,7 @@ class TurnLogger:
         """Read log_level from ~/.nirvana/config.json; default to detailed."""
         try:
             from app.lib.config_manager import config_manager
+
             level = config_manager.get("log_level", "detailed")
             return level == "detailed"
         except Exception:
@@ -244,12 +245,29 @@ def read_log(conversation_id: int) -> list[dict]:
     return entries
 
 
+def _as_number(value) -> float:
+    """Coerce a logged value to a number, tolerating None and bad/legacy data.
+
+    Older or test-generated log files may carry non-numeric values (e.g. a
+    stringified MagicMock). Those must never break the whole listing, so any
+    value that can't be parsed contributes 0.
+    """
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def list_logged_conversations() -> list[dict]:
     """List all conversation IDs that have log files, with metadata."""
     if not _NIRVANA_LOGS.exists():
         return []
     results: list[dict] = []
-    for path in sorted(_NIRVANA_LOGS.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
+    for path in sorted(
+        _NIRVANA_LOGS.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True
+    ):
         stem = path.stem
         try:
             cid = int(stem)
@@ -273,21 +291,23 @@ def list_logged_conversations() -> list[dict]:
                         event_count += 1
                         last_ts = entry.get("ts", last_ts)
                         if entry.get("event") == "turn_end":
-                            total_cost += entry.get("cost") or 0
-                            total_in_tok += entry.get("in_tok") or 0
-                            total_out_tok += entry.get("out_tok") or 0
-                            total_tools += entry.get("tools") or 0
+                            total_cost += _as_number(entry.get("cost"))
+                            total_in_tok += int(_as_number(entry.get("in_tok")))
+                            total_out_tok += int(_as_number(entry.get("out_tok")))
+                            total_tools += int(_as_number(entry.get("tools")))
                     except json.JSONDecodeError:
                         pass
         except OSError:
             continue
-        results.append({
-            "conversation_id": cid,
-            "event_count": event_count,
-            "last_ts": last_ts,
-            "total_cost": total_cost if total_cost else None,
-            "total_input_tokens": total_in_tok,
-            "total_output_tokens": total_out_tok,
-            "total_tool_calls": total_tools,
-        })
+        results.append(
+            {
+                "conversation_id": cid,
+                "event_count": event_count,
+                "last_ts": last_ts,
+                "total_cost": total_cost if total_cost else None,
+                "total_input_tokens": total_in_tok,
+                "total_output_tokens": total_out_tok,
+                "total_tool_calls": total_tools,
+            }
+        )
     return results

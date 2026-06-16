@@ -14,7 +14,9 @@ import CandlestickChart from '../components/CandlestickChart';
 import Fundamentals from '../components/Fundamentals';
 import Earnings from '../components/Earnings';
 import InsiderTrades from '../components/InsiderTrades';
+import ResearchPanel from '../components/ResearchPanel';
 import { API_BASE } from '../config';
+import { STATE_CHANGED_EVENT } from '../stores/chatStore';
 
 // ---------------------------------------------------------------------------
 // Pure helpers (outside component so they don't re-create on render)
@@ -140,6 +142,19 @@ export default function WatchlistsNew() {
 
   useEffect(() => {
     fetchWatchlists();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Refetch when the agent mutates watchlists out-of-band (e.g. a confirmed
+  // pending action). Fixes the stale-view half of GH #19.
+  useEffect(() => {
+    const onStateChanged = (e) => {
+      const resources = e?.detail?.resources;
+      if (!Array.isArray(resources) || resources.includes('watchlists')) {
+        fetchWatchlists();
+      }
+    };
+    window.addEventListener(STATE_CHANGED_EVENT, onStateChanged);
+    return () => window.removeEventListener(STATE_CHANGED_EVENT, onStateChanged);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function fetchWatchlists() {
@@ -512,14 +527,15 @@ export default function WatchlistsNew() {
         <div className="bg-card border border-border rounded-lg p-3">
           {/* Tabs */}
           <div className="flex gap-0.5 mb-2.5">
-            {['chart', 'fundamentals', 'earnings', 'insiders'].map(t => (
+            {['chart', 'fundamentals', 'earnings', 'insiders', 'research'].map(t => (
               <button
                 key={t}
                 onClick={e => {
                   e.stopPropagation();
                   setActiveTab(t);
                   if (t === 'chart') fetchOhlcv(s.symbol);
-                  else fetchTabData(s.symbol, t);
+                  // research self-fetches inside ResearchPanel
+                  else if (t !== 'research') fetchTabData(s.symbol, t);
                 }}
                 className={`h-[26px] px-3 rounded-md text-[11.5px] font-medium capitalize transition-colors ${
                   activeTab === t
@@ -544,7 +560,8 @@ export default function WatchlistsNew() {
               )}
             </div>
           )}
-          {activeTab !== 'chart' && (() => {
+          {activeTab === 'research' && <ResearchPanel symbol={s.symbol} />}
+          {activeTab !== 'chart' && activeTab !== 'research' && (() => {
             const key = `${s.symbol}:${activeTab}`;
             if (tabLoadingMap[key] && tabDataMap[key] === undefined) {
               return (

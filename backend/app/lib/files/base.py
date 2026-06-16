@@ -4,6 +4,7 @@ Path-validates slugs against directory traversal, parses YAML frontmatter
 with strict validation, and exposes a tiny cache-invalidation registry the
 file watcher (and route handlers) call after writes.
 """
+
 from __future__ import annotations
 
 import logging
@@ -20,8 +21,17 @@ logger = logging.getLogger(__name__)
 
 NIRVANA_ROOT = Path.home() / ".nirvana"
 
-FileKind = Literal["agents", "skills", "custom-instructions", "mcp-servers"]
-KINDS: tuple[FileKind, ...] = ("agents", "skills", "custom-instructions", "mcp-servers")
+FileKind = Literal[
+    "agents", "skills", "custom-instructions", "mcp-servers", "research", "views"
+]
+KINDS: tuple[FileKind, ...] = (
+    "agents",
+    "skills",
+    "custom-instructions",
+    "mcp-servers",
+    "research",
+    "views",
+)
 
 # Slugs: lowercase letters, digits, hyphens. Must start with a letter,
 # bounded length to avoid filesystem pathologies.
@@ -46,9 +56,7 @@ def kind_root(kind: FileKind) -> Path:
 def validate_slug(slug: str) -> str:
     """Ensure ``slug`` is shell- and filesystem-safe. Returns the slug."""
     if not isinstance(slug, str) or not _SLUG_RE.fullmatch(slug):
-        raise SlugError(
-            f"invalid slug {slug!r}: must match [a-z][a-z0-9-]{{0,63}}"
-        )
+        raise SlugError(f"invalid slug {slug!r}: must match [a-z][a-z0-9-]{{0,63}}")
     return slug
 
 
@@ -59,7 +67,7 @@ def slug_path(kind: FileKind, slug: str) -> Path:
     # Skills live as <slug>/SKILL.md directories; others as flat files.
     if kind == "skills":
         return root / slug
-    if kind == "mcp-servers":
+    if kind in ("mcp-servers", "views"):
         return root / f"{slug}.json"
     return root / f"{slug}.md"
 
@@ -92,7 +100,7 @@ def parse_frontmatter(text: str) -> FrontmatterDoc:
         raise FrontmatterError("missing opening '---' frontmatter delimiter")
 
     # Strip leading delimiter line; expect a closing delimiter.
-    stripped = text[len(_FM_DELIM):]
+    stripped = text[len(_FM_DELIM) :]
     # Allow either '\n---\n' or '\r\n---\r\n'
     closing = None
     for sep in ("\n---\n", "\n---\r\n", "\r\n---\r\n", "\n---"):
@@ -104,7 +112,7 @@ def parse_frontmatter(text: str) -> FrontmatterDoc:
         raise FrontmatterError("missing closing '---' frontmatter delimiter")
 
     yaml_block = stripped[: closing[0]].lstrip("\n").rstrip()
-    body = stripped[closing[0] + len(closing[1]):].lstrip("\n")
+    body = stripped[closing[0] + len(closing[1]) :].lstrip("\n")
 
     try:
         meta = yaml.safe_load(yaml_block) if yaml_block.strip() else {}

@@ -3,6 +3,7 @@
 Every tool is a Tool dataclass with behavioral metadata, a typed handler,
 and a structured ToolResult return type.
 """
+
 import json
 from dataclasses import dataclass
 from enum import Enum
@@ -18,6 +19,7 @@ class ToolClassification(Enum):
 @dataclass
 class ToolContext:
     """Runtime context passed to every tool handler."""
+
     db: Any  # SQLAlchemy Session
     user_id: int
     conversation_id: int | None = None
@@ -27,6 +29,7 @@ class ToolContext:
 @dataclass
 class ToolResult:
     """Structured result from a tool execution."""
+
     output: Any = None
     error: str | None = None
     state_patch: Any = None
@@ -49,6 +52,7 @@ ToolHandler = Callable[[dict, ToolContext], Awaitable[ToolResult]]
 @dataclass
 class Tool:
     """A single agent tool with behavioral metadata (P1)."""
+
     name: str
     description: str
     input_schema: dict
@@ -57,6 +61,7 @@ class Tool:
     max_result_tokens: int = 4000
     display_name: str | None = None
     activity_template: str | None = None
+    render_hint: str | None = None  # "table" | "chart" | "quote_card" | "metric" | None
 
     def __post_init__(self):
         if self.display_name is None:

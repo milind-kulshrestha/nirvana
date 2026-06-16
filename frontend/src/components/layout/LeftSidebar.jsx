@@ -38,6 +38,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ScrollText,
+  BookOpen,
+  LayoutDashboard,
 } from 'lucide-react';
 
 const DASHBOARDS = [
@@ -53,6 +55,8 @@ const FILE_FOLDERS = [
   { kind: 'skills', label: 'Skills', icon: Sparkles },
   { kind: 'custom-instructions', label: 'Instructions', icon: FileText },
   { kind: 'mcp-servers', label: 'MCP Servers', icon: Server },
+  { kind: 'research', label: 'Research', icon: BookOpen },
+  { kind: 'views', label: 'Views', icon: LayoutDashboard },
 ];
 
 const FOLDER_ICON_BY_KIND = Object.fromEntries(

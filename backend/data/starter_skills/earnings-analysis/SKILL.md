@@ -1,0 +1,62 @@
+---
+name: Earnings analysis
+description: Research a company's earnings and persist the takeaways as the per-symbol research doc. Use when asked to "research X's earnings" or update a thesis after a print.
+---
+
+## Workflow
+
+### 1. Read what's already on file
+
+`get_research(symbol)` **first**. `save_research` overwrites the whole
+document — carry forward the thesis, metrics, and risks that still hold, and
+revise what the new quarter changed. If nothing exists, you're writing the
+first draft.
+
+### 2. Pull the data
+
+- `get_earnings(symbol)` — quarterly revenue / net income / EPS trajectory.
+- `get_fundamentals(symbol)` — margins, valuation, balance-sheet ratios.
+- `get_quote(symbol)` — current price for context vs. the post-earnings move.
+- `web_search` for the earnings call: management commentary and Q&A takeaways.
+
+### 3. Compose the document
+
+Structure the markdown body:
+
+```markdown
+## Investment Thesis
+The 2–4 paragraph core argument. Revise, don't append.
+
+## Key Metrics Rationale
+Why the tracked metrics below matter for this company specifically.
+
+## Earnings Call Insights
+### Q2 2026 (most recent)
+- Management commentary highlights
+- Q&A takeaways
+
+## Risks
+- Concrete, falsifiable risks — not boilerplate.
+```
+
+### 4. Choose tracked metrics — bind what's live
+
+Each metric is `{label, value?|binding?, trend?}`. Use a **binding** for
+anything market-derived so the Research tab stays current; use a static
+`value` for hand-computed or guided numbers:
+
+```json
+[
+  {"label": "P/E", "binding": {"source": "fundamentals", "symbol": "AAPL", "field": "pe_ratio"}},
+  {"label": "Services Revenue Growth", "value": "14.2%", "trend": "up"}
+]
+```
+
+`trend` is your assertion (`up | down | flat`) — state the basis in the body.
+
+### 5. Save
+
+`save_research(symbol, body, name, conviction, tags, metrics)`. Conviction is
+one of `high | medium | low | none` — justify changes to it in the thesis.
+`last_updated` is set automatically. The doc appears on the watchlist
+Research tab for that symbol; tell the user it's there.

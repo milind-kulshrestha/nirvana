@@ -4,6 +4,7 @@ The structured CRUD routes (frontmatter + body) already exist; these cover the
 ``/raw`` sub-routes that read and write the on-disk file text verbatim so the
 editor can show and save exactly what's on disk.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -21,9 +22,9 @@ def tmp_home(tmp_path, monkeypatch):
     monkeypatch.setattr(base, "NIRVANA_ROOT", tmp_path / ".nirvana")
     (tmp_path / ".nirvana").mkdir()
 
-    from app.lib.files import agents, instructions, mcp_servers, skills
+    from app.lib.files import agents, instructions, mcp_servers, research, skills, views
 
-    for mod in (agents, instructions, mcp_servers, skills):
+    for mod in (agents, instructions, mcp_servers, research, skills, views):
         mod._cache.clear()
         mod._cache_loaded = False
         mod._cache_fingerprint = (0.0, 0)
@@ -143,4 +144,111 @@ def test_create_raw_rejects_bad_frontmatter(client):
         "/api/files/agents/bad/raw",
         json={"text": "no frontmatter here"},
     )
+    assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Research kind (artifact substrate)
+# ---------------------------------------------------------------------------
+
+RESEARCH_TEXT = (
+    "---\n"
+    "symbol: AAPL\n"
+    "conviction: high\n"
+    "tags: [mega-cap]\n"
+    "---\n"
+    "## Thesis\nCompounding services revenue.\n"
+)
+
+
+def test_research_structured_crud_roundtrip(client):
+    resp = client.post(
+        "/api/files/research/aapl",
+        json={
+            "frontmatter": {"symbol": "AAPL", "conviction": "high"},
+            "body": "## Thesis\nCompounding.",
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.json()["symbol"] == "AAPL"
+
+    listed = client.get("/api/files/research").json()
+    assert [r["symbol"] for r in listed] == ["AAPL"]
+
+    one = client.get("/api/files/research/aapl").json()
+    assert one["conviction"] == "high"
+    assert "Compounding" in one["body"]
+
+    assert client.delete("/api/files/research/aapl").status_code == 204
+    assert client.get("/api/files/research/aapl").status_code == 404
+
+
+def test_research_by_symbol_lookup(client):
+    from app.lib.files import research as research_lib
+
+    research_lib.save_research_text("brk-b", "---\nsymbol: BRK.B\n---\nValue.\n")
+
+    resp = client.get("/api/files/research/by-symbol/BRK.B")
+    assert resp.status_code == 200
+    assert resp.json()["slug"] == "brk-b"
+
+    assert client.get("/api/files/research/by-symbol/ZZZZ").status_code == 404
+
+
+def test_research_raw_rejects_symbol_slug_mismatch(client):
+    resp = client.post(
+        "/api/files/research/msft/raw",
+        json={"text": RESEARCH_TEXT},  # symbol AAPL under slug msft
+    )
+    assert resp.status_code == 422
+
+
+def test_research_raw_roundtrip(client):
+    from app.lib.files import research as research_lib
+
+    resp = client.post("/api/files/research/aapl/raw", json={"text": RESEARCH_TEXT})
+    assert resp.status_code == 201
+    assert research_lib.read_text("aapl") == RESEARCH_TEXT
+
+
+# ---------------------------------------------------------------------------
+# Views kind (artifact substrate)
+# ---------------------------------------------------------------------------
+
+VIEW_PAYLOAD = {
+    "schema_version": 1,
+    "title": "Semiconductor Margins",
+    "subjects": ["NVDA"],
+    "blocks": [
+        {"kind": "markdown", "content": "## Margins"},
+        {"kind": "quote_card", "binding": {"source": "quote", "symbol": "NVDA"}},
+    ],
+}
+
+
+def test_views_structured_crud_roundtrip(client):
+    resp = client.post("/api/files/views/semis", json={"payload": VIEW_PAYLOAD})
+    assert resp.status_code == 201
+    assert resp.json()["title"] == "Semiconductor Margins"
+
+    listed = client.get("/api/files/views").json()
+    # Sidebar file rows render item.name — views mirror title into name.
+    assert listed[0]["name"] == "Semiconductor Margins"
+    assert "blocks" not in listed[0]
+
+    one = client.get("/api/files/views/semis").json()
+    assert len(one["blocks"]) == 2
+
+    assert client.delete("/api/files/views/semis").status_code == 204
+
+
+def test_views_invalid_block_returns_422(client):
+    bad = dict(VIEW_PAYLOAD, blocks=[{"kind": "hologram"}])
+    resp = client.post("/api/files/views/bad", json={"payload": bad})
+    assert resp.status_code == 422
+    assert "hologram" in resp.json()["detail"]
+
+
+def test_views_raw_invalid_json_returns_422(client):
+    resp = client.post("/api/files/views/bad/raw", json={"text": "{nope"})
     assert resp.status_code == 422

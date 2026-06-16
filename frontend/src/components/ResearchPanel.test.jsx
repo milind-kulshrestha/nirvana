@@ -1,0 +1,92 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import React from 'react';
+import ResearchPanel from './ResearchPanel';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const DOC = {
+  slug: 'aapl',
+  symbol: 'AAPL',
+  name: 'Apple Inc.',
+  conviction: 'high',
+  last_updated: '2026-06-11',
+  tags: ['mega-cap'],
+  metrics: [
+    { label: 'Gross Margin', value: '46.6%', trend: 'up' },
+    {
+      label: 'P/E',
+      binding: { source: 'fundamentals', symbol: 'AAPL', field: 'pe_ratio' },
+    },
+  ],
+  body: '## Investment Thesis\n\nServices flywheel.',
+};
+
+function jsonResponse(body, status = 200) {
+  return { ok: status < 400, status, json: async () => body };
+}
+
+async function mount(symbol) {
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(React.createElement(ResearchPanel, { symbol }));
+  });
+  return { container, unmount: () => act(async () => root.unmount()) };
+}
+
+describe('ResearchPanel', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('renders badge, tags, metrics, and thesis body for a loaded doc', async () => {
+    fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/bindings/resolve')) {
+        return Promise.resolve(
+          jsonResponse({ results: [{ data: 31.2, meta: { field: 'pe_ratio' } }] }),
+        );
+      }
+      return Promise.resolve(jsonResponse(DOC));
+    });
+
+    // Distinct symbol per test — the module-level doc cache is keyed on it.
+    const { container, unmount } = await mount('AAPL');
+    const html = container.innerHTML;
+    expect(html).toContain('Apple Inc.');
+    expect(html).toContain('high conviction');
+    expect(html).toContain('mega-cap');
+    expect(html).toContain('Gross Margin');
+    expect(html).toContain('46.6%');
+    expect(html).toContain('31.2'); // resolved binding value
+    expect(html).toContain('Services flywheel');
+    await unmount();
+  });
+
+  it('shows the empty-state prompt on 404', async () => {
+    fetch.mockResolvedValue(jsonResponse({ detail: 'not found' }, 404));
+
+    const { container, unmount } = await mount('ZZZZ');
+    expect(container.innerHTML).toContain(
+      'No research yet — ask the agent to research ZZZZ.',
+    );
+    await unmount();
+  });
+
+  it('serves a cached doc without refetching', async () => {
+    fetch.mockResolvedValue(jsonResponse(DOC));
+    // AAPL was cached by the first test's fetch.
+    const { container, unmount } = await mount('AAPL');
+    expect(container.innerHTML).toContain('Apple Inc.');
+    // Only the bindings resolve call, not the doc fetch.
+    const docCalls = fetch.mock.calls.filter(
+      ([url]) => String(url).includes('/by-symbol/'),
+    );
+    expect(docCalls).toHaveLength(0);
+    await unmount();
+  });
+});
