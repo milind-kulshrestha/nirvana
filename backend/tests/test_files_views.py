@@ -344,3 +344,70 @@ def test_delete_view():
     assert views.delete_view("v") is True
     assert views.get_view("v") is None
     assert views.delete_view("v") is False
+
+
+# ---------------------------------------------------------------------------
+# Per-slug cache invalidation (GH #24)
+# ---------------------------------------------------------------------------
+
+
+def test_save_view_does_not_force_full_rescan(monkeypatch):
+    """Saving one view refreshes just that entry — no whole-directory rescan."""
+    from app.lib.files import views
+
+    # Warm the cache so a baseline scan already happened.
+    views.save_view("alpha", _view(title="Alpha"))
+    views.list_views()
+
+    calls = {"n": 0}
+    real_scan = views._scan_disk
+
+    def counting_scan():
+        calls["n"] += 1
+        return real_scan()
+
+    monkeypatch.setattr(views, "_scan_disk", counting_scan)
+
+    # Save a second view, then read it back. With per-slug invalidation neither
+    # the save nor the get should trigger a full directory rescan.
+    views.save_view("beta", _view(title="Beta"))
+    got = views.get_view("beta")
+
+    assert got is not None and got.title == "Beta"
+    assert calls["n"] == 0, "save+get of one slug must not rescan the directory"
+
+
+def test_save_view_refreshes_only_the_changed_slug():
+    """A re-save updates that slug's cached entry without dropping siblings."""
+    from app.lib.files import views
+
+    views.save_view("alpha", _view(title="Alpha"))
+    views.save_view("beta", _view(title="Beta v1"))
+    views.list_views()  # warm
+
+    views.save_view("beta", _view(title="Beta v2"))
+
+    assert views.get_view("beta").title == "Beta v2"
+    assert views.get_view("alpha").title == "Alpha"
+
+
+def test_delete_view_evicts_only_that_slug(monkeypatch):
+    from app.lib.files import views
+
+    views.save_view("alpha", _view(title="Alpha"))
+    views.save_view("beta", _view(title="Beta"))
+    views.list_views()  # warm
+
+    calls = {"n": 0}
+    real_scan = views._scan_disk
+
+    def counting_scan():
+        calls["n"] += 1
+        return real_scan()
+
+    monkeypatch.setattr(views, "_scan_disk", counting_scan)
+
+    assert views.delete_view("beta") is True
+    assert views.get_view("beta") is None
+    assert views.get_view("alpha").title == "Alpha"
+    assert calls["n"] == 0

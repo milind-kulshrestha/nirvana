@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from '../config';
 import MarkdownBlock from './blocks/MarkdownBlock';
 import MetricGridBlock from './blocks/MetricGridBlock';
 import useBindings from '../hooks/useBindings';
 import { collectBlockBindings, alignResolved } from './blocks/viewBindings';
+import { STATE_CHANGED_EVENT } from '../stores/chatStore';
 
 // Conviction → badge styling (semantic tokens only).
 const CONVICTION_STYLES = {
@@ -21,38 +22,61 @@ export default function ResearchPanel({ symbol }) {
   const cached = docCache.get(symbol);
   const [doc, setDoc] = useState(cached !== undefined ? cached : undefined);
   const [error, setError] = useState(null);
+  // Monotonic request token so a stale in-flight fetch (after a symbol switch
+  // or a forced refresh) can't overwrite a newer one.
+  const reqIdRef = useRef(0);
 
-  useEffect(() => {
-    if (docCache.has(symbol)) {
-      setDoc(docCache.get(symbol));
-      return;
-    }
-    let cancelled = false;
-    setDoc(undefined);
-    setError(null);
-    (async () => {
+  const loadDoc = useCallback(
+    async (force) => {
+      if (!force && docCache.has(symbol)) {
+        setDoc(docCache.get(symbol));
+        return;
+      }
+      const myReq = ++reqIdRef.current;
+      if (!force) setDoc(undefined); // forced refresh keeps the old doc visible
+      setError(null);
       try {
         const res = await fetch(
           `${API_BASE}/api/files/research/by-symbol/${encodeURIComponent(symbol)}`,
           { credentials: 'include' },
         );
+        if (reqIdRef.current !== myReq) return;
         if (res.status === 404) {
           docCache.set(symbol, null);
-          if (!cancelled) setDoc(null);
+          setDoc(null);
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (reqIdRef.current !== myReq) return;
         docCache.set(symbol, data);
-        if (!cancelled) setDoc(data);
+        setDoc(data);
       } catch (err) {
-        if (!cancelled) setError(err.message);
+        if (reqIdRef.current === myReq) setError(err.message);
       }
-    })();
-    return () => {
-      cancelled = true;
+    },
+    [symbol],
+  );
+
+  // Initial / symbol-change load, cache-first.
+  useEffect(() => {
+    loadDoc(false);
+  }, [loadDoc]);
+
+  // The session docCache would otherwise serve a stale doc for the rest of the
+  // session after the agent rewrites research via a confirmed action. Subscribe
+  // to the refresh bus, evict this symbol's entry, and refetch (GH #24).
+  useEffect(() => {
+    const onStateChanged = (e) => {
+      const resources = e?.detail?.resources;
+      if (!Array.isArray(resources) || resources.includes('research')) {
+        docCache.delete(symbol);
+        loadDoc(true);
+      }
     };
-  }, [symbol]);
+    window.addEventListener(STATE_CHANGED_EVENT, onStateChanged);
+    return () => window.removeEventListener(STATE_CHANGED_EVENT, onStateChanged);
+  }, [symbol, loadDoc]);
 
   // Research metrics share the metric_grid item schema, so resolve them through
   // the shared view-binding collector by wrapping them in a one-block view.

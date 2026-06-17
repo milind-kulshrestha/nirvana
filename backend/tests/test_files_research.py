@@ -269,3 +269,44 @@ def test_delete_research():
     assert research.delete_research("aapl") is True
     assert research.get_research_by_symbol("AAPL") is None
     assert research.delete_research("aapl") is False
+
+
+# ---------------------------------------------------------------------------
+# Per-slug cache invalidation (GH #24)
+# ---------------------------------------------------------------------------
+
+
+def test_save_research_does_not_force_full_rescan(monkeypatch):
+    """Saving one research doc refreshes just that entry — no full rescan."""
+    from app.lib.files import research
+
+    research.save_research("aapl", {"symbol": "AAPL"}, "## Thesis\nA.\n")
+    research.list_research()  # warm
+
+    calls = {"n": 0}
+    real_scan = research._scan_disk
+
+    def counting_scan():
+        calls["n"] += 1
+        return real_scan()
+
+    monkeypatch.setattr(research, "_scan_disk", counting_scan)
+
+    research.save_research("msft", {"symbol": "MSFT"}, "## Thesis\nB.\n")
+    got = research.get_research("msft")
+
+    assert got is not None and got.symbol == "MSFT"
+    assert calls["n"] == 0, "save+get of one slug must not rescan the directory"
+
+
+def test_save_research_refreshes_only_the_changed_slug():
+    from app.lib.files import research
+
+    research.save_research("aapl", {"symbol": "AAPL"}, "## A\nv1\n")
+    research.save_research("msft", {"symbol": "MSFT"}, "## B\nv1\n")
+    research.list_research()  # warm
+
+    research.save_research("msft", {"symbol": "MSFT", "name": "Microsoft"}, "## B\nv2\n")
+
+    assert research.get_research("msft").name == "Microsoft"
+    assert research.get_research("aapl").symbol == "AAPL"

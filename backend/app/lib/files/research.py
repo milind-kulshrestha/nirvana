@@ -218,12 +218,32 @@ def _ensure_loaded() -> None:
         _cache_loaded = True
 
 
-def _invalidate(_slug: str | None) -> None:
+def _invalidate(slug: str | None) -> None:
+    """Refresh the cache after a write.
+
+    With a known ``slug`` (the common save/delete path), re-read only that one
+    file and re-sync the directory fingerprint, so the next access serves the
+    warm cache instead of re-scanning + re-parsing every file on disk (GH #24).
+    ``slug=None`` (or a cold cache) falls back to a full reset for external or
+    unknown changes the fingerprint will catch.
+    """
     global _cache_loaded, _cache_fingerprint
     with _cache_lock:
-        _cache.clear()
-        _cache_loaded = False
-        _cache_fingerprint = (0.0, 0)
+        if slug is None or not _cache_loaded:
+            _cache.clear()
+            _cache_loaded = False
+            _cache_fingerprint = (0.0, 0)
+            return
+        try:
+            _cache[slug] = load_strict(slug)
+        except FileNotFoundError:
+            _cache.pop(slug, None)  # deleted
+        except FrontmatterError as exc:
+            logger.warning("dropping malformed research '%s' from cache: %s", slug, exc)
+            _cache.pop(slug, None)
+        # The write changed mtime/count; adopt the new fingerprint so the next
+        # _ensure_loaded sees a match and skips the full rescan.
+        _cache_fingerprint = dir_fingerprint(kind_root(_KIND))
 
 
 register_cache_invalidator(_KIND, _invalidate)
