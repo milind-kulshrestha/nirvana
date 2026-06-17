@@ -3,6 +3,7 @@ import { API_BASE } from '../config';
 import MarkdownBlock from './blocks/MarkdownBlock';
 import MetricGridBlock from './blocks/MetricGridBlock';
 import useBindings from '../hooks/useBindings';
+import { collectBlockBindings, alignResolved } from './blocks/viewBindings';
 
 // Conviction → badge styling (semantic tokens only).
 const CONVICTION_STYLES = {
@@ -53,23 +54,24 @@ export default function ResearchPanel({ symbol }) {
     };
   }, [symbol]);
 
-  // Resolve only the metrics that carry live bindings, then re-align the
-  // envelopes with the full items list for MetricGridBlock.
+  // Research metrics share the metric_grid item schema, so resolve them through
+  // the shared view-binding collector by wrapping them in a one-block view.
   const metrics = useMemo(() => doc?.metrics ?? [], [doc]);
-  const boundIndices = useMemo(
-    () => metrics.map((m, i) => (m.binding ? i : -1)).filter((i) => i >= 0),
+  const gridBlock = useMemo(
+    () => ({ kind: 'metric_grid', items: metrics }),
     [metrics],
   );
-  const bindings = useMemo(
-    () => boundIndices.map((i) => metrics[i].binding),
-    [boundIndices, metrics],
+  const { bindings, slots } = useMemo(
+    () => collectBlockBindings([gridBlock]),
+    [gridBlock],
   );
   const { results } = useBindings(bindings);
-  const resolved = useMemo(() => {
-    const out = new Array(metrics.length).fill(undefined);
-    if (results) boundIndices.forEach((mi, bi) => (out[mi] = results[bi]));
-    return out;
-  }, [metrics.length, boundIndices, results]);
+  const resolved = useMemo(
+    () =>
+      alignResolved([gridBlock], slots, results)[0] ??
+      new Array(metrics.length).fill(undefined),
+    [gridBlock, slots, results, metrics.length],
+  );
 
   if (error) {
     return (
@@ -126,7 +128,7 @@ export default function ResearchPanel({ symbol }) {
       </div>
 
       {metrics.length > 0 && (
-        <MetricGridBlock block={{ kind: 'metric_grid', items: metrics }} resolved={resolved} />
+        <MetricGridBlock block={gridBlock} resolved={resolved} />
       )}
 
       <MarkdownBlock block={{ kind: 'markdown', content: doc.body || '' }} />

@@ -1,41 +1,51 @@
+import { bindingSlotsForKind } from './blockBindings';
+
 // Walk a view's blocks and collect every live binding with enough addressing
-// to route resolved envelopes back: single-slot blocks key on blockIndex,
-// metric_grid slots also carry their item index.
+// to route resolved envelopes back. Slot location is driven entirely by
+// blockBindings.js (BLOCK_BINDING_SLOTS), so a new bound kind needs no change
+// here. A slot is `{ blockIndex }` for a block-level binding, or
+// `{ blockIndex, array, arrayIndex }` for a per-element array binding.
+// Bindings come back in document order: block order, then array order.
 export function collectBlockBindings(blocks) {
   const bindings = [];
-  const slots = []; // { blockIndex, itemIndex? } aligned with bindings
+  const slots = [];
   (blocks ?? []).forEach((block, blockIndex) => {
-    if (block?.kind === 'metric_grid') {
-      (block.items ?? []).forEach((item, itemIndex) => {
-        if (item?.binding) {
-          bindings.push(item.binding);
-          slots.push({ blockIndex, itemIndex });
+    for (const slot of bindingSlotsForKind(block?.kind)) {
+      if (slot.array == null) {
+        if (block?.[slot.field]) {
+          bindings.push(block[slot.field]);
+          slots.push({ blockIndex });
         }
-      });
-    } else if (block?.binding) {
-      bindings.push(block.binding);
-      slots.push({ blockIndex });
+      } else {
+        (block?.[slot.array] ?? []).forEach((item, arrayIndex) => {
+          if (item?.[slot.field]) {
+            bindings.push(item[slot.field]);
+            slots.push({ blockIndex, array: slot.array, arrayIndex });
+          }
+        });
+      }
     }
   });
   return { bindings, slots };
 }
 
-// Re-shape index-aligned envelopes into per-block `resolved` props:
-// an envelope for one-slot blocks, an items-aligned array for metric_grid.
+// Re-shape index-aligned envelopes into per-block `resolved` props: a scalar
+// envelope for block-level slots, an array aligned to `block[array]` for array
+// slots. Generic over which array prop carries the binding (items, future
+// series, …); a block with multiple binding slots is not supported yet (YAGNI).
 export function alignResolved(blocks, slots, results) {
   const out = new Array((blocks ?? []).length).fill(undefined);
   if (!results) return out;
   slots.forEach((slot, i) => {
     const envelope = results[i];
-    if (slot.itemIndex == null) {
+    if (slot.array == null) {
       out[slot.blockIndex] = envelope;
     } else {
       if (!Array.isArray(out[slot.blockIndex])) {
-        out[slot.blockIndex] = new Array(
-          blocks[slot.blockIndex]?.items?.length ?? 0,
-        ).fill(undefined);
+        const len = blocks[slot.blockIndex]?.[slot.array]?.length ?? 0;
+        out[slot.blockIndex] = new Array(len).fill(undefined);
       }
-      out[slot.blockIndex][slot.itemIndex] = envelope;
+      out[slot.blockIndex][slot.arrayIndex] = envelope;
     }
   });
   return out;

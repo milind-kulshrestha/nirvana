@@ -48,6 +48,33 @@ _KIND = "views"
 BLOCK_KINDS = ("markdown", "metric_grid", "table", "chart", "quote_card", "compute")
 SCHEMA_VERSION = 1
 
+# Single source of truth for *where bindings live* within each block kind, the
+# backend mirror of frontend/src/components/blocks/blockBindings.js
+# (BLOCK_BINDING_SLOTS) — the two must stay in sync. A slot path is
+# 'block.binding' (one binding on the block) or 'items[].binding' (one binding
+# per element of block.items). The collector and the binding-validation pass
+# both read this; per-kind structural rules (XOR with static data, required vs
+# optional) stay in _validate_block.
+BLOCK_BINDING_SLOTS: dict[str, tuple[str, ...]] = {
+    "metric_grid": ("items[].binding",),
+    "table": ("block.binding",),
+    "chart": ("block.binding",),
+    "quote_card": ("block.binding",),
+    # markdown, compute: no binding slots.
+}
+
+
+def _parse_slot_path(path: str) -> tuple[str | None, str]:
+    """'items[].binding' -> ('items', 'binding'); 'block.binding' -> (None, 'binding')."""
+    head, field = path.split(".")
+    array = head[:-2] if head.endswith("[]") else None
+    return array, field
+
+
+def binding_slots_for_kind(kind: str | None) -> list[tuple[str | None, str]]:
+    """Parsed (array, field) slot descriptors for a kind; [] if unbound/unknown."""
+    return [_parse_slot_path(p) for p in BLOCK_BINDING_SLOTS.get(kind or "", ())]
+
 
 @dataclass(frozen=True)
 class View:
@@ -83,12 +110,6 @@ class View:
 # ---------------------------------------------------------------------------
 
 
-def _check_block_binding(slug: str, i: int, block: dict[str, Any]) -> None:
-    err = validate_binding(block["binding"])
-    if err is not None:
-        raise FrontmatterError(f"view '{slug}' blocks[{i}]: {err}")
-
-
 def _validate_block(slug: str, i: int, block: Any) -> None:
     where = f"view '{slug}' blocks[{i}]"
     if not isinstance(block, dict):
@@ -100,6 +121,9 @@ def _validate_block(slug: str, i: int, block: Any) -> None:
             f"valid kinds: {', '.join(BLOCK_KINDS)}"
         )
 
+    # Per-kind structural rules (presence, XOR-with-static, shapes). Binding
+    # *values* are validated below from BLOCK_BINDING_SLOTS, so binding location
+    # is single-sourced — these branches only decide whether one is required.
     if kind == "markdown":
         if not isinstance(block.get("content"), str) or not block["content"].strip():
             raise FrontmatterError(f"{where}: markdown block requires 'content'")
@@ -119,9 +143,7 @@ def _validate_block(slug: str, i: int, block: Any) -> None:
                 f"{where}: table block requires either a 'binding' or "
                 f"static 'columns' + 'rows' (not both, not neither)"
             )
-        if has_binding:
-            _check_block_binding(slug, i, block)
-        else:
+        if not has_binding:
             cols = block.get("columns")
             rows = block.get("rows")
             if not isinstance(cols, list) or not all(isinstance(c, str) for c in cols):
@@ -138,15 +160,21 @@ def _validate_block(slug: str, i: int, block: Any) -> None:
                 f"{where}: chart block requires either a 'binding' or a "
                 f"static 'series' (not both, not neither)"
             )
-        if has_binding:
-            _check_block_binding(slug, i, block)
-        elif not isinstance(block["series"], list):
+        if has_series and not isinstance(block["series"], list):
             raise FrontmatterError(f"{where}: chart 'series' must be a list")
     elif kind == "quote_card":
         if "binding" not in block:
             raise FrontmatterError(f"{where}: quote_card block requires a 'binding'")
-        _check_block_binding(slug, i, block)
     # compute: reserved — accepted as-is, never resolved or executed.
+
+    # Validate any binding present at a block-level slot. metric_grid item
+    # bindings are validated by validate_metric_item above, alongside the rest
+    # of each item, so only block-level (array is None) slots are checked here.
+    for array, field in binding_slots_for_kind(kind):
+        if array is None and field in block:
+            err = validate_binding(block[field])
+            if err is not None:
+                raise FrontmatterError(f"{where}: {err}")
 
 
 def _validate_payload(slug: str, data: Any) -> dict[str, Any]:
@@ -189,13 +217,14 @@ def collect_bindings(view: View) -> list[dict[str, Any]]:
     """
     found: list[dict[str, Any]] = []
     for block in view.blocks:
-        kind = block.get("kind")
-        if kind == "metric_grid":
-            for item in block.get("items", []):
-                if isinstance(item, dict) and "binding" in item:
-                    found.append(item["binding"])
-        elif kind in ("table", "chart", "quote_card") and "binding" in block:
-            found.append(block["binding"])
+        for array, field in binding_slots_for_kind(block.get("kind")):
+            if array is None:
+                if isinstance(block, dict) and field in block:
+                    found.append(block[field])
+            else:
+                for item in block.get(array, []):
+                    if isinstance(item, dict) and field in item:
+                        found.append(item[field])
     return found
 
 

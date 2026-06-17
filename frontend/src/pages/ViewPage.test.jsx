@@ -43,7 +43,10 @@ describe('collectBlockBindings / alignResolved', () => {
       { source: 'quote', symbol: 'NVDA', field: 'price' },
       { source: 'quote', symbol: 'AMD' },
     ]);
-    expect(slots).toEqual([{ blockIndex: 1, itemIndex: 1 }, { blockIndex: 2 }]);
+    expect(slots).toEqual([
+      { blockIndex: 1, array: 'items', arrayIndex: 1 },
+      { blockIndex: 2 },
+    ]);
   });
 
   it('aligns envelopes back to per-block resolved props', () => {

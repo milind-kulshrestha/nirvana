@@ -243,6 +243,37 @@ def test_compute_block_accepted_but_inert():
 
 
 # ---------------------------------------------------------------------------
+# binding-slot spec
+# ---------------------------------------------------------------------------
+
+
+def test_binding_slots_for_kind_parses_paths():
+    from app.lib.files import views
+
+    assert views.binding_slots_for_kind("metric_grid") == [("items", "binding")]
+    assert views.binding_slots_for_kind("quote_card") == [(None, "binding")]
+
+
+def test_binding_slots_for_kind_empty_for_unbound_or_unknown_kinds():
+    from app.lib.files import views
+
+    assert views.binding_slots_for_kind("markdown") == []
+    assert views.binding_slots_for_kind("compute") == []
+    assert views.binding_slots_for_kind("mystery") == []
+
+
+def test_binding_spec_covers_every_bound_kind():
+    from app.lib.files import views
+
+    assert set(views.BLOCK_BINDING_SLOTS) == {
+        "metric_grid",
+        "table",
+        "chart",
+        "quote_card",
+    }
+
+
+# ---------------------------------------------------------------------------
 # collect_bindings
 # ---------------------------------------------------------------------------
 
