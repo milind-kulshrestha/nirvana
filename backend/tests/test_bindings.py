@@ -84,6 +84,39 @@ def test_validate_binding_rejects_non_string_field():
     )
 
 
+def test_validate_binding_rejects_bool_for_int_param():
+    """bool is an int subclass; JSON booleans must not pass int validation."""
+    from app.lib.bindings import validate_binding
+
+    err = validate_binding({"source": "history", "symbol": "AAPL", "months": True})
+    assert err is not None
+    assert "months" in err
+
+    err = validate_binding({"source": "ohlcv", "symbol": "AAPL", "days": False})
+    assert err is not None
+    assert "days" in err
+
+
+def test_validate_binding_rejects_non_positive_int_param():
+    """months/days are window sizes; zero or negative is meaningless."""
+    from app.lib.bindings import validate_binding
+
+    assert (
+        validate_binding({"source": "history", "symbol": "AAPL", "months": 0})
+        is not None
+    )
+    assert (
+        validate_binding({"source": "history", "symbol": "AAPL", "months": -3})
+        is not None
+    )
+    assert (
+        validate_binding({"source": "ohlcv", "symbol": "AAPL", "days": 0}) is not None
+    )
+    assert (
+        validate_binding({"source": "ohlcv", "symbol": "AAPL", "days": -1}) is not None
+    )
+
+
 def test_every_declared_source_maps_to_market_data_fn():
     """Each entry in BINDING_SOURCES must name a real market_data function."""
     from app.lib import market_data
