@@ -301,3 +301,104 @@ describe('chatStore confirmAction resume (GH #19)', () => {
     expect(seen[0].resources).toContain('watchlists');
   });
 });
+
+describe('chatStore confirmAction failure rollback (GH #21)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('keeps the pending chip and leaves no empty bubble when confirm returns non-OK', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [{ id: 5, action_type: 'create_watchlist' }],
+      messages: [],
+    });
+
+    globalThis.fetch = vi.fn((url) =>
+      String(url).includes('/confirm/stream')
+        ? Promise.resolve({ ok: false, status: 500 })
+        : Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
+    );
+
+    const ok = await useChatStore.getState().confirmAction(5);
+    expect(ok).toBe(false);
+
+    const s = useChatStore.getState();
+    // Chip must survive so the user can retry or reject.
+    expect(s.pendingActions.find((a) => a.id === 5)).toBeDefined();
+    // No ghost assistant bubble left in the transcript.
+    expect(s.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
+    expect(s.error).toBeTruthy();
+    expect(s.isStreaming).toBe(false);
+  });
+
+  it('keeps the pending chip when the network request throws', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [{ id: 6, action_type: 'create_watchlist' }],
+      messages: [],
+    });
+
+    globalThis.fetch = vi.fn((url) =>
+      String(url).includes('/confirm/stream')
+        ? Promise.reject(new Error('network down'))
+        : Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
+    );
+
+    const ok = await useChatStore.getState().confirmAction(6);
+    expect(ok).toBe(false);
+
+    const s = useChatStore.getState();
+    expect(s.pendingActions.find((a) => a.id === 6)).toBeDefined();
+    expect(s.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
+    expect(s.error).toBeTruthy();
+  });
+
+  it('leaves no empty assistant bubble when the resumed agent streams no text', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [{ id: 8, action_type: 'create_watchlist' }],
+      messages: [],
+    });
+
+    globalThis.fetch = vi.fn((url) =>
+      String(url).includes('/confirm/stream')
+        ? Promise.resolve(
+            sseResponse([
+              { type: 'action_executed', action_id: 8, action_type: 'create_watchlist' },
+              { type: 'done', conversation_id: 3 },
+            ])
+          )
+        : Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
+    );
+
+    const ok = await useChatStore.getState().confirmAction(8);
+    expect(ok).toBe(true);
+
+    const s = useChatStore.getState();
+    // action_executed cleared the chip.
+    expect(s.pendingActions.find((a) => a.id === 8)).toBeUndefined();
+    // No text streamed → no assistant bubble at all.
+    expect(s.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
+  });
+
+  it('sendMessage leaves no empty assistant bubble when no tokens stream', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    globalThis.fetch = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        body: {
+          getReader: () => ({
+            read: () => Promise.resolve({ done: true, value: undefined }),
+          }),
+        },
+      })
+    );
+
+    await useChatStore.getState().sendMessage('hello');
+
+    const s = useChatStore.getState();
+    expect(s.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
+  });
+});

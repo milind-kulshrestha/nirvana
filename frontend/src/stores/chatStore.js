@@ -47,6 +47,10 @@ const useChatStore = create((set, get) => ({
   currentConversationId: null,
   messages: [],
   isStreaming: false,
+  // Id of the assistant bubble the current stream is writing into. Null until
+  // the first content event (token/tool_call) lazily creates it, so a turn that
+  // streams nothing never leaves an empty ghost bubble (GH #21).
+  streamingMessageId: null,
   pendingActions: [],
   tokenUsage: null,
   error: null,
@@ -202,19 +206,10 @@ const useChatStore = create((set, get) => ({
     set((s) => ({
       messages: [...s.messages, userMessage],
       isStreaming: true,
+      // The assistant bubble is created lazily on the first content event so a
+      // turn that streams nothing leaves no empty bubble (GH #21).
+      streamingMessageId: null,
       error: null,
-    }));
-
-    // Create placeholder for assistant message
-    const assistantMessage = {
-      id: Date.now() + 1,
-      role: 'assistant',
-      content: '',
-      created_at: new Date().toISOString(),
-      toolCalls: [],
-    };
-    set((s) => ({
-      messages: [...s.messages, assistantMessage],
     }));
 
     try {
@@ -277,24 +272,48 @@ const useChatStore = create((set, get) => ({
     }
   },
 
+  // Ensure the current stream has an assistant bubble to write into, creating
+  // one lazily on the first content event. Returns its id. Keeping a single
+  // bubble per stream (tracked by id, not list position) means an empty turn
+  // never materializes a ghost bubble (GH #21).
+  _ensureStreamingMessage: () => {
+    const { streamingMessageId } = get();
+    if (streamingMessageId != null) return streamingMessageId;
+    const id = `assistant-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    set((s) => ({
+      messages: [
+        ...s.messages,
+        {
+          id,
+          role: 'assistant',
+          content: '',
+          created_at: new Date().toISOString(),
+          toolCalls: [],
+        },
+      ],
+      streamingMessageId: id,
+    }));
+    return id;
+  },
+
   _applyStreamEvent: (event) => {
-    const { messages } = get();
-    const lastIdx = messages.length - 1;
-
     switch (event.type) {
-      case 'token':
-        // Append token to assistant message
-        set({
-          messages: messages.map((m, i) =>
-            i === lastIdx ? { ...m, content: m.content + event.content } : m
+      case 'token': {
+        // Append token to the (lazily created) assistant bubble.
+        const id = get()._ensureStreamingMessage();
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === id ? { ...m, content: m.content + event.content } : m
           ),
-        });
+        }));
         break;
+      }
 
-      case 'tool_call':
-        set({
-          messages: messages.map((m, i) =>
-            i === lastIdx
+      case 'tool_call': {
+        const id = get()._ensureStreamingMessage();
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === id
               ? {
                   ...m,
                   toolCalls: [
@@ -304,13 +323,15 @@ const useChatStore = create((set, get) => ({
                 }
               : m
           ),
-        });
+        }));
         break;
+      }
 
-      case 'tool_result':
-        set({
-          messages: messages.map((m, i) =>
-            i === lastIdx
+      case 'tool_result': {
+        const id = get()._ensureStreamingMessage();
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === id
               ? {
                   ...m,
                   toolCalls: (m.toolCalls || []).map((tc) =>
@@ -326,8 +347,9 @@ const useChatStore = create((set, get) => ({
                 }
               : m
           ),
-        });
+        }));
         break;
+      }
 
       case 'action_proposed':
         set((s) => ({
@@ -364,6 +386,7 @@ const useChatStore = create((set, get) => ({
         if (event.usage) {
           set({ tokenUsage: event.usage });
         }
+        set({ streamingMessageId: null });
         break;
 
       case 'error':
@@ -374,22 +397,13 @@ const useChatStore = create((set, get) => ({
 
   // Actions
   confirmAction: async (actionId) => {
-    // Optimistically drop the chip; the resume stream re-confirms via
-    // `action_executed`. Append a fresh assistant placeholder for the agent's
-    // continuation so streamed tokens land in their own message bubble.
-    const assistantMessage = {
-      id: Date.now() + 1,
-      role: 'assistant',
-      content: '',
-      created_at: new Date().toISOString(),
-      toolCalls: [],
-    };
-    set((s) => ({
-      pendingActions: s.pendingActions.filter((a) => a.id !== actionId),
-      messages: [...s.messages, assistantMessage],
-      isStreaming: true,
-      error: null,
-    }));
+    // Don't touch the chip up front: the `action_executed` event removes it once
+    // the mutation actually lands server-side. If the request fails (transport,
+    // non-OK, or executor error) the chip simply stays, so the user keeps an
+    // affordance to retry or reject — no rollback bookkeeping needed (GH #21).
+    // The assistant bubble is created lazily on the first streamed token, so a
+    // failed or text-free continuation leaves no empty bubble.
+    set({ isStreaming: true, streamingMessageId: null, error: null });
 
     try {
       const res = await fetch(
@@ -411,7 +425,7 @@ const useChatStore = create((set, get) => ({
       set({ error: error.message });
       return false;
     } finally {
-      set({ isStreaming: false });
+      set({ isStreaming: false, streamingMessageId: null });
       get().loadConversations();
     }
   },
@@ -443,6 +457,7 @@ const useChatStore = create((set, get) => ({
     messages: [],
     currentConversationId: null,
     pendingActions: [],
+    streamingMessageId: null,
     error: null,
   }),
 }));
