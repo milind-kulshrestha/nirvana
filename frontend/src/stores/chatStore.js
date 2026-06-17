@@ -12,15 +12,32 @@ export const emitStateChanged = (detail) => {
   }
 };
 
-// Map an executed action_type to the resource(s) a listener should refresh.
+// Fallback map from an executed action_type to the resource(s) a listener
+// should refresh, used only when the backend event omits authoritative
+// `resources` (older payloads). The backend now declares resources per tool
+// (GH #22), so this keyword heuristic is a best-effort shim — an unmapped
+// action returns [] (and warns) rather than a bogus token no page subscribes to.
 const RESOURCE_FOR_ACTION = (actionType) => {
   if (!actionType) return [];
   const t = actionType.toLowerCase();
   if (t.includes('watchlist')) return ['watchlists'];
   if (t.includes('portfolio') || t.includes('holding')) return ['portfolio'];
   if (t.includes('research') || t.includes('artifact')) return ['research'];
-  return [actionType];
+  console.warn(
+    `[chatStore] action_executed for '${actionType}' carries no resources and ` +
+      `matches no keyword; skipping view refresh. Declare it in the backend ` +
+      `TOOL_AFFECTED_RESOURCES map.`
+  );
+  return [];
 };
+
+// Resolve the resources to refresh for an executed action. Prefer the
+// authoritative list the backend attaches to the event; fall back to the
+// keyword heuristic only when it's absent.
+const resourcesForEvent = (event) =>
+  Array.isArray(event.resources)
+    ? event.resources
+    : RESOURCE_FOR_ACTION(event.action_type);
 
 const readJSONArray = (key) => {
   try {
@@ -375,7 +392,7 @@ const useChatStore = create((set, get) => ({
         }));
         emitStateChanged({
           actionType: event.action_type,
-          resources: RESOURCE_FOR_ACTION(event.action_type),
+          resources: resourcesForEvent(event),
         });
         break;
 

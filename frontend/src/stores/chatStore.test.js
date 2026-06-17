@@ -302,6 +302,56 @@ describe('chatStore confirmAction resume (GH #19)', () => {
   });
 });
 
+describe('chatStore action_executed resource refresh (GH #22)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  async function emitAndCapture(event) {
+    const { default: useChatStore, STATE_CHANGED_EVENT } = await import('./chatStore');
+    const seen = [];
+    const handler = (e) => seen.push(e.detail);
+    window.addEventListener(STATE_CHANGED_EVENT, handler);
+    useChatStore.getState()._applyStreamEvent({ type: 'action_executed', ...event });
+    window.removeEventListener(STATE_CHANGED_EVENT, handler);
+    return seen;
+  }
+
+  it('uses the authoritative resources from the event when provided', async () => {
+    // A tool whose name carries no recognizable keyword still refreshes the
+    // right view because the backend declares the resource.
+    const seen = await emitAndCapture({
+      action_id: 1,
+      action_type: 'rebalance_sleeve',
+      resources: ['portfolio'],
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].resources).toEqual(['portfolio']);
+  });
+
+  it('falls back to the keyword heuristic when the event omits resources', async () => {
+    const seen = await emitAndCapture({
+      action_id: 2,
+      action_type: 'add_to_watchlist',
+    });
+    expect(seen[0].resources).toEqual(['watchlists']);
+  });
+
+  it('emits no bogus resource for an unmapped action with no declared resources', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const seen = await emitAndCapture({
+      action_id: 3,
+      action_type: 'some_future_tool',
+    });
+    // Previously returned [action_type] — a string no page subscribes to, which
+    // silently skipped refresh. Now it's explicitly empty and logged.
+    expect(seen[0].resources).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
 describe('chatStore confirmAction failure rollback (GH #21)', () => {
   beforeEach(() => {
     Object.keys(store).forEach((k) => delete store[k]);
