@@ -2,6 +2,7 @@
 
 Port of Dexter's scratchpad-backed context management architecture.
 """
+
 import json
 import logging
 import time
@@ -18,16 +19,23 @@ from app.lib.agent.prompts import (
     session_layer,
     persona_layer,
     user_layer,
-    build_system_prompt,
     build_iteration_prompt,
 )
 from app.lib.agent.scratchpad import Scratchpad
 from app.lib.agent.builtin_tools import build_builtin_registry
-from app.lib.agent.tool_protocol import ToolContext, ToolResult
+from app.lib.agent.tool_protocol import ToolContext
 from app.lib.agent.tool_executor import execute_tool_batch
 from app.lib.agent.permissions import resolve as resolve_permission, Allow, Ask, Deny
-from app.lib.agent.tool_adapter import anthropic_tools_to_openai, convert_messages_to_openai
-from app.lib.agent.models import DEFAULT_MODEL, MEMORY_EXTRACTION_MODEL, MODEL_IDS, MODEL_REGISTRY
+from app.lib.agent.tool_adapter import (
+    anthropic_tools_to_openai,
+    convert_messages_to_openai,
+)
+from app.lib.agent.models import (
+    DEFAULT_MODEL,
+    MEMORY_EXTRACTION_MODEL,
+    MODEL_IDS,
+    MODEL_REGISTRY,
+)
 from app.lib.agent.skills import SkillManager
 from app.lib.agent.turn_logger import TurnLogger
 from app.models.memory_fact import MemoryFact
@@ -63,9 +71,17 @@ def compose_system_prompt(
     from app.lib.files.base import SlugError
 
     agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
-    skill_slugs = list(getattr(conversation, "skill_slugs", None) or []) if conversation else []
-    ci_slugs = list(getattr(conversation, "custom_instruction_slugs", None) or []) if conversation else []
-    session_memory = getattr(conversation, "session_memory", None) if conversation else None
+    skill_slugs = (
+        list(getattr(conversation, "skill_slugs", None) or []) if conversation else []
+    )
+    ci_slugs = (
+        list(getattr(conversation, "custom_instruction_slugs", None) or [])
+        if conversation
+        else []
+    )
+    session_memory = (
+        getattr(conversation, "session_memory", None) if conversation else None
+    )
     session_summary = None
     if isinstance(session_memory, dict):
         session_summary = session_memory.get("summary")
@@ -176,9 +192,11 @@ class InvestmentAgent:
         if not self.config.permissions_config:
             try:
                 from app.lib.config_manager import config_manager
+
                 user_config = config_manager.get_all()
                 if user_config.get("permissions"):
                     from dataclasses import replace
+
                     self.config = replace(self.config, permissions_config=user_config)
             except Exception:
                 pass  # Config unavailable — use defaults
@@ -186,7 +204,8 @@ class InvestmentAgent:
         self.skill_manager = SkillManager(db, user_id)
         self.registry = build_builtin_registry()
         self.tool_context = ToolContext(
-            db=db, user_id=user_id,
+            db=db,
+            user_id=user_id,
             conversation_id=conversation_id,
             skill_manager=self.skill_manager,
         )
@@ -248,9 +267,7 @@ class InvestmentAgent:
             return []
 
         facts = (
-            self.db.query(MemoryFact)
-            .filter(MemoryFact.user_id == self.user_id)
-            .all()
+            self.db.query(MemoryFact).filter(MemoryFact.user_id == self.user_id).all()
         )
         return [{"type": f.fact_type, "content": f.content} for f in facts]
 
@@ -279,8 +296,17 @@ class InvestmentAgent:
     async def stream_response(
         self,
         messages: list[dict],
+        resume_context: dict | None = None,
     ) -> AsyncGenerator[dict, None]:
         """Stream agent response with tool use support.
+
+        ``resume_context`` (optional) re-enters the loop after a user-confirmed
+        pending action executed out-of-band. It carries the executed tool's
+        ``tool_name``, ``tool_input`` and ``result`` (str). The result is
+        seeded into the scratchpad so the resumed turn sees it as if the agent
+        had just run the tool, and the first iteration prompt instructs the
+        agent to continue from the confirmation. Keeps the agent from dead-
+        ending after an ``Ask`` permission (GH #19).
 
         Yields event dicts:
         - {"type": "token", "content": "..."}
@@ -301,13 +327,29 @@ class InvestmentAgent:
         raw_content = last_message.get("content", "")
         if isinstance(raw_content, list):
             query_text = " ".join(
-                block.get("text", "") for block in raw_content
+                block.get("text", "")
+                for block in raw_content
                 if isinstance(block, dict) and block.get("type") == "text"
             )
         else:
             query_text = str(raw_content)
 
         scratchpad = Scratchpad(query_text, conversation_id=self.conversation_id)
+
+        # Resume-after-confirmation: prime the scratchpad with the executed
+        # tool result so the agent can continue its plan instead of stalling.
+        resume_prompt = None
+        if resume_context:
+            r_tool = resume_context.get("tool_name", "action")
+            r_input = resume_context.get("tool_input", {}) or {}
+            r_result = resume_context.get("result", "")
+            scratchpad.record_tool_call(r_tool)
+            scratchpad.add_tool_result(r_tool, r_input, str(r_result))
+            resume_prompt = build_iteration_prompt(
+                query_text,
+                scratchpad.get_tool_results(),
+                scratchpad.format_tool_usage_for_prompt(),
+            )
 
         # Turn logger — structured JSONL to ~/.nirvana/logs/
         turn_log = TurnLogger(self.conversation_id)
@@ -322,7 +364,9 @@ class InvestmentAgent:
 
         # Prior conversation turns are static context; we rebuild the last user turn each iteration
         context_messages = list(messages[:-1])
-        current_prompt = query_text  # iteration 1: raw query
+        # iteration 1: raw query, or the resume prompt when continuing after a
+        # confirmed action (already carries the executed tool result).
+        current_prompt = resume_prompt if resume_prompt else query_text
         overflow_retries = 0
         iteration = 0
         breakers = BreakerBox(
@@ -335,7 +379,9 @@ class InvestmentAgent:
             iteration += 1
             full_response_text = ""
 
-            api_messages = context_messages + [{"role": "user", "content": current_prompt}]
+            api_messages = context_messages + [
+                {"role": "user", "content": current_prompt}
+            ]
             kwargs = self._build_litellm_kwargs(api_messages, all_tool_schemas)
 
             llm_start = time.monotonic()
@@ -368,21 +414,27 @@ class InvestmentAgent:
                         for tc in delta.tool_calls:
                             idx = tc.index
                             if idx not in pending_tool_calls:
-                                pending_tool_calls[idx] = {"id": "", "name": "", "arguments": ""}
+                                pending_tool_calls[idx] = {
+                                    "id": "",
+                                    "name": "",
+                                    "arguments": "",
+                                }
                             if tc.id:
                                 pending_tool_calls[idx]["id"] = tc.id
                             if tc.function:
                                 if tc.function.name:
                                     pending_tool_calls[idx]["name"] = tc.function.name
                                 if tc.function.arguments:
-                                    pending_tool_calls[idx]["arguments"] += tc.function.arguments
+                                    pending_tool_calls[idx]["arguments"] += (
+                                        tc.function.arguments
+                                    )
 
                 # Cost: prefer LiteLLM's computed response_cost (cache-aware),
                 # then fall back to per-token pricing from the usage totals.
                 response_cost = None
                 cost_chunk = usage_chunk if usage_chunk is not None else last_chunk
                 if cost_chunk is not None:
-                    hidden = getattr(cost_chunk, '_hidden_params', None)
+                    hidden = getattr(cost_chunk, "_hidden_params", None)
                     if hidden:
                         response_cost = hidden.get("response_cost")
                 if response_cost is None and usage is not None:
@@ -412,7 +464,8 @@ class InvestmentAgent:
                     overflow_retries += 1
                     logger.warning(
                         "Context overflow (retry %d): %s",
-                        overflow_retries, e,
+                        overflow_retries,
+                        e,
                         extra=self._log_extra(iteration),
                     )
                     turn_log.log_context_event(
@@ -420,7 +473,9 @@ class InvestmentAgent:
                         iteration=iteration,
                         retry=overflow_retries,
                     )
-                    scratchpad.clear_oldest_tool_results(self.config.overflow_keep_tool_uses)
+                    scratchpad.clear_oldest_tool_results(
+                        self.config.overflow_keep_tool_uses
+                    )
                     current_prompt = build_iteration_prompt(
                         query_text,
                         scratchpad.get_tool_results(),
@@ -429,10 +484,14 @@ class InvestmentAgent:
                     continue
                 else:
                     turn_log.log_context_event(
-                        "overflow_exhausted", iteration=iteration,
+                        "overflow_exhausted",
+                        iteration=iteration,
                     )
                     turn_log.log_turn_end()
-                    yield {"type": "error", "message": f"Context overflow after retries: {str(e)}"}
+                    yield {
+                        "type": "error",
+                        "message": f"Context overflow after retries: {str(e)}",
+                    }
                     return
             except Exception as e:
                 logger.exception("API error", extra=self._log_extra(iteration))
@@ -456,6 +515,7 @@ class InvestmentAgent:
                 if self.config.session_memory_enabled and self.conversation_id:
                     try:
                         from app.lib.agent import session_memory
+
                         summary = await session_memory.extract_session_summary(
                             tool_results=scratchpad.get_tool_results(),
                             query=query_text,
@@ -480,12 +540,14 @@ class InvestmentAgent:
                     tool_input = json.loads(tc["arguments"]) if tc["arguments"] else {}
                 except json.JSONDecodeError:
                     tool_input = {}
-                parsed_calls.append({
-                    "idx": idx,
-                    "tool_name": tool_name,
-                    "tool_use_id": tool_use_id,
-                    "tool_input": tool_input,
-                })
+                parsed_calls.append(
+                    {
+                        "idx": idx,
+                        "tool_name": tool_name,
+                        "tool_use_id": tool_use_id,
+                        "tool_input": tool_input,
+                    }
+                )
 
             # ── Emit tool_call events for all calls up front ─────────
             for pc in parsed_calls:
@@ -494,7 +556,9 @@ class InvestmentAgent:
                 tool_obj = self.registry.get(pc["tool_name"])
                 if tool_obj and tool_obj.activity_template:
                     try:
-                        activity_text = tool_obj.activity_template.format(**pc["tool_input"])
+                        activity_text = tool_obj.activity_template.format(
+                            **pc["tool_input"]
+                        )
                     except (KeyError, IndexError):
                         activity_text = tool_obj.activity_template
 
@@ -521,7 +585,8 @@ class InvestmentAgent:
                     skill_name = tool_input.get("skill", "")
                     if scratchpad.has_executed_skill(skill_name):
                         logger.debug(
-                            "Skipping already-executed skill: %s", skill_name,
+                            "Skipping already-executed skill: %s",
+                            skill_name,
                             extra=self._log_extra(iteration),
                         )
                         results[pos] = None  # sentinel: skip
@@ -552,18 +617,24 @@ class InvestmentAgent:
                     continue
 
                 pc["_tool"] = tool
-                decision = resolve_permission(tool, tool_input, config=self.config.permissions_config)
+                decision = resolve_permission(
+                    tool, tool_input, config=self.config.permissions_config
+                )
                 pc["_decision"] = decision
 
                 yield {
                     "type": "permission_decision",
                     "tool": tool_name,
-                    "decision": "allow" if isinstance(decision, Allow) else ("ask" if isinstance(decision, Ask) else "deny"),
+                    "decision": "allow"
+                    if isinstance(decision, Allow)
+                    else ("ask" if isinstance(decision, Ask) else "deny"),
                     "source": decision.source,
                 }
 
                 if isinstance(decision, Deny):
-                    results[pos] = json.dumps({"error": f"Tool denied: {decision.message}"})
+                    results[pos] = json.dumps(
+                        {"error": f"Tool denied: {decision.message}"}
+                    )
                 elif isinstance(decision, Ask):
                     # Ask must run serially (needs DB interaction)
                     serial_queue.append((pos, pc))
@@ -581,11 +652,13 @@ class InvestmentAgent:
                     tool_name = pc["tool_name"]
                     if tool_name == "propose_action" and self.conversation_id:
                         tool_input["_conversation_id"] = self.conversation_id
-                    batch_calls.append({
-                        "tool": pc["_tool"],
-                        "input": tool_input,
-                        "tool_use_id": pc["tool_use_id"],
-                    })
+                    batch_calls.append(
+                        {
+                            "tool": pc["_tool"],
+                            "input": tool_input,
+                            "tool_use_id": pc["tool_use_id"],
+                        }
+                    )
 
                 batch_start = time.monotonic()
                 batch_results = await execute_tool_batch(
@@ -597,7 +670,11 @@ class InvestmentAgent:
                 per_tool_ms = batch_elapsed_ms // max(len(batch_results), 1)
 
                 for (pos, _pc), result_obj in zip(read_batch, batch_results):
-                    result_str = json.dumps({"error": result_obj.error}) if result_obj.is_error else str(result_obj)
+                    result_str = (
+                        json.dumps({"error": result_obj.error})
+                        if result_obj.is_error
+                        else str(result_obj)
+                    )
                     perm_decision = _pc.get("_decision")
                     turn_log.log_tool_call(
                         iteration=iteration,
@@ -607,14 +684,18 @@ class InvestmentAgent:
                         duration_ms=per_tool_ms,
                         success=not result_obj.is_error,
                         error=result_obj.error if result_obj.is_error else None,
-                        permission="allow" if isinstance(perm_decision, Allow) else None,
+                        permission="allow"
+                        if isinstance(perm_decision, Allow)
+                        else None,
                         permission_source=getattr(perm_decision, "source", None),
                     )
                     if result_obj.is_error:
                         tool_breaker.record_failure()
                         results[pos] = json.dumps({"error": result_obj.error})
                         logger.warning(
-                            "Tool %s failed: %s", _pc["tool_name"], result_obj.error,
+                            "Tool %s failed: %s",
+                            _pc["tool_name"],
+                            result_obj.error,
                             extra=self._log_extra(iteration),
                         )
                     else:
@@ -630,6 +711,7 @@ class InvestmentAgent:
 
                 if isinstance(decision, Ask):
                     from app.models.pending_action import PendingAction
+
                     serial_start = time.monotonic()
                     try:
                         action = PendingAction(
@@ -643,23 +725,36 @@ class InvestmentAgent:
                         self.tool_context.db.commit()
                         self.tool_context.db.refresh(action)
 
+                        # Full input rides in `payload` so the frontend can show a
+                        # rich preview; the description stays short.
+                        description = (
+                            f"Agent wants to: {tool_name} with {json.dumps(tool_input)}"
+                        )
+                        if len(description) > 200:
+                            description = description[:197] + "..."
                         yield {
                             "type": "action_proposed",
                             "action_id": action.id,
                             "action_type": tool_name,
-                            "description": f"Agent wants to: {tool_name} with {json.dumps(tool_input)}",
+                            "description": description,
+                            "payload": tool_input,
                         }
-                        result_str = json.dumps({
-                            "status": "pending_confirmation",
-                            "message": f"Action proposed (ID: {action.id}). Waiting for user confirmation.",
-                        })
+                        result_str = json.dumps(
+                            {
+                                "status": "pending_confirmation",
+                                "message": f"Action proposed (ID: {action.id}). Waiting for user confirmation.",
+                            }
+                        )
                         results[pos] = result_str
                         tool_breaker.record_success()
                         turn_log.log_tool_call(
-                            iteration=iteration, tool_name=tool_name,
-                            tool_input=tool_input, output=result_str,
+                            iteration=iteration,
+                            tool_name=tool_name,
+                            tool_input=tool_input,
+                            output=result_str,
                             duration_ms=int((time.monotonic() - serial_start) * 1000),
-                            success=True, permission="ask",
+                            success=True,
+                            permission="ask",
                             permission_source=getattr(decision, "source", None),
                         )
                     except Exception as tool_err:
@@ -667,14 +762,19 @@ class InvestmentAgent:
                         err_str = json.dumps({"error": str(tool_err)})
                         results[pos] = err_str
                         logger.warning(
-                            "Failed to propose action for %s: %s", tool_name, tool_err,
+                            "Failed to propose action for %s: %s",
+                            tool_name,
+                            tool_err,
                             extra=self._log_extra(iteration),
                         )
                         turn_log.log_tool_call(
-                            iteration=iteration, tool_name=tool_name,
-                            tool_input=tool_input, output=err_str,
+                            iteration=iteration,
+                            tool_name=tool_name,
+                            tool_input=tool_input,
+                            output=err_str,
                             duration_ms=int((time.monotonic() - serial_start) * 1000),
-                            success=False, error=str(tool_err),
+                            success=False,
+                            error=str(tool_err),
                             permission="ask",
                             permission_source=getattr(decision, "source", None),
                         )
@@ -688,12 +788,15 @@ class InvestmentAgent:
                         # Log state patch if present (F-H2)
                         if result_obj.state_patch is not None:
                             from app.lib.agent import state_log
+
                             state_log.record(
                                 self.tool_context.db,
                                 user_id=self.tool_context.user_id,
                                 conversation_id=self.conversation_id,
                                 action_type=tool_name,
-                                before_snapshot=result_obj.state_patch.to_log_dict().get("before"),
+                                before_snapshot=result_obj.state_patch.to_log_dict().get(
+                                    "before"
+                                ),
                                 after_snapshot=result_obj.state_patch.to_log_dict(),
                                 source="harness",
                             )
@@ -701,8 +804,10 @@ class InvestmentAgent:
                         results[pos] = result_str
                         tool_breaker.record_success()
                         turn_log.log_tool_call(
-                            iteration=iteration, tool_name=tool_name,
-                            tool_input=tool_input, output=result_str,
+                            iteration=iteration,
+                            tool_name=tool_name,
+                            tool_input=tool_input,
+                            output=result_str,
                             duration_ms=int((time.monotonic() - serial_start) * 1000),
                             success=True,
                             permission="allow",
@@ -713,14 +818,19 @@ class InvestmentAgent:
                         err_str = json.dumps({"error": str(tool_err)})
                         results[pos] = err_str
                         logger.warning(
-                            "Tool %s failed: %s", tool_name, tool_err,
+                            "Tool %s failed: %s",
+                            tool_name,
+                            tool_err,
                             extra=self._log_extra(iteration),
                         )
                         turn_log.log_tool_call(
-                            iteration=iteration, tool_name=tool_name,
-                            tool_input=tool_input, output=err_str,
+                            iteration=iteration,
+                            tool_name=tool_name,
+                            tool_input=tool_input,
+                            output=err_str,
                             duration_ms=int((time.monotonic() - serial_start) * 1000),
-                            success=False, error=str(tool_err),
+                            success=False,
+                            error=str(tool_err),
                             permission="allow",
                             permission_source=getattr(decision, "source", None),
                         )
@@ -746,21 +856,26 @@ class InvestmentAgent:
                         result_data = (
                             json.loads(result) if isinstance(result, str) else result
                         )
-                        if isinstance(result_data, dict) and result_data.get("requires_confirmation"):
+                        if isinstance(result_data, dict) and result_data.get(
+                            "requires_confirmation"
+                        ):
                             yield {
                                 "type": "action_proposed",
                                 "action_id": result_data["pending_action_id"],
                                 "description": result_data["description"],
                                 "action_type": result_data["action_type"],
+                                "payload": tool_input,
                             }
                     except (json.JSONDecodeError, KeyError):
                         pass
 
+                tool_def = self.registry.get(tool_name)
                 yield {
                     "type": "tool_result",
                     "tool": tool_name,
                     "output": result,
                     "tool_use_id": tool_use_id,
+                    "render_hint": getattr(tool_def, "render_hint", None),
                 }
 
             # Circuit breaker check after processing all tool calls
@@ -775,8 +890,13 @@ class InvestmentAgent:
 
             # Context threshold management
             from app.lib.agent.compaction import should_compact, compact_context
-            token_count = scratchpad.estimate_tokens(self.system_prompt, query_text, model=self.model)
-            if should_compact(token_count=token_count, threshold=self.config.context_threshold):
+
+            token_count = scratchpad.estimate_tokens(
+                self.system_prompt, query_text, model=self.model
+            )
+            if should_compact(
+                token_count=token_count, threshold=self.config.context_threshold
+            ):
                 result = compact_context(
                     scratchpad=scratchpad,
                     token_count=token_count,
@@ -806,7 +926,8 @@ class InvestmentAgent:
             overflow_retries = 0  # reset on successful iteration
 
             logger.debug(
-                "Iteration complete, prompt[:200]: %s", current_prompt[:200],
+                "Iteration complete, prompt[:200]: %s",
+                current_prompt[:200],
                 extra=self._log_extra(iteration),
             )
 

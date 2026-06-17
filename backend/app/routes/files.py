@@ -14,10 +14,11 @@ URL surface::
 validated; frontmatter / JSON shape is checked on every write — strict per the
 plan, "better than mysterious runtime issues".
 """
+
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
@@ -28,7 +29,9 @@ from app.lib.files import FrontmatterError, SlugError
 from app.lib.files import agents as agents_lib
 from app.lib.files import instructions as ci_lib
 from app.lib.files import mcp_servers as mcp_lib
+from app.lib.files import research as research_lib
 from app.lib.files import skills as skills_lib
+from app.lib.files import views as views_lib
 from app.models.user import User
 from app.routes.auth import get_current_user
 
@@ -36,7 +39,7 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-_KINDS = {"agents", "skills", "custom-instructions", "mcp-servers"}
+_KINDS = {"agents", "skills", "custom-instructions", "mcp-servers", "research", "views"}
 
 
 # ---------------------------------------------------------------------------
@@ -60,6 +63,15 @@ class SkillWriteRequest(BaseModel):
 
 
 class MCPServerWriteRequest(BaseModel):
+    payload: dict[str, Any]
+
+
+class ResearchWriteRequest(BaseModel):
+    frontmatter: dict[str, Any]
+    body: str = ""
+
+
+class ViewWriteRequest(BaseModel):
     payload: dict[str, Any]
 
 
@@ -106,6 +118,10 @@ def _list_for_kind(kind: str) -> list[dict[str, Any]]:
         ]
     if kind == "mcp-servers":
         return [m.to_dict() for m in mcp_lib.list_servers()]
+    if kind == "research":
+        return [r.summary() for r in research_lib.list_research()]
+    if kind == "views":
+        return [v.summary() for v in views_lib.list_views()]
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
 
 
@@ -122,6 +138,10 @@ def _read_one(kind: str, slug: str) -> dict[str, Any]:
             return obj.to_dict()
         if kind == "mcp-servers":
             return mcp_lib.load_strict(slug).to_dict()
+        if kind == "research":
+            return research_lib.load_strict(slug).to_dict()
+        if kind == "views":
+            return views_lib.load_strict(slug).to_dict()
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail=f"{kind}/{slug} not found")
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
@@ -141,6 +161,12 @@ def _write(kind: str, slug: str, body: Any, *, create: bool) -> dict[str, Any]:
         if kind == "mcp-servers":
             req = MCPServerWriteRequest.model_validate(body)
             return mcp_lib.save_server(slug, req.payload).to_dict()
+        if kind == "research":
+            req = ResearchWriteRequest.model_validate(body)
+            return research_lib.save_research(slug, req.frontmatter, req.body).to_dict()
+        if kind == "views":
+            req = ViewWriteRequest.model_validate(body)
+            return views_lib.save_view(slug, req.payload).to_dict()
     except SlugError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except FrontmatterError as exc:
@@ -158,6 +184,10 @@ def _read_raw(kind: str, slug: str) -> str:
         return ci_lib.read_text(slug)
     if kind == "mcp-servers":
         return mcp_lib.read_text(slug)
+    if kind == "research":
+        return research_lib.read_text(slug)
+    if kind == "views":
+        return views_lib.read_text(slug)
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
 
 
@@ -175,6 +205,12 @@ def _write_raw(kind: str, slug: str, text: str) -> None:
     if kind == "mcp-servers":
         mcp_lib.save_server_text(slug, text)
         return
+    if kind == "research":
+        research_lib.save_research_text(slug, text)
+        return
+    if kind == "views":
+        views_lib.save_view_text(slug, text)
+        return
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
 
 
@@ -187,6 +223,10 @@ def _delete(kind: str, slug: str) -> bool:
         return ci_lib.delete_instruction(slug)
     if kind == "mcp-servers":
         return mcp_lib.delete_server(slug)
+    if kind == "research":
+        return research_lib.delete_research(slug)
+    if kind == "views":
+        return views_lib.delete_view(slug)
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
 
 
@@ -199,12 +239,31 @@ def _exists(kind: str, slug: str) -> bool:
         return ci_lib.get_instruction(slug) is not None
     if kind == "mcp-servers":
         return mcp_lib.get_server(slug) is not None
+    if kind == "research":
+        return research_lib.get_research(slug) is not None
+    if kind == "views":
+        return views_lib.get_view(slug) is not None
     return False
 
 
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+
+
+@router.get("/research/by-symbol/{symbol}")
+async def read_research_by_symbol(
+    symbol: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Convenience lookup for dashboard surfaces (Research tab)."""
+    doc = research_lib.get_research_by_symbol(symbol)
+    if doc is None:
+        raise HTTPException(
+            status_code=404, detail=f"no research for symbol {symbol!r}"
+        )
+    return doc.to_dict()
 
 
 @router.get("/{kind}")

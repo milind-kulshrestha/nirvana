@@ -3,9 +3,25 @@
 - `backend/alembic/env.py` — function run_migrations_offline: () -> None, function run_migrations_online: () -> None
 - `backend/alembic/versions/20251129_0537_2401665fbe40_initial_schema_with_users_watchlists_.py` — function upgrade: () -> None, function downgrade: () -> None
 - `backend/alembic/versions/20260207_1331_e4889cd8305d_add_ai_agent_models.py` — function upgrade: () -> None, function downgrade: () -> None
-- `backend/test_ratios.py` — function test_get_financial_ratios: ()
+- `backend/alembic/versions/20260511_1200_b7f3e8a1d2c4_add_conversation_composition.py` — function upgrade: () -> None, function downgrade: () -> None
+- `backend/alembic/versions/20260607_1000_c4a1f2d3e5b6_add_portfolio_account_type.py` — function upgrade: () -> None, function downgrade: () -> None
 - `frontend/src/hooks/useAISerializable.js` — function useAISerializable: (componentId, serializeFn) => void
 - `frontend/src/lib/utils.js` — function cn: (...inputs) => void
+- `scripts/analyze_agent_logs.py`
+  - function read_log: (path) -> list[dict]
+  - function normalize_cid: (raw) -> str
+  - function available_cids: (logs_dir) -> list[str]
+  - function load_conversations: (logs_dir, since, only_cid) -> list[dict]
+  - function percentile: (values, p) -> float | None
+  - function load_builtin_tool_defs: () -> list[dict] | None
+  - _...6 more_
+- `scripts/now_what.py`
+  - function run: (cmd, cwd) -> str
+  - function gather: () -> dict[str, Any]
+  - function render: (ctx, Any]) -> str
+  - function render_and_save: (ctx, Any], out_path) -> Path
+  - function send: (html_path, recipient, subject, dry_run) -> dict[str, Any]
+  - function main: (argv) -> int
 - `workspace/openbb_fmp_report.py`
   - function safe_fetch: (name, func, *args, **kwargs)
   - function fetch_all_data: (ticker)

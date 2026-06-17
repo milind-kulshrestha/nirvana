@@ -1,5 +1,6 @@
 import { Suspense, lazy, useMemo } from 'react';
-import { Save, Loader2, AlertCircle, FileText } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Save, Loader2, AlertCircle, FileText, ExternalLink } from 'lucide-react';
 import useFileEditor from '../../hooks/useFileEditor';
 
 // Monaco is heavy — only pulled in once a file is actually opened.
@@ -10,6 +11,8 @@ const LANGUAGE_BY_KIND = {
   skills: 'markdown',
   'custom-instructions': 'markdown',
   'mcp-servers': 'json',
+  research: 'markdown',
+  views: 'json',
 };
 
 function resolveTheme() {
@@ -27,6 +30,7 @@ function resolveTheme() {
 
 export default function FileEditor() {
   const { kind, slug, editor, dirty, setDraft, save } = useFileEditor();
+  const navigate = useNavigate();
   const language = LANGUAGE_BY_KIND[kind] || 'plaintext';
   const theme = useMemo(() => resolveTheme(), []);
 
@@ -51,6 +55,17 @@ export default function FileEditor() {
             <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
             {editor.error}
           </span>
+        )}
+        {kind === 'views' && (
+          <button
+            onClick={() => navigate(`/views/${slug}`)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium
+              text-foreground hover:bg-muted transition-colors duration-fast"
+            title="Open the rendered view"
+          >
+            <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
+            Open
+          </button>
         )}
         <button
           onClick={save}

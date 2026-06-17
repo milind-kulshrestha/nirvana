@@ -1,6 +1,8 @@
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import useChatStore from '../../../stores/chatStore';
 import AttachmentChip from '../AttachmentChip';
+import ToolResultArtifact from './artifacts/ToolResultArtifact';
 
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
@@ -42,13 +44,24 @@ export default function MessageBlock({ block }) {
         </div>
       )}
 
+      {/* Typed tool-result artifacts (table / chart / quote-card) */}
+      {toolCalls && toolCalls.some((tc) => tc.render_hint && tc.status === 'done') && (
+        <div className="mb-3 space-y-2">
+          {toolCalls
+            .filter((tc) => tc.render_hint && tc.status === 'done')
+            .map((tc, j) => (
+              <ToolResultArtifact key={`art-${j}`} toolCall={tc} />
+            ))}
+        </div>
+      )}
+
       {/* Content */}
       <div className={isUser
         ? 'text-sm text-foreground/80 leading-relaxed'
         : 'text-sm text-foreground leading-relaxed'
       }>
         <div className="prose prose-sm max-w-none prose-headings:text-foreground prose-p:text-foreground prose-strong:text-foreground prose-code:text-primary prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs">
-          <ReactMarkdown>{text || ''}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{text || ''}</ReactMarkdown>
         </div>
 
         {isLastAssistant && (

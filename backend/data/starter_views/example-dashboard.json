@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "title": "Example dashboard",
+  "description": "A starter view showing every block kind — edit me or ask the Artifact Builder for your own.",
+  "subjects": ["AAPL"],
+  "blocks": [
+    {
+      "kind": "markdown",
+      "content": "## How views work\n\nThis dashboard was composed from typed blocks. Values marked *live* resolve through market data every time the page loads. Open the JSON from the **Views** folder in the sidebar to see how each block is declared."
+    },
+    {
+      "kind": "quote_card",
+      "binding": { "source": "quote", "symbol": "AAPL" }
+    },
+    {
+      "kind": "chart",
+      "binding": { "source": "history", "symbol": "AAPL", "months": 6 }
+    },
+    {
+      "kind": "metric_grid",
+      "items": [
+        {
+          "label": "P/E (live)",
+          "binding": { "source": "fundamentals", "symbol": "AAPL", "field": "pe_ratio" }
+        },
+        {
+          "label": "YTD return (live)",
+          "binding": { "source": "performance", "symbol": "AAPL", "field": "ytd_return" }
+        },
+        { "label": "Static example", "value": "46.6%", "trend": "up" }
+      ]
+    },
+    {
+      "kind": "table",
+      "columns": ["block kind", "data slot"],
+      "rows": [
+        { "block kind": "markdown", "data slot": "content (static)" },
+        { "block kind": "quote_card", "data slot": "binding (always live)" },
+        { "block kind": "chart", "data slot": "binding or static series" },
+        { "block kind": "metric_grid", "data slot": "per-item value or binding" },
+        { "block kind": "table", "data slot": "binding or static columns+rows" }
+      ]
+    }
+  ]
+}

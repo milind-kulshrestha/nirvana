@@ -210,3 +210,94 @@ describe('chatStore Send-to-AI thread reset + attachment', () => {
     expect(userMsg.metadata).toBeNull();
   });
 });
+
+// Helper: build a fake SSE Response body from an array of event objects.
+function sseResponse(events) {
+  const chunks = events.map(
+    (e) => `data: ${JSON.stringify(e)}\n\n`
+  );
+  let i = 0;
+  const encoder = new TextEncoder();
+  return {
+    ok: true,
+    body: {
+      getReader: () => ({
+        read: () =>
+          i < chunks.length
+            ? Promise.resolve({ done: false, value: encoder.encode(chunks[i++]) })
+            : Promise.resolve({ done: true, value: undefined }),
+      }),
+    },
+  };
+}
+
+describe('chatStore confirmAction resume (GH #19)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('streams confirm, removes the chip, and resumes assistant tokens', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    // Seed a pending action chip.
+    useChatStore.setState({
+      pendingActions: [{ id: 42, action_type: 'create_watchlist' }],
+      messages: [],
+    });
+
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes('/confirm/stream')) {
+        return Promise.resolve(
+          sseResponse([
+            { type: 'action_executed', action_id: 42, action_type: 'create_watchlist' },
+            { type: 'token', content: 'Done — ' },
+            { type: 'token', content: 'created it.' },
+            { type: 'done', conversation_id: 7 },
+          ])
+        );
+      }
+      // loadConversations call in finally
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    const ok = await useChatStore.getState().confirmAction(42);
+    expect(ok).toBe(true);
+
+    const s = useChatStore.getState();
+    // Chip cleared by action_executed.
+    expect(s.pendingActions.find((a) => a.id === 42)).toBeUndefined();
+    // Assistant continuation streamed into its own bubble.
+    const assistant = s.messages.find((m) => m.role === 'assistant');
+    expect(assistant.content).toBe('Done — created it.');
+    expect(s.currentConversationId).toBe(7);
+  });
+
+  it('emits a state-changed event so data views refetch', async () => {
+    const { default: useChatStore, STATE_CHANGED_EVENT } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [{ id: 9, action_type: 'add_to_watchlist' }],
+      messages: [],
+    });
+
+    const seen = [];
+    const handler = (e) => seen.push(e.detail);
+    window.addEventListener(STATE_CHANGED_EVENT, handler);
+
+    globalThis.fetch = vi.fn((url) =>
+      String(url).includes('/confirm/stream')
+        ? Promise.resolve(
+            sseResponse([
+              { type: 'action_executed', action_id: 9, action_type: 'add_to_watchlist' },
+              { type: 'done', conversation_id: 1 },
+            ])
+          )
+        : Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
+    );
+
+    await useChatStore.getState().confirmAction(9);
+    window.removeEventListener(STATE_CHANGED_EVENT, handler);
+
+    expect(seen.length).toBe(1);
+    expect(seen[0].resources).toContain('watchlists');
+  });
+});

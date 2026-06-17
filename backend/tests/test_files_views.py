@@ -1,0 +1,315 @@
+"""Tests for the views file kind (``~/.nirvana/views/<slug>.json``).
+
+A view is an agent-composed dashboard: a JSON spec of typed blocks where any
+data slot holds either static data or a live binding. ``compute`` is reserved:
+accepted on save, never executed.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def tmp_home(tmp_path, monkeypatch):
+    """Redirect ~/.nirvana to a fresh temp directory and reset caches."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    from app.lib.files import base
+
+    monkeypatch.setattr(base, "NIRVANA_ROOT", tmp_path / ".nirvana")
+    (tmp_path / ".nirvana").mkdir()
+
+    from app.lib.files import views
+
+    views._cache.clear()
+    views._cache_loaded = False
+    views._cache_fingerprint = (0.0, 0)
+
+    yield tmp_path
+
+
+def _view(**overrides):
+    base = {
+        "schema_version": 1,
+        "title": "Semiconductor Margins",
+        "description": "Margin comparison across semis",
+        "subjects": ["NVDA", "AMD"],
+        "blocks": [
+            {"kind": "markdown", "content": "## Why margins matter\nPricing power."},
+            {
+                "kind": "metric_grid",
+                "items": [
+                    {"label": "NVDA Gross Margin", "value": "74%", "trend": "up"},
+                    {
+                        "label": "AMD Gross Margin",
+                        "binding": {
+                            "source": "fundamentals",
+                            "symbol": "AMD",
+                            "field": "gross_margin",
+                        },
+                    },
+                ],
+            },
+            {
+                "kind": "chart",
+                "binding": {"source": "history", "symbol": "NVDA", "months": 12},
+            },
+            {"kind": "quote_card", "binding": {"source": "quote", "symbol": "AMD"}},
+            {
+                "kind": "table",
+                "columns": ["Symbol", "Margin"],
+                "rows": [["NVDA", "74%"], ["AMD", "52%"]],
+            },
+        ],
+    }
+    base.update(overrides)
+    return base
+
+
+# ---------------------------------------------------------------------------
+# save / load round-trip
+# ---------------------------------------------------------------------------
+
+
+def test_save_and_get_round_trip():
+    from app.lib.files import views
+
+    saved = views.save_view("semis-margins", _view())
+
+    assert saved.title == "Semiconductor Margins"
+    assert saved.subjects == ["NVDA", "AMD"]
+    assert len(saved.blocks) == 5
+    assert saved.schema_version == 1
+
+    got = views.get_view("semis-margins")
+    assert got is not None
+    assert got.title == "Semiconductor Margins"
+
+
+def test_schema_version_defaults_to_1():
+    from app.lib.files import views
+
+    spec = _view()
+    del spec["schema_version"]
+
+    assert views.save_view("v", spec).schema_version == 1
+
+
+def test_unsupported_schema_version_rejected():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="schema_version"):
+        views.save_view("v", _view(schema_version=2))
+
+
+def test_title_required():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    spec = _view()
+    del spec["title"]
+    with pytest.raises(FrontmatterError, match="title"):
+        views.save_view("v", spec)
+
+
+def test_blocks_must_be_list():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="blocks"):
+        views.save_view("v", _view(blocks="nope"))
+
+
+def test_subjects_must_be_string_list():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="subjects"):
+        views.save_view("v", _view(subjects="NVDA"))
+
+
+# ---------------------------------------------------------------------------
+# per-block validation
+# ---------------------------------------------------------------------------
+
+
+def test_unknown_block_kind_rejected_with_vocabulary():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="markdown"):
+        views.save_view("v", _view(blocks=[{"kind": "hologram"}]))
+
+
+def test_markdown_block_requires_content():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="content"):
+        views.save_view("v", _view(blocks=[{"kind": "markdown"}]))
+
+
+def test_metric_grid_requires_items():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="items"):
+        views.save_view("v", _view(blocks=[{"kind": "metric_grid"}]))
+
+
+def test_metric_grid_items_share_metric_schema():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="label"):
+        views.save_view(
+            "v",
+            _view(blocks=[{"kind": "metric_grid", "items": [{"value": "1"}]}]),
+        )
+
+
+def test_table_requires_binding_xor_static():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    # Neither binding nor static data.
+    with pytest.raises(FrontmatterError, match="table"):
+        views.save_view("v", _view(blocks=[{"kind": "table"}]))
+
+    # Both binding and static data.
+    with pytest.raises(FrontmatterError, match="table"):
+        views.save_view(
+            "v",
+            _view(
+                blocks=[
+                    {
+                        "kind": "table",
+                        "binding": {"source": "quote", "symbol": "A"},
+                        "columns": ["x"],
+                        "rows": [[1]],
+                    }
+                ]
+            ),
+        )
+
+
+def test_chart_requires_binding_xor_series():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="chart"):
+        views.save_view("v", _view(blocks=[{"kind": "chart"}]))
+
+
+def test_quote_card_requires_binding():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="quote_card"):
+        views.save_view("v", _view(blocks=[{"kind": "quote_card"}]))
+
+
+def test_invalid_binding_inside_block_rejected():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="astrology"):
+        views.save_view(
+            "v",
+            _view(
+                blocks=[
+                    {
+                        "kind": "chart",
+                        "binding": {"source": "astrology", "symbol": "A"},
+                    }
+                ]
+            ),
+        )
+
+
+def test_compute_block_accepted_but_inert():
+    """Reserved for future sandboxed execution: valid on save, never run."""
+    from app.lib.files import views
+
+    saved = views.save_view(
+        "v", _view(blocks=[{"kind": "compute", "language": "python", "code": "1+1"}])
+    )
+
+    assert saved.blocks[0]["kind"] == "compute"
+
+
+# ---------------------------------------------------------------------------
+# collect_bindings
+# ---------------------------------------------------------------------------
+
+
+def test_collect_bindings_walks_blocks_in_order():
+    from app.lib.files import views
+
+    saved = views.save_view("semis-margins", _view())
+    bindings = views.collect_bindings(saved)
+
+    # metric_grid item binding, then chart, then quote_card.
+    assert [b["source"] for b in bindings] == ["fundamentals", "history", "quote"]
+
+
+def test_collect_bindings_skips_compute_blocks():
+    from app.lib.files import views
+
+    saved = views.save_view(
+        "v",
+        _view(
+            blocks=[
+                {"kind": "compute", "code": "x"},
+                {"kind": "quote_card", "binding": {"source": "quote", "symbol": "A"}},
+            ]
+        ),
+    )
+
+    assert len(views.collect_bindings(saved)) == 1
+
+
+# ---------------------------------------------------------------------------
+# raw text, list, delete
+# ---------------------------------------------------------------------------
+
+
+def test_save_text_validates_json():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="JSON"):
+        views.save_view_text("v", "{not json")
+
+
+def test_save_text_round_trip():
+    from app.lib.files import views
+
+    text = json.dumps(_view(), indent=2)
+    saved = views.save_view_text("semis-margins", text)
+
+    assert saved.title == "Semiconductor Margins"
+    assert views.read_text("semis-margins") == text
+
+
+def test_list_views_sorted_by_title():
+    from app.lib.files import views
+
+    views.save_view("zeta", _view(title="Zeta"))
+    views.save_view("alpha", _view(title="Alpha"))
+
+    assert [v.title for v in views.list_views()] == ["Alpha", "Zeta"]
+
+
+def test_delete_view():
+    from app.lib.files import views
+
+    views.save_view("v", _view())
+
+    assert views.delete_view("v") is True
+    assert views.get_view("v") is None
+    assert views.delete_view("v") is False

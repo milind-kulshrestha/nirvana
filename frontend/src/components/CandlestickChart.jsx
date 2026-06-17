@@ -20,10 +20,10 @@ function cssVar(name, fallback, alpha) {
   return alpha != null ? `hsl(${v} / ${alpha})` : `hsl(${v})`;
 }
 
-export default function CandlestickChart({ symbol, ohlcv }) {
+export default function CandlestickChart({ symbol, ohlcv, defaultType = 'candlestick' }) {
   const chartContainerRef = useRef(null);
   const chartRef = useRef(null);
-  const [chartType, setChartType] = useState('candlestick');
+  const [chartType, setChartType] = useState(defaultType);
   // Re-create the chart when the theme flips so colors stay in sync.
   const themeMode = useThemeStore((s) => s.mode);
 

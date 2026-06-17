@@ -1,7 +1,14 @@
 import { create } from 'zustand';
 import { API_BASE } from '../config';
 
-const KINDS = ['agents', 'skills', 'custom-instructions', 'mcp-servers'];
+const KINDS = [
+  'agents',
+  'skills',
+  'custom-instructions',
+  'mcp-servers',
+  'research',
+  'views',
+];
 
 const EMPTY_EDITOR = {
   kind: null,
@@ -35,6 +42,20 @@ const STARTER_TEMPLATES = {
       null,
       2,
     ) + '\n',
+  // Research slugs must equal symbol_to_slug(symbol) — derive the symbol from
+  // the slug so the first save passes the backend's agreement check.
+  research: (slug) =>
+    `---\nsymbol: ${slug.toUpperCase()}\nconviction: none\ntags: []\nmetrics: []\n---\n## Investment Thesis\n\nWrite the thesis here.\n`,
+  views: (slug) =>
+    JSON.stringify(
+      {
+        schema_version: 1,
+        title: slug,
+        blocks: [{ kind: 'markdown', content: '## New view\n\nEdit me.' }],
+      },
+      null,
+      2,
+    ) + '\n',
 };
 
 const starterFor = (kind, slug) =>
@@ -45,6 +66,8 @@ const useFilesStore = create((set, get) => ({
   skills: [],
   'custom-instructions': [],
   'mcp-servers': [],
+  research: [],
+  views: [],
   loading: {},
   errors: {},
 

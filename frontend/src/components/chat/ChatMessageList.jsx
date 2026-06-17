@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import useChatStore from '../../stores/chatStore';
 import AttachmentChip from '../canvas/AttachmentChip';
+import ToolResultArtifact from '../canvas/blocks/artifacts/ToolResultArtifact';
 
 export default function ChatMessageList() {
   const { messages, isStreaming, error, clearError } =
@@ -39,11 +41,22 @@ export default function ChatMessageList() {
               </div>
             )}
 
+            {/* Typed tool-result artifacts (table / chart / quote-card) */}
+            {msg.toolCalls && msg.toolCalls.some((tc) => tc.render_hint && tc.status === 'done') && (
+              <div className="mb-2.5 space-y-2">
+                {msg.toolCalls
+                  .filter((tc) => tc.render_hint && tc.status === 'done')
+                  .map((tc, j) => (
+                    <ToolResultArtifact key={`art-${j}`} toolCall={tc} />
+                  ))}
+              </div>
+            )}
+
             {/* Content */}
             <div className={`prose prose-sm max-w-none ${
                 msg.role === 'user' ? 'prose-invert' : ''
               }`}>
-              <ReactMarkdown>{msg.content}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
             </div>
 
             {/* Streaming cursor */}

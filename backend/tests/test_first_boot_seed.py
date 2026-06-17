@@ -7,6 +7,7 @@ Covers:
 - Slugification: weird DB names → valid filesystem slugs.
 - Existing filesystem skill wins over a legacy DB row with the same slug.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -17,10 +18,12 @@ def tmp_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
 
     from app.lib.files import base
+
     monkeypatch.setattr(base, "NIRVANA_ROOT", tmp_path / ".nirvana")
     (tmp_path / ".nirvana").mkdir()
 
     from app.lib import config_manager as cm_mod
+
     monkeypatch.setattr(cm_mod, "CONFIG_DIR", tmp_path / ".nirvana")
     monkeypatch.setattr(cm_mod, "CONFIG_PATH", tmp_path / ".nirvana" / "config.json")
     # Reset the singleton's cache to force a fresh load from our tmp path —
@@ -31,9 +34,9 @@ def tmp_home(tmp_path, monkeypatch):
     cm_mod.config_manager._cache = {}
     cm_mod.config_manager._loaded = False
 
-    from app.lib.files import agents, instructions, mcp_servers, skills
+    from app.lib.files import agents, instructions, mcp_servers, research, skills, views
 
-    for mod in (agents, instructions, mcp_servers, skills):
+    for mod in (agents, instructions, mcp_servers, research, skills, views):
         mod._cache.clear()
         mod._cache_loaded = False
         mod._cache_fingerprint = (0.0, 0)
@@ -57,10 +60,37 @@ def test_seeder_copies_all_starters(tmp_home):
     assert summary["skills"]
     assert summary["custom-instructions"]
     assert summary["mcp-servers"]
+    assert summary["views"]
     # All starter agents land on disk
-    for slug in ("general-analyst", "macro-strategist", "contrarian-bear",
-                 "deep-research", "quick-look"):
+    for slug in (
+        "general-analyst",
+        "macro-strategist",
+        "contrarian-bear",
+        "deep-research",
+        "quick-look",
+        "artifact-builder",
+    ):
         assert (tmp_home / ".nirvana" / "agents" / f"{slug}.md").exists()
+
+
+def test_artifact_starters_load_through_strict_validators(tmp_home):
+    """The artifact-substrate starters must parse via their kind loaders."""
+    from app.lib.files import agents, skills, views
+    from app.lib.files.seed import seed_all
+
+    seed_all()
+
+    builder = agents.load_agent_strict("artifact-builder")
+    assert "view-authoring" in builder.default_skills
+
+    for slug in ("view-authoring", "earnings-analysis"):
+        assert skills.load_strict(slug).body.strip()
+
+    example = views.load_strict("example-dashboard")
+    assert example.title
+    kinds = [b["kind"] for b in example.blocks]
+    for kind in ("markdown", "quote_card", "chart", "metric_grid", "table"):
+        assert kind in kinds
 
 
 def test_seeder_idempotent(tmp_home):
@@ -79,9 +109,7 @@ def test_seeder_preserves_user_edits(tmp_home):
 
     seed_all()
     user_file = tmp_home / ".nirvana" / "agents" / "quick-look.md"
-    custom = (
-        "---\nname: Quick Look\ndescription: my edited description\n---\nmy body"
-    )
+    custom = "---\nname: Quick Look\ndescription: my edited description\n---\nmy body"
     user_file.write_text(custom)
 
     seed_all()  # re-seed
@@ -98,6 +126,7 @@ def _make_db():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from app.database import Base
+
     # Import models so their tables register on Base.metadata
     import app.models  # noqa: F401
 
@@ -115,9 +144,17 @@ def test_legacy_migration_exports_db_rows():
 
     db = _make_db()
     u = User(email="x@y.z", password_hash="x")
-    db.add(u); db.commit(); db.refresh(u)
+    db.add(u)
+    db.commit()
+    db.refresh(u)
     db.add(Skill(user_id=u.id, name="Old A", description="d", content="body A"))
-    db.add(Skill(user_id=u.id, name="Old B", content="---\nname: Old B\ndescription: d\n---\nbody B"))
+    db.add(
+        Skill(
+            user_id=u.id,
+            name="Old B",
+            content="---\nname: Old B\ndescription: d\n---\nbody B",
+        )
+    )
     db.commit()
 
     result = run(db)
@@ -134,7 +171,9 @@ def test_legacy_migration_idempotent():
 
     db = _make_db()
     u = User(email="x@y.z", password_hash="x")
-    db.add(u); db.commit(); db.refresh(u)
+    db.add(u)
+    db.commit()
+    db.refresh(u)
     db.add(Skill(user_id=u.id, name="Once", content="hello"))
     db.commit()
 
@@ -159,7 +198,9 @@ def test_legacy_migration_skips_existing_filesystem_slug(tmp_home):
 
     db = _make_db()
     u = User(email="x@y.z", password_hash="x")
-    db.add(u); db.commit(); db.refresh(u)
+    db.add(u)
+    db.commit()
+    db.refresh(u)
     db.add(Skill(user_id=u.id, name="Research", content="db body"))
     db.commit()
 
@@ -178,7 +219,9 @@ def test_legacy_migration_empty_content_skipped():
 
     db = _make_db()
     u = User(email="x@y.z", password_hash="x")
-    db.add(u); db.commit(); db.refresh(u)
+    db.add(u)
+    db.commit()
+    db.refresh(u)
     db.add(Skill(user_id=u.id, name="Empty", content=None))
     db.commit()
 
@@ -200,7 +243,9 @@ def test_legacy_migration_slugifies_weird_names():
 
     db = _make_db()
     u = User(email="x@y.z", password_hash="x")
-    db.add(u); db.commit(); db.refresh(u)
+    db.add(u)
+    db.commit()
+    db.refresh(u)
     db.add(Skill(user_id=u.id, name="Hello World!", content="hi"))
     db.commit()
     run(db)

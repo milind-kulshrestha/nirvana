@@ -2,18 +2,26 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Context Map (read first)
+
+`.codesight/` is the auto-generated source of truth for structure. Read these before exploring:
+
+| File | Contains |
+|------|----------|
+| `.codesight/CODESIGHT.md` | Full route table, schema, components, libs, config, middleware, dependency graph |
+| `.codesight/routes.md` | All 61 API routes with methods, paths, tags |
+| `.codesight/schema.md` | All 11 DB models with fields, types, relations |
+| `.codesight/components.md` | All 58 UI components with props |
+| `.codesight/graph.md` | Import dependency graph + high-impact files |
+| `.codesight/config.md` | Environment variables |
+
+Also read `.codesight/wiki/index.md` for topic-specific navigation (auth, chat, database, etc.).
+
 ## Project Overview
 
 Native desktop investment-research workspace with live market data and an AI agent that runs analytics, edits app state, and pins artifacts. The agent is the primary interface; pages (Watchlists, Portfolio, ETF, Discover) are dashboards the agent can read from and write to.
 
-**Stack**
-- Backend: FastAPI + SQLAlchemy + SQLite (desktop) / PostgreSQL (cloud)
-- Frontend: React 19 + Vite + TailwindCSS + shadcn/ui + Zustand + react-router v7
-- Desktop: Tauri v2 (Rust + WebView) with Python sidecar (`python-core/server.py`)
-- Market data: yfinance (quotes/history/fundamentals/earnings) + SEC EDGAR (Form 4 insider trades) + DuckDB cache, orchestrated by `app/lib/market_data.py`
-- AI Agent: LiteLLM (multi-provider) — default `anthropic/claude-sonnet-4-6`, Anthropic / OpenAI / Google / Groq supported (see `app/lib/agent/models.py`)
-- Agent tooling: builtin tools (Phase 3 will add file-based MCP servers)
-- Background: APScheduler for market-data refresh
+**Stack:** FastAPI + SQLAlchemy + SQLite/PostgreSQL · React 19 + Vite + TailwindCSS + shadcn/ui + Zustand · Tauri v2 (Python sidecar) · LiteLLM (multi-provider, default `anthropic/claude-sonnet-4-6`) · yfinance + SEC EDGAR + DuckDB cache · APScheduler
 
 ## Quick Start
 
@@ -63,131 +71,60 @@ npx vitest run src/stores/chatStore.test.js   # Single file
 
 ## Architecture
 
-### Two run modes (single source of truth: `app/config.py` + `app/database.py`)
-- **`SINGLE_USER_MODE=true`** → SQLite at `~/.nirvana/nirvana.db` (auto-created via `init_db()` on startup, WAL + FK pragmas), default user `local@nirvana.app`, `get_current_user` dependency bypasses session check.
-- **`SINGLE_USER_MODE=false`** → PostgreSQL via `DATABASE_URL`, Alembic migrations, session cookies (itsdangerous + bcrypt) via `app/lib/auth.py`.
-- Code paths must work in both modes — gate any SQLite-only logic on `settings.is_sqlite`.
+### Run modes (`app/config.py` + `app/database.py`)
+- **`SINGLE_USER_MODE=true`** → SQLite at `~/.nirvana/nirvana.db`, auto-created, WAL + FK pragmas, default user `local@nirvana.app`.
+- **`SINGLE_USER_MODE=false`** → PostgreSQL via `DATABASE_URL`, Alembic migrations, session cookies.
+- Code paths must work in both modes — gate SQLite-only logic on `settings.is_sqlite`.
 
-### Config resolution order
-`app/config.py` is property-based. Lookup is: **env var → `~/.nirvana/config.json` (via `config_manager`) → default**. API keys (Anthropic, OpenAI, Google, Groq) follow this rule. Never hardcode keys; never call `get_config()` — use `config_manager.get(key, default)`.
-
-### Startup sequence (`app/main.py`)
-1. `init_database()` — auto-create tables in SQLite mode
-2. `start_scheduler()` — APScheduler background refresh (quotes during market hours, end-of-day history snapshot)
-
-Routers mounted under `/api/{auth,watchlists,securities,chat,skills,files,settings,etf,portfolio}`. `/api/files` backs the agent workspace's file-backed skill tool (PR #11); market data is exposed via `/api/securities`, not a separate `/api/market` prefix.
+### Config resolution
+`app/config.py`: **env var → `~/.nirvana/config.json` (via `config_manager`) → default**. Never hardcode keys; use `config_manager.get(key, default)`.
 
 ### AI Agent (`app/lib/agent/`)
-Ported from Dexter; this is the most architecturally dense area of the codebase. Read `docs/Harness/index.md` and `docs/Harness/concepts/design-primitives.md` before changing it.
+Most architecturally dense area. Read `docs/Harness/index.md` before changing.
 
-Key modules:
-- `harness.py` — `InvestmentAgent` class; orchestrates the LiteLLM streaming loop, tool execution, compaction, and persistence.
-- `scratchpad.py` — Append-only JSONL log per conversation at `~/.nirvana/scratchpad/conv_{id}.jsonl`. Replays on init for crash recovery. The scratchpad — not the message list — is the agent's working memory.
-- `compaction.py` — Tiered context compaction (Tier 1: clear oldest tool results, Tier 2: aggressive). Triggered when token estimate exceeds threshold.
-- `permissions.py` — Typed `Allow | Ask | Deny` decisions resolved per tool invocation. User overrides live in `config.json` under `"permissions"`.
-- `tool_protocol.py`, `tool_registry.py`, `tool_executor.py`, `tool_adapter.py` — Tool abstraction; converts between Anthropic and OpenAI tool-call formats so LiteLLM can route to any provider.
-- `builtin_tools.py` — Watchlist/quote/history/memory/pending-action handlers (in-process).
-- `breaker_box.py`, `circuit_breaker.py` — Per-tool failure circuit breakers.
-- `market_envelope.py` — Wraps market-data tool results with provenance, TTL, and `fetched_at` metadata so the agent can reason about staleness.
-- `session_memory.py` — Per-conversation distilled memory (separate from `MemoryFact` long-term store).
-- `state_log.py`, `state_patch.py` — Audit log + diff for any state-mutating action (writes to `StateLog` model).
-- `skills.py` + `app/models/skill.py` — User-defined skill prompts loaded into context.
-- `prompts.py` — Layered system prompt builder (system layer + session layer + iteration layer).
+Key invariants:
+- `harness.py` orchestrates the LiteLLM streaming loop, tool execution, compaction, persistence.
+- **Scratchpad** (`~/.nirvana/scratchpad/conv_{id}.jsonl`) is the agent's working memory, not the message list.
+- **Envelope wrapping** is single-point: `lib/market_data.py` wraps all provider calls. Agent tools/routes consume envelopes — never call `wrap_market_result` themselves.
+- **Permissions**: `Allow | Ask | Deny` per tool. Destructive tools require `Ask`.
+- **Compaction**: tiered (Tier 1: clear oldest tool results, Tier 2: aggressive) on token threshold.
 
-Active design plans live in `docs/plans/2026-04-*` (harness redesign, primitive adoption phases 1–4, agent workspace).
+### Storage locations
+`~/.nirvana/nirvana.db` · `~/.nirvana/market_data.duckdb` · `~/.nirvana/scratchpad/` · `~/.nirvana/config.json`
 
-### Database schema
-```
-User ──< Watchlist ──< WatchlistItem
-User ──< Conversation ──< Message
-User ──< MemoryFact         (long-term agent memory; can scope to Conversation)
-User ──< PendingAction      (Ask-permission queue; resolved via /api/chat/actions/{id}/{confirm,reject})
-User ──< Skill              (user-authored skill prompts)
-User ──< StateLog           (before/after audit for mutations)
-PortfolioPosition           (composite PK: account_number + symbol; CSV import target)
-EtfCustomSymbol             (user-pinned ETF symbols)
-```
-CASCADE deletes throughout. Conversation has `session_memory: JSON` for in-conversation distilled state.
+### Frontend
+- Shell: `pages/Workspace.jsx` (LeftSidebar + Outlet + CommandPalette)
+- Routes: `/` → AgentHub, `/watchlists`, `/portfolio`, `/etf`, `/discover`, `/settings`
+- Canvas (`components/canvas/`): streamed agent output as typed blocks, not chat transcript
+- High-impact stores: see `.codesight/graph.md` for import counts
 
-Storage locations:
-- SQLite: `~/.nirvana/nirvana.db`
-- DuckDB market cache: `~/.nirvana/market_data.duckdb`
-- Scratchpads: `~/.nirvana/scratchpad/conv_*.jsonl`
-- Config: `~/.nirvana/config.json`
+## Key Entry Points
 
-### Market data (`app/lib/market_data.py`, `app/lib/providers/`, `app/lib/market_cache.py`)
-- Single entry point: `app/lib/market_data.py` exposes `get_quote / get_history / get_ohlcv / get_ma_200 / get_performance / get_fundamentals / get_earnings / get_insider_trading`. Each returns an envelope `{data, meta}` (see `app/lib/agent/market_envelope.py`).
-- Providers (`app/lib/providers/`): `YFinanceProvider` (Quote/History/Fundamentals), `SECEdgarProvider` (Filings — Form 4 insider trades). Each conforms to a `@runtime_checkable` Protocol in `base.py`.
-- Provider chains live in `~/.nirvana/config.json` under `provider_chain: {<op>: [<provider>, ...]}`. Defaults are 1-deep (yfinance for everything except `insider_trading` → sec_edgar).
-- Envelope wrapping is the **single point of truth**: `lib/market_data.py` wraps every successful and failed call. Routes and agent tools never call `wrap_market_result` to wrap raw provider data — they only consume already-wrapped envelopes (or compose them).
-- DuckDB cache TTLs: quotes 15 min, fundamentals 24 h.
-- Real-time pricing is deferred to a future broker-API effort (IBKR + Zerodha Kite). Yahoo quotes are 15-min delayed for US equities — the envelope's `is_stale` flag surfaces this.
+- `app/main.py` — router mounting + startup hooks (DB init, scheduler)
+- `app/lib/agent/` — agent harness (see Architecture above)
+- `app/lib/market_data.py` — market-data orchestrator (single entry point for all providers)
+- `app/services/chat_service.py` — chat orchestration + pending-action resolution
+- `src/App.jsx` — router + onboarding gate
+- `src/pages/Workspace.jsx` — authenticated shell
+- `src/stores/chatStore.js` — agent conversation state (13 importers)
+- `frontend/src-tauri/` — desktop shell + sidecar lifecycle
 
-### Frontend layout
-Protected routes render inside `pages/Workspace.jsx` — a thin shell wrapping `LeftSidebar`, an `<Outlet />` for the active route, and `CommandPalette` (see `App.jsx`'s `AuthenticatedApp`). The older `components/layout/AppShell.jsx` (which composed `LeftSidebar` + `TopBar` + `RightRail` + `ComposeBar`) still exists in-tree but is no longer mounted; the new Workspace shell is the canonical shell as of the `feature/agent-workspace-shell` branch.
-
-Routes (defined in `App.jsx`):
-- `/` → `AgentHub` (default landing — agent chat + canvas)
-- `/watchlists`, `/watchlists/:id`, `/portfolio`, `/etf`, `/discover`, `/settings`, `/login`
-
-The agent chat **canvas** (`components/canvas/`) renders streamed assistant output as typed blocks (`MessageBlock`, `NoteBlock`, etc.) — not a traditional chat transcript.
-
-#### High-impact stores (change carefully — see import counts in `.codesight/CODESIGHT.md`)
-- `stores/chatStore.js` — agent conversation state (13 importers)
-- `stores/aiContextStore.js` — context chips / "send to AI" payloads (5 importers)
-- `stores/canvasStore.js` — canvas blocks
-- `stores/etfStore.js`, `stores/portfolioStore.js`, `stores/layoutStore.js`, `stores/authStore.js`
-- `config.js` — `API_BASE` etc. (16 importers)
-
-#### Component-to-AI bridge
-`hooks/useAISerializable.js` + `components/SendToAIButton.jsx` let any component register a snapshot serializer; users click "send to AI" to push that snapshot into `aiContextStore`, where the agent picks it up as context.
-
-## Important Files
-
-**Backend**
-- `app/main.py` — router mounting + 2 startup hooks (DB init, scheduler)
-- `app/config.py` — env/config.json/default resolution
-- `app/database.py` — SQLite WAL + auto-create-tables
-- `app/lib/agent/` — see "AI Agent" above
-- `app/lib/market_data.py`, `app/lib/providers/`, `app/lib/market_cache.py` — market-data orchestrator, provider Protocols + implementations, DuckDB cache
-- `app/lib/scheduler.py` — APScheduler jobs
-- `app/lib/config_manager.py` — `~/.nirvana/config.json` accessor
-- `app/services/chat_service.py`, `app/services/action_executor.py` — chat orchestration + pending-action resolution
-
-**Frontend**
-- `src/App.jsx` — router + startup health check + onboarding gate
-- `src/pages/Workspace.jsx` — active authenticated shell (LeftSidebar + Outlet + CommandPalette)
-- `src/components/layout/AppShell.jsx` — legacy shell (no longer mounted; kept for reference)
-- `src/components/canvas/CanvasStream.jsx` — streamed agent output renderer
-- `src/stores/chatStore.js`, `src/stores/aiContextStore.js`
-
-**Desktop / Sidecar**
-- `frontend/src-tauri/src/lib.rs` — sidecar lifecycle
-- `frontend/src-tauri/tauri.conf.json` — window/shell scope/updater
-- `python-core/server.py` — sidecar wrapper
+For the full file/component/library inventory, see `.codesight/CODESIGHT.md`.
 
 ## Documentation
 
-- **Harness wiki:** `docs/Harness/index.md` (concepts + per-entity design — read before touching `app/lib/agent/`)
-- **Active plans:** `docs/plans/` — design + implementation docs for in-flight features (current focus: agent workspace, historical valuation metrics, harness phase-4 context scaling)
-- **Architecture:** `docs/reference/architecture/{backend,frontend,desktop,database,ai-agent}.md`
-- **Codesight map:** `.codesight/CODESIGHT.md` — full route table, schema, components, dependency graph (regenerate with `codesight` after large changes)
-- **Status & changelog:** `docs/project/{status,changelog}.md`
+- **Agent harness:** `docs/Harness/index.md` — read before touching `app/lib/agent/`
+- **Active plans:** `docs/plans/`
+- **Design guide:** `docs/design/DESIGN_GUIDE.md`
 
 ## Conventions
 
-- New backend tools belong in `app/lib/agent/builtin_tools.py` registered via `build_builtin_registry()`. Tools call `app.lib.market_data.*` and consume the envelope it returns — they don't call `wrap_market_result` on raw provider data themselves (single-point invariant).
-- Mutations (anything writing to the DB on the user's behalf) should go through the permission pipeline and emit a `StateLog` entry. If the action is destructive or reaches outside the app, classify the tool as requiring `Ask`.
-- Frontend tests use Vitest with `happy-dom`; backend tests use pytest with SQLite (no Docker required). Test files live next to the code (`*.test.js` for stores, `backend/tests/test_*.py`).
-- Path alias `@/` resolves to `frontend/src/` (configured in `vite.config.js`).
+- **New tools** → `app/lib/agent/builtin_tools.py` via `build_builtin_registry()`. Tools consume envelopes from `market_data.*` — never call `wrap_market_result` directly.
+- **Mutations** → permission pipeline + `StateLog` entry. Destructive/external actions require `Ask`.
+- **Tests** → Vitest + `happy-dom` (frontend, `*.test.js`); pytest + SQLite (backend, `backend/tests/test_*.py`). No Docker required.
+- **Path alias** → `@/` = `frontend/src/` (vite.config.js).
 
-- **Preserve functionality — never drop a feature without asking.** When redesigning, restyling, or refactoring (especially UI), keep existing behavior
-  intact. Do not replace working features with placeholders/stubs (e.g. swapping a real OHLC chart or a Fundamentals/Earnings/Insiders tab for "ask the
-  agent" text), and do not silently delete data wiring, tabs, routes, or props. If a redesign seems to require removing or degrading something, STOP and
-  ask the user first — list what would be lost and confirm before proceeding. A restyle should change look-and-feel, not capability.
-  - **Honor the theme system.** Style with the shadcn semantic tokens (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`,
-  `border-border`, `text-primary`, `text-success`, `text-destructive`, `text-warning`, etc.) so components flip correctly under the `.dark` class. Do not
-  hardcode light hex/`gray-*` values or off-palette accent colors (the app accent is Apple-blue `primary`, not amber). For canvas/SVG libraries that need
-  concrete colors (e.g. `lightweight-charts`), resolve them from CSS vars at render time.
-  
+### Hard rules
 
+- **Never drop features without asking.** Restyle = change look, not capability. If a redesign would remove/degrade something, STOP and list what would be lost.
+- **Honor the theme system.** Use shadcn semantic tokens (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `text-primary`, `text-success`, `text-destructive`). No hardcoded hex/gray values. For canvas/SVG libs needing concrete colors, resolve from CSS vars at render time. App accent is Apple-blue `primary`, not amber.

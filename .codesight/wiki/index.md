@@ -1,6 +1,6 @@
 # nirvana — Wiki
 
-_Generated 2026-04-28 — re-run `npx codesight --wiki` if the codebase has changed._
+_Generated 2026-06-11 — re-run `npx codesight --wiki` if the codebase has changed._
 
 Structural map compiled from source code via AST. No LLM — deterministic, 200ms.
 
@@ -13,7 +13,9 @@ Structural map compiled from source code via AST. No LLM — deterministic, 200m
 - [Auth](./auth.md)
 - [Chat](./chat.md)
 - [Etf](./etf.md)
-- [Market](./market.md)
+- [Files](./files.md)
+- [Logs](./logs.md)
+- [Memory](./memory.md)
 - [Portfolio](./portfolio.md)
 - [Securities](./securities.md)
 - [Settings](./settings.md)
@@ -21,13 +23,14 @@ Structural map compiled from source code via AST. No LLM — deterministic, 200m
 - [Watchlists](./watchlists.md)
 - [Infra](./infra.md)
 - [Ui](./ui.md)
+- [Libraries](./libraries.md)
 
 ## Quick Stats
 
-- Routes: **46**
+- Routes: **61**
 - Models: **11**
-- Components: **40**
-- Env vars: **7** required, **5** with defaults
+- Components: **58**
+- Env vars: **13** required, **5** with defaults
 
 ## How to Use
 
@@ -35,6 +38,7 @@ Structural map compiled from source code via AST. No LLM — deterministic, 200m
 - **Architecture question:** read `overview.md` (~500 tokens)
 - **Domain question:** read the relevant article, then **read those source files**
 - **Database question:** read `database.md`, then read the actual schema files
+- **Library question:** read `libraries.md`, then read the listed source files
 - **Before implementing anything:** read the source files listed in the article
 - **Full source context:** read `.codesight/CODESIGHT.md`
 
@@ -53,4 +57,4 @@ These exist in your codebase but are **not** reflected in wiki articles:
 When in doubt, search the source. The wiki is a starting point, not a complete inventory.
 
 ---
-_Last compiled: 2026-04-28 · 14 articles · [codesight](https://github.com/Houseofmvps/codesight)_
+_Last compiled: 2026-06-11 · 17 articles · [codesight](https://github.com/Houseofmvps/codesight)_

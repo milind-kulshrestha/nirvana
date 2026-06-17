@@ -14,6 +14,11 @@ pk: `id` (Integer) · fk: user_id
 - `created_at`: DateTime _(default)_
 - `updated_at`: DateTime _(default)_
 - `session_memory`: JSON _(nullable, default)_
+- `agent_slug`: String _(nullable)_
+- `skill_slugs`: JSON _(nullable, default)_
+- `mcp_server_slugs`: JSON _(nullable, default)_
+- `custom_instruction_slugs`: JSON _(nullable, default)_
+- `model`: String _(nullable)_
 - _relations_: user: User, messages: Message, memory_facts: MemoryFact, pending_actions: PendingAction
 
 ### EtfCustomSymbol
@@ -70,6 +75,7 @@ pk: `account_number` (String)
 - `account_number`: String _(pk)_
 - `symbol`: String _(pk)_
 - `account_name`: String
+- `account_type`: String _(nullable)_
 - `description`: String
 - `position_type`: String
 - `quantity`: Float

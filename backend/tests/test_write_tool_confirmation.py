@@ -1,9 +1,15 @@
 """Tests for write tool auto-confirmation routing (P3)."""
+
 import json
 import pytest
-from unittest.mock import MagicMock, AsyncMock, patch
+from unittest.mock import MagicMock, patch
 
-from app.lib.agent.tool_protocol import Tool, ToolResult, ToolClassification, ToolContext
+from app.lib.agent.tool_protocol import (
+    Tool,
+    ToolResult,
+    ToolClassification,
+    ToolContext,
+)
 from app.lib.agent.tool_registry import ToolRegistry
 
 
@@ -49,9 +55,7 @@ async def test_write_tool_emits_action_proposed():
         else:
 
             async def _gen():
-                yield _make_chunk(
-                    content="I've proposed creating a monitor for AAPL."
-                )
+                yield _make_chunk(content="I've proposed creating a monitor for AAPL.")
                 yield _make_chunk(finish_reason="stop")
 
             return _gen()
@@ -96,6 +100,7 @@ async def test_write_tool_emits_action_proposed():
         agent.tool_context = ctx
         agent.skill_manager = MagicMock()
         from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+
         agent.config = DEFAULT_HARNESS_CONFIG
 
         events = []
@@ -109,6 +114,14 @@ async def test_write_tool_emits_action_proposed():
     proposed = next(e for e in events if e["type"] == "action_proposed")
     assert proposed["action_type"] == "create_monitor"
     assert proposed["action_id"] == 42
+    # Full tool input rides in `payload` for the frontend preview; the
+    # description stays short.
+    assert proposed["payload"] == {
+        "symbol": "AAPL",
+        "condition": "above",
+        "threshold": 200,
+    }
+    assert len(proposed["description"]) <= 200
 
     # The tool should NOT have been executed directly
     assert not handler_called, "Write tool handler should not be called directly"
@@ -183,6 +196,7 @@ async def test_read_tool_executes_directly():
         agent.tool_context = ctx
         agent.skill_manager = MagicMock()
         from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+
         agent.config = DEFAULT_HARNESS_CONFIG
 
         events = []
@@ -265,6 +279,7 @@ async def test_destructive_tool_routes_through_confirmation():
         agent.tool_context = ctx
         agent.skill_manager = MagicMock()
         from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+
         agent.config = DEFAULT_HARNESS_CONFIG
 
         events = []

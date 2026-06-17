@@ -1,9 +1,43 @@
+import { useState } from 'react';
 import useChatStore from '../../stores/chatStore';
+import MarkdownBlock from '../blocks/MarkdownBlock';
+
+// Rich preview for an action's tool input: research bodies render as
+// markdown (what the user is really approving), everything else as
+// pretty-printed JSON.
+function ActionPreview({ action }) {
+  const payload = action.payload;
+  if (payload == null) return null;
+
+  if (action.action_type === 'save_research' && typeof payload.body === 'string') {
+    return (
+      <div className="rounded-lg border border-border bg-card px-3 py-2 max-h-80 overflow-y-auto">
+        <div className="text-[10px] font-mono text-muted-foreground mb-1.5">
+          {payload.symbol}
+          {payload.conviction ? ` · ${payload.conviction} conviction` : ''}
+        </div>
+        <MarkdownBlock block={{ kind: 'markdown', content: payload.body }} />
+      </div>
+    );
+  }
+
+  const json = JSON.stringify(
+    action.action_type === 'save_view' && payload.view ? payload.view : payload,
+    null,
+    2,
+  );
+  return (
+    <pre className="rounded-lg border border-border bg-card px-3 py-2 text-[11px] font-mono text-muted-foreground whitespace-pre-wrap break-all max-h-80 overflow-y-auto">
+      {json}
+    </pre>
+  );
+}
 
 export default function PendingActionsBar() {
   const pendingActions = useChatStore((s) => s.pendingActions);
   const confirmAction = useChatStore((s) => s.confirmAction);
   const rejectAction = useChatStore((s) => s.rejectAction);
+  const [openDetails, setOpenDetails] = useState({});
 
   if (pendingActions.length === 0) return null;
 
@@ -13,6 +47,23 @@ export default function PendingActionsBar() {
         <div key={action.id} className="max-w-[720px] mx-auto bg-warning/10 border border-warning/20 rounded-xl p-4">
           <p className="text-sm font-medium text-warning mb-1">Action Requires Confirmation</p>
           <p className="text-sm text-foreground mb-3">{action.description}</p>
+          {action.payload != null && (
+            <div className="mb-3">
+              <button
+                onClick={() =>
+                  setOpenDetails((s) => ({ ...s, [action.id]: !s[action.id] }))
+                }
+                className="text-[11px] font-mono text-muted-foreground hover:text-foreground transition-colors"
+              >
+                {openDetails[action.id] ? '▾ Hide details' : '▸ Details'}
+              </button>
+              {openDetails[action.id] && (
+                <div className="mt-2">
+                  <ActionPreview action={action} />
+                </div>
+              )}
+            </div>
+          )}
           <div className="flex gap-2">
             <button
               onClick={() => confirmAction(action.id)}
