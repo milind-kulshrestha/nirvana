@@ -305,7 +305,15 @@ class ChatService:
         conversation = self.get_or_create_conversation(conversation_id)
 
         # Replay prior turns so the resumed agent has conversation context.
+        # ``stream_response`` treats ``messages[-1]`` as the user query and
+        # rebuilds that turn from the resume prompt. If the proposing turn saved
+        # an assistant preamble, the history ends with an assistant message —
+        # trim trailing non-user turns so the real user request anchors the
+        # resume (otherwise query_text is the assistant's own text and the API
+        # payload gets two consecutive user turns). GH #19.
         messages = self.get_conversation_messages(conversation.id)
+        while messages and messages[-1]["role"] != "user":
+            messages.pop()
         if not messages:
             messages = [{"role": "user", "content": ""}]
 

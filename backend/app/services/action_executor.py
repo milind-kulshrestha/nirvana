@@ -1,4 +1,5 @@
 """Action executor for confirmed AI agent actions."""
+
 import logging
 from datetime import datetime
 from sqlalchemy.orm import Session
@@ -19,23 +20,39 @@ class ActionExecutor:
 
     async def execute(self, action_id: int) -> dict:
         """Execute a pending action after user confirmation."""
-        action = self.db.query(PendingAction).filter(
-            PendingAction.id == action_id,
-            PendingAction.user_id == self.user_id,
-            PendingAction.status == "pending",
-        ).first()
+        action = (
+            self.db.query(PendingAction)
+            .filter(
+                PendingAction.id == action_id,
+                PendingAction.user_id == self.user_id,
+                PendingAction.status == "pending",
+            )
+            .first()
+        )
 
         if not action:
             return {"error": "Action not found or already processed"}
 
-        handler = getattr(self, f"_execute_{action.action_type}", None)
+        # Agent-proposed actions carry a ``tool_input`` payload and must run
+        # through the tool registry, even when a legacy ``_execute_<type>``
+        # method name collides (e.g. ``add_to_watchlist``). Routing those to the
+        # legacy handler feeds it the wrong payload shape and rejects the action
+        # (GH #19 dead-end for ``add_to_watchlist``).
+        is_tool_action = (
+            bool(action.action_payload) and "tool_input" in action.action_payload
+        )
+        handler = (
+            None
+            if is_tool_action
+            else getattr(self, f"_execute_{action.action_type}", None)
+        )
         if not handler:
-            # Try tool-based execution for agent-proposed actions
             return await self._execute_tool_action(action)
 
         try:
             result = handler(action.action_payload)
             from app.lib.agent.state_log import record as log_record
+
             log_record(
                 self.db,
                 user_id=self.user_id,
@@ -59,11 +76,15 @@ class ActionExecutor:
 
     def reject(self, action_id: int) -> dict:
         """Reject a pending action."""
-        action = self.db.query(PendingAction).filter(
-            PendingAction.id == action_id,
-            PendingAction.user_id == self.user_id,
-            PendingAction.status == "pending",
-        ).first()
+        action = (
+            self.db.query(PendingAction)
+            .filter(
+                PendingAction.id == action_id,
+                PendingAction.user_id == self.user_id,
+                PendingAction.status == "pending",
+            )
+            .first()
+        )
 
         if not action:
             return {"error": "Action not found or already processed"}
@@ -81,18 +102,26 @@ class ActionExecutor:
         if not watchlist_id or not symbol:
             raise ValueError("Missing watchlist_id or symbol")
 
-        watchlist = self.db.query(Watchlist).filter(
-            Watchlist.id == watchlist_id,
-            Watchlist.user_id == self.user_id,
-        ).first()
+        watchlist = (
+            self.db.query(Watchlist)
+            .filter(
+                Watchlist.id == watchlist_id,
+                Watchlist.user_id == self.user_id,
+            )
+            .first()
+        )
         if not watchlist:
             raise ValueError("Watchlist not found")
 
         # Check for duplicate
-        existing = self.db.query(WatchlistItem).filter(
-            WatchlistItem.watchlist_id == watchlist_id,
-            WatchlistItem.symbol == symbol,
-        ).first()
+        existing = (
+            self.db.query(WatchlistItem)
+            .filter(
+                WatchlistItem.watchlist_id == watchlist_id,
+                WatchlistItem.symbol == symbol,
+            )
+            .first()
+        )
         if existing:
             return {"message": f"{symbol} is already in {watchlist.name}"}
 
@@ -109,10 +138,16 @@ class ActionExecutor:
         if not watchlist_id or not symbol:
             raise ValueError("Missing watchlist_id or symbol")
 
-        item = self.db.query(WatchlistItem).filter(
-            WatchlistItem.watchlist_id == watchlist_id,
-            WatchlistItem.symbol == symbol,
-        ).join(Watchlist).filter(Watchlist.user_id == self.user_id).first()
+        item = (
+            self.db.query(WatchlistItem)
+            .filter(
+                WatchlistItem.watchlist_id == watchlist_id,
+                WatchlistItem.symbol == symbol,
+            )
+            .join(Watchlist)
+            .filter(Watchlist.user_id == self.user_id)
+            .first()
+        )
 
         if not item:
             return {"message": f"{symbol} not found in watchlist"}
@@ -147,7 +182,18 @@ class ActionExecutor:
 
         try:
             result = await tool.handler(tool_input, ctx)
+
+            # Handlers signal failure by returning ToolResult(error=...) rather
+            # than raising, so a tool-level failure must not be recorded as a
+            # success. Reject the action and surface the error to the caller.
+            if getattr(result, "is_error", False):
+                action.status = "rejected"
+                action.resolved_at = datetime.utcnow()
+                self.db.commit()
+                return {"error": result.error}
+
             from app.lib.agent.state_log import record as log_record
+
             log_record(
                 self.db,
                 user_id=self.user_id,
@@ -171,16 +217,23 @@ class ActionExecutor:
 
     def get_pending_actions(self) -> list[dict]:
         """Get all pending actions for the user."""
-        actions = self.db.query(PendingAction).filter(
-            PendingAction.user_id == self.user_id,
-            PendingAction.status == "pending",
-        ).order_by(PendingAction.created_at.desc()).all()
+        actions = (
+            self.db.query(PendingAction)
+            .filter(
+                PendingAction.user_id == self.user_id,
+                PendingAction.status == "pending",
+            )
+            .order_by(PendingAction.created_at.desc())
+            .all()
+        )
 
         return [
             {
                 "id": a.id,
                 "action_type": a.action_type,
-                "description": a.action_payload.get("description", "") if a.action_payload else "",
+                "description": a.action_payload.get("description", "")
+                if a.action_payload
+                else "",
                 "payload": a.action_payload,
                 "status": a.status,
                 "created_at": a.created_at.isoformat(),

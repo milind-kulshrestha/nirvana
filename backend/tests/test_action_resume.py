@@ -193,3 +193,168 @@ async def test_resume_after_action_rejects_unknown_action(db):
     assert events == [
         {"type": "error", "message": "Action not found or already processed"}
     ]
+
+
+@pytest.mark.asyncio
+async def test_resume_add_to_watchlist_routes_to_tool_not_legacy_handler(
+    db, tmp_path, monkeypatch
+):
+    """``add_to_watchlist`` collides with a legacy ``_execute_add_to_watchlist``
+    method whose payload shape differs. Confirming an agent-proposed
+    ``add_to_watchlist`` must run the builtin tool, not the legacy handler, or
+    the action dead-ends (GH #19)."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".nirvana").mkdir()
+
+    from app.models.watchlist_item import WatchlistItem
+    from app.services.chat_service import ChatService
+
+    conv = Conversation(user_id=1, title="t")
+    wl = Watchlist(user_id=1, name="Tech")
+    db.add_all([conv, wl])
+    db.commit()
+    db.refresh(conv)
+    db.refresh(wl)
+
+    action = PendingAction(
+        user_id=1,
+        conversation_id=conv.id,
+        action_type="add_to_watchlist",
+        action_payload={"tool_input": {"watchlist_id": wl.id, "symbol": "AAPL"}},
+        status="pending",
+    )
+    db.add(action)
+    db.commit()
+    db.refresh(action)
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="Added AAPL.")
+            yield _make_chunk(finish_reason="stop")
+            yield _make_usage_chunk()
+
+        return _gen()
+
+    service = ChatService(db, user_id=1)
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        events = [e async for e in service.resume_after_action(action.id)]
+
+    types = [e["type"] for e in events]
+    assert "error" not in types
+    assert "action_executed" in types
+
+    # The symbol was actually added (legacy handler would have raised → rejected).
+    item = (
+        db.query(WatchlistItem)
+        .filter(WatchlistItem.watchlist_id == wl.id, WatchlistItem.symbol == "AAPL")
+        .first()
+    )
+    assert item is not None
+    db.refresh(action)
+    assert action.status == "executed"
+
+
+@pytest.mark.asyncio
+async def test_resume_tool_error_is_not_reported_as_success(db, tmp_path, monkeypatch):
+    """A tool that returns ToolResult(error=...) must reject the action and yield
+    an error event — not log a StateLog success and resume the agent."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".nirvana").mkdir()
+
+    from app.services.chat_service import ChatService
+
+    conv = Conversation(user_id=1, title="t")
+    db.add(conv)
+    db.commit()
+    db.refresh(conv)
+
+    # watchlist_id that does not exist → handle_add_to_watchlist returns error.
+    action = PendingAction(
+        user_id=1,
+        conversation_id=conv.id,
+        action_type="add_to_watchlist",
+        action_payload={"tool_input": {"watchlist_id": 99999, "symbol": "AAPL"}},
+        status="pending",
+    )
+    db.add(action)
+    db.commit()
+    db.refresh(action)
+
+    service = ChatService(db, user_id=1)
+    events = [e async for e in service.resume_after_action(action.id)]
+
+    assert events == [{"type": "error", "message": "Watchlist not found"}]
+    db.refresh(action)
+    assert action.status == "rejected"
+    assert db.query(StateLog).filter(StateLog.user_id == 1).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_resume_anchors_on_user_query_not_assistant_preamble(
+    db, tmp_path, monkeypatch
+):
+    """When the proposing turn saved an assistant preamble, resume must anchor on
+    the user's request — not feed the assistant's own text back as the query, and
+    not emit two consecutive user-role turns to the API."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".nirvana").mkdir()
+
+    from app.models.message import Message
+    from app.services.chat_service import ChatService
+
+    conv = Conversation(user_id=1, title="t")
+    db.add(conv)
+    db.commit()
+    db.refresh(conv)
+
+    db.add_all(
+        [
+            Message(conversation_id=conv.id, role="user", content="Make a Tech list"),
+            Message(
+                conversation_id=conv.id,
+                role="assistant",
+                content="Sure, creating it now.",
+            ),
+        ]
+    )
+    action = PendingAction(
+        user_id=1,
+        conversation_id=conv.id,
+        action_type="create_watchlist",
+        action_payload={"tool_input": {"name": "Tech"}},
+        status="pending",
+    )
+    db.add(action)
+    db.commit()
+    db.refresh(action)
+
+    captured = {}
+
+    async def fake_acompletion(**kwargs):
+        captured["messages"] = kwargs["messages"]
+
+        async def _gen():
+            yield _make_chunk(content="Done.")
+            yield _make_chunk(finish_reason="stop")
+            yield _make_usage_chunk()
+
+        return _gen()
+
+    service = ChatService(db, user_id=1)
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        async for _ in service.resume_after_action(action.id):
+            pass
+
+    msgs = captured["messages"]
+    roles = [m["role"] for m in msgs]
+    # No two consecutive user turns.
+    assert not any(
+        roles[i] == "user" and roles[i + 1] == "user" for i in range(len(roles) - 1)
+    )
+    # The user's request anchors the resume, not the assistant preamble.
+    joined = " ".join(str(m.get("content", "")) for m in msgs)
+    assert "Make a Tech list" in joined
