@@ -1,12 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-
-function fmt(value, digits = 2) {
-  if (value == null || Number.isNaN(value)) return '—';
-  return Number(value).toLocaleString(undefined, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-}
+import { formatFixed as fmt } from '@/components/blocks/formatNumber';
 
 // Render the get_quote envelope { data: { price, change, change_percent, symbol, ma_200, ... }, meta }.
 export default function QuoteCardArtifact({ data }) {

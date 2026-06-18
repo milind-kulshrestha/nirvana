@@ -2,7 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import React from 'react';
+// ResearchPanel only needs the event-name constant from chatStore; mock it so
+// the test doesn't eval the full zustand store (which touches localStorage).
+vi.mock('../stores/chatStore', () => ({
+  STATE_CHANGED_EVENT: 'nirvana:state-changed',
+}));
+
 import ResearchPanel from './ResearchPanel';
+import { STATE_CHANGED_EVENT } from '../stores/chatStore';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -74,6 +81,40 @@ describe('ResearchPanel', () => {
     expect(container.innerHTML).toContain(
       'No research yet — ask the agent to research ZZZZ.',
     );
+    await unmount();
+  });
+
+  it('refetches and re-renders after a research state-change event (GH #24)', async () => {
+    const v1 = {
+      ...DOC,
+      slug: 'tsla',
+      symbol: 'TSLA',
+      name: 'Tesla v1',
+      metrics: [],
+      body: 'thesis one',
+    };
+    const v2 = { ...v1, name: 'Tesla v2', body: 'thesis two' };
+    let current = v1;
+    fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/bindings/resolve')) {
+        return Promise.resolve(jsonResponse({ results: [] }));
+      }
+      return Promise.resolve(jsonResponse(current));
+    });
+
+    const { container, unmount } = await mount('TSLA');
+    expect(container.innerHTML).toContain('Tesla v1');
+
+    // Agent rewrites TSLA research via a confirmed action → bus event.
+    current = v2;
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(STATE_CHANGED_EVENT, { detail: { resources: ['research'] } }),
+      );
+    });
+
+    expect(container.innerHTML).toContain('Tesla v2');
+    expect(container.innerHTML).not.toContain('Tesla v1');
     await unmount();
   });
 

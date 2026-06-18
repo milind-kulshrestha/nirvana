@@ -62,6 +62,10 @@ class Tool:
     display_name: str | None = None
     activity_template: str | None = None
     render_hint: str | None = None  # "table" | "chart" | "quote_card" | "metric" | None
+    # View resource(s) this tool mutates, e.g. ("watchlists",). The confirm-
+    # resume path emits these in the action_executed event so the frontend
+    # refreshes exactly the right view — no name-based heuristic (GH #22).
+    affects_resources: tuple[str, ...] = ()
 
     def __post_init__(self):
         if self.display_name is None:

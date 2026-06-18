@@ -42,6 +42,24 @@ BINDING_SOURCES: dict[str, BindingSource] = {
 _RESERVED_KEYS = ("source", "symbol", "field")
 
 
+def _check_scalar(name: str, value: Any, typ: type) -> str | None:
+    """Validate one binding param. Returns an error message, or None when ok.
+
+    Rejects JSON booleans for ``int`` params (``bool`` is an ``int`` subclass,
+    so a naive ``isinstance`` would let ``true``/``false`` through) and enforces
+    that the numeric window sizes ``months``/``days`` are positive.
+    """
+    if typ is int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            return f"binding param {name!r} must be int"
+        if value <= 0:
+            return f"binding param {name!r} must be a positive int"
+        return None
+    if not isinstance(value, typ):
+        return f"binding param {name!r} must be {typ.__name__}"
+    return None
+
+
 def validate_binding(obj: Any) -> str | None:
     """Pure shape check. Returns an error message, or None when valid."""
     if not isinstance(obj, dict):
@@ -69,8 +87,10 @@ def validate_binding(obj: Any) -> str | None:
             f"unknown binding params for source {source!r}: {', '.join(sorted(extra))}"
         )
     for name, typ in spec.params.items():
-        if name in obj and not isinstance(obj[name], typ):
-            return f"binding param {name!r} must be {typ.__name__}"
+        if name in obj:
+            err = _check_scalar(name, obj[name], typ)
+            if err is not None:
+                return err
     return None
 
 

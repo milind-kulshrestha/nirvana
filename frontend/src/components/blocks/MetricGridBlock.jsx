@@ -1,21 +1,11 @@
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { formatValue } from './formatNumber';
 
 const TREND = {
   up: { Icon: ArrowUpRight, cls: 'text-success' },
   down: { Icon: ArrowDownRight, cls: 'text-destructive' },
   flat: { Icon: Minus, cls: 'text-muted-foreground' },
 };
-
-function formatValue(value) {
-  if (value == null) return '—';
-  if (typeof value === 'number') {
-    return Number.isInteger(value)
-      ? value.toLocaleString()
-      : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  }
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
-}
 
 // One metric value slot: static value, or a binding in one of three states —
 // loading (no envelope yet), error envelope, or resolved data.

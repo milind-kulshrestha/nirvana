@@ -6,6 +6,7 @@ import {
   TableRow,
   TableCell,
 } from '@/components/ui/table';
+import { formatValue } from '@/components/blocks/formatNumber';
 
 // Normalize the three table-shaped tool outputs to { columns, rows, meta }:
 //   - query_market_data: flat { columns: string[], rows: object[] }
@@ -26,15 +27,6 @@ function normalize(data) {
   }
   const columns = rows.length ? Object.keys(rows[0]) : [];
   return { columns, rows, meta: data?.meta ?? null };
-}
-
-function formatCell(value) {
-  if (value == null) return '—';
-  if (typeof value === 'number') {
-    return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  }
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
 }
 
 export default function TableArtifact({ data }) {
@@ -61,7 +53,7 @@ export default function TableArtifact({ data }) {
             <TableRow key={i}>
               {columns.map((col) => (
                 <TableCell key={col} className="text-xs text-foreground whitespace-nowrap tabular-nums">
-                  {formatCell(row[col])}
+                  {formatValue(row[col])}
                 </TableCell>
               ))}
             </TableRow>

@@ -289,10 +289,15 @@ class ChatService:
             return
 
         # Tell the frontend the action landed so it can refetch affected stores.
+        # ``resources`` is authoritative — declared by the tool (GH #22), not
+        # inferred from the action_type string on the client.
+        from app.lib.agent.builtin_tools import resources_for_tool
+
         yield {
             "type": "action_executed",
             "action_id": action_id,
             "action_type": action_type,
+            "resources": resources_for_tool(action_type),
             "conversation_id": conversation_id,
             "result": exec_result.get("result"),
         }

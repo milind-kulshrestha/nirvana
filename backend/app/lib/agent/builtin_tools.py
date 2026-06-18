@@ -973,6 +973,27 @@ RENDER_HINTS = {
     "get_quote": "quote_card",
 }
 
+# Mutating-tool -> the frontend view resource(s) it invalidates. Single source
+# of truth for the confirm-resume refresh contract (GH #22): the action_executed
+# event carries these so pages subscribe by resource name without re-deriving it
+# from the tool name. Tools absent here mutate no agent-visible view.
+TOOL_AFFECTED_RESOURCES: dict[str, tuple[str, ...]] = {
+    "create_watchlist": ("watchlists",),
+    "add_to_watchlist": ("watchlists",),
+    "remove_from_watchlist": ("watchlists",),
+    "delete_watchlist": ("watchlists",),
+    "add_etf_symbol": ("etf",),
+    "remove_etf_symbol": ("etf",),
+    "create_monitor": ("monitors",),
+    "save_research": ("research",),
+    "save_view": ("views",),
+}
+
+
+def resources_for_tool(tool_name: str | None) -> list[str]:
+    """Resources a tool mutates, as a list (empty for reads/unknown tools)."""
+    return list(TOOL_AFFECTED_RESOURCES.get(tool_name or "", ()))
+
 
 def build_builtin_registry() -> ToolRegistry:
     """Build and return a ToolRegistry with all builtin tools registered."""
@@ -1190,6 +1211,7 @@ def build_builtin_registry() -> ToolRegistry:
                 display_name=display,
                 activity_template=template,
                 render_hint=RENDER_HINTS.get(name),
+                affects_resources=TOOL_AFFECTED_RESOURCES.get(name, ()),
             )
         )
 
