@@ -1,4 +1,5 @@
 """Settings routes — API keys, permissions, model defaults, and reset-to-starters."""
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from typing import Optional
@@ -18,6 +19,7 @@ class UpdateSettingsRequest(BaseModel):
     groq_api_key: Optional[str] = None
     tavily_api_key: Optional[str] = None
     exa_api_key: Optional[str] = None
+    fred_api_key: Optional[str] = None
     default_model: Optional[str] = None
     refresh_interval_minutes: Optional[int] = None
     market_hours_only: Optional[bool] = None
@@ -53,6 +55,7 @@ async def update_settings(req: UpdateSettingsRequest):
 async def get_available_models():
     """Return all supported LLM models (without internal config_key detail)."""
     from app.lib.agent.models import MODEL_REGISTRY
+
     return [
         {"id": m["id"], "display_name": m["display_name"], "provider": m["provider"]}
         for m in MODEL_REGISTRY

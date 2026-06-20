@@ -64,7 +64,8 @@ def refresh_quotes() -> None:
                 if env["data"] is None:
                     logger.warning(
                         "Scheduler: quote refresh returned no data for %s (%s)",
-                        symbol, env["meta"].get("error_class"),
+                        symbol,
+                        env["meta"].get("error_class"),
                     )
             except Exception:
                 logger.warning("Scheduler: failed to refresh quote for %s", symbol)
@@ -94,12 +95,38 @@ def daily_snapshot() -> None:
                 if env["data"] is None:
                     logger.warning(
                         "Scheduler: daily snapshot returned no data for %s (%s)",
-                        symbol, env["meta"].get("error_class"),
+                        symbol,
+                        env["meta"].get("error_class"),
                     )
             except Exception:
                 logger.warning("Scheduler: failed daily snapshot for %s", symbol)
     except Exception:
         logger.exception("Scheduler: daily_snapshot job failed")
+
+
+# ---------------------------------------------------------------------------
+# Job 3: Calendar refresh (5 AM ET daily)
+# ---------------------------------------------------------------------------
+
+
+def refresh_calendar() -> None:
+    """Refresh the macro/earnings/corporate-events calendar cache.
+
+    Runs in the scheduler's thread pool, so the synchronous fetch loop never
+    blocks uvicorn's event loop. All failures are swallowed — a flaky upstream
+    can't crash the scheduler thread.
+    """
+    try:
+        from app.lib import calendar_service
+
+        stats = calendar_service.refresh_calendar_cache()
+        logger.info(
+            "Scheduler: calendar refresh — %d inserted, %d updated",
+            stats.get("inserted", 0),
+            stats.get("updated", 0),
+        )
+    except Exception:
+        logger.exception("Scheduler: refresh_calendar job failed")
 
 
 # ---------------------------------------------------------------------------
@@ -134,5 +161,18 @@ scheduler.add_job(
     ),
     id="daily_snapshot",
     name="End-of-day price snapshot",
+    replace_existing=True,
+)
+
+# Job 3: 5:00 AM ET, daily — refresh the calendar before market open.
+scheduler.add_job(
+    refresh_calendar,
+    CronTrigger(
+        hour=5,
+        minute=0,
+        timezone=ET,
+    ),
+    id="refresh_calendar",
+    name="Refresh macro/earnings/corporate-events calendar",
     replace_existing=True,
 )

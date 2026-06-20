@@ -1,4 +1,5 @@
 """Configuration manager for ~/.nirvana/config.json."""
+
 import json
 import os
 import threading
@@ -14,6 +15,7 @@ DEFAULT_CONFIG = {
     "groq_api_key": "",
     "tavily_api_key": "",
     "exa_api_key": "",
+    "fred_api_key": "",
     "default_model": "anthropic/claude-sonnet-4-6",
     "refresh_interval_minutes": 15,
     "market_hours_only": True,
@@ -34,6 +36,7 @@ SECRET_KEYS = {
     "groq_api_key",
     "tavily_api_key",
     "exa_api_key",
+    "fred_api_key",
 }
 
 # Keys the app genuinely cannot function without — used by onboarding to

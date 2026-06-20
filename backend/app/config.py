@@ -1,4 +1,5 @@
 """Application configuration."""
+
 import os
 from dotenv import load_dotenv
 
@@ -12,6 +13,7 @@ def _get_config_manager():
     global _config_manager
     if _config_manager is None:
         from app.lib.config_manager import config_manager
+
         _config_manager = config_manager
     return _config_manager
 
@@ -35,7 +37,9 @@ class Settings:
     @property
     def DATABASE_URL(self) -> str:
         explicit = os.getenv("DATABASE_URL")
-        if self.SINGLE_USER_MODE and (not explicit or explicit.startswith("postgresql")):
+        if self.SINGLE_USER_MODE and (
+            not explicit or explicit.startswith("postgresql")
+        ):
             return self._sqlite_url
         return explicit or self._sqlite_url
 
@@ -53,28 +57,42 @@ class Settings:
 
     @property
     def OPENAI_API_KEY(self) -> str:
-        return os.getenv("OPENAI_API_KEY") or _get_config_manager().get("openai_api_key", "")
+        return os.getenv("OPENAI_API_KEY") or _get_config_manager().get(
+            "openai_api_key", ""
+        )
 
     @property
     def GOOGLE_API_KEY(self) -> str:
-        return os.getenv("GOOGLE_API_KEY") or _get_config_manager().get("google_api_key", "")
+        return os.getenv("GOOGLE_API_KEY") or _get_config_manager().get(
+            "google_api_key", ""
+        )
 
     @property
     def GROQ_API_KEY(self) -> str:
-        return os.getenv("GROQ_API_KEY") or _get_config_manager().get("groq_api_key", "")
+        return os.getenv("GROQ_API_KEY") or _get_config_manager().get(
+            "groq_api_key", ""
+        )
 
     @property
     def EXA_API_KEY(self) -> str:
         return os.getenv("EXA_API_KEY") or _get_config_manager().get("exa_api_key", "")
 
     @property
+    def FRED_API_KEY(self) -> str:
+        return os.getenv("FRED_API_KEY") or _get_config_manager().get(
+            "fred_api_key", ""
+        )
+
+    @property
     def DEFAULT_MODEL(self) -> str:
-        return os.getenv("DEFAULT_MODEL") or _get_config_manager().get("default_model", "anthropic/claude-sonnet-4-6")
+        return os.getenv("DEFAULT_MODEL") or _get_config_manager().get(
+            "default_model", "anthropic/claude-sonnet-4-6"
+        )
 
     # CORS
-    CORS_ORIGINS: list[str] = os.getenv(
-        "CORS_ORIGINS", "http://localhost:5173"
-    ).split(",")
+    CORS_ORIGINS: list[str] = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(
+        ","
+    )
 
 
 settings = Settings()

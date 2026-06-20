@@ -17,6 +17,7 @@ Unrecognized provider names in a chain are dropped with a warning;
 remaining providers form the chain. If a chain ends up empty, the orchestrator
 falls back to the default for that op.
 """
+
 from __future__ import annotations
 
 import logging
@@ -38,6 +39,7 @@ OPS: tuple[str, ...] = (
     "performance",
     "fundamentals",
     "earnings",
+    "earnings_calendar",
     "insider_trading",
 )
 
@@ -49,6 +51,7 @@ DEFAULT_CHAINS: dict[str, list[str]] = {
     "performance": ["yfinance"],
     "fundamentals": ["yfinance"],
     "earnings": ["yfinance"],
+    "earnings_calendar": ["yfinance"],
     "insider_trading": ["sec_edgar"],
 }
 
@@ -82,7 +85,8 @@ class ProviderRegistry:
             if provider is None:
                 logger.warning(
                     "Provider %r referenced by chain for op %r is not registered; skipping.",
-                    name, op,
+                    name,
+                    op,
                 )
                 continue
             out.append(provider)
@@ -114,15 +118,21 @@ def _build_default_registry() -> ProviderRegistry:
             if op not in OPS:
                 logger.warning("Ignoring unknown op %r in provider_chain config.", op)
                 continue
-            if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-                logger.warning("Ignoring malformed chain for op %r in provider_chain config.", op)
+            if not isinstance(names, list) or not all(
+                isinstance(n, str) for n in names
+            ):
+                logger.warning(
+                    "Ignoring malformed chain for op %r in provider_chain config.", op
+                )
                 continue
             # Filter to known providers; if nothing remains, keep the default.
             valid = [n for n in names if n in providers]
             if not valid:
                 logger.warning(
                     "User chain for op %r had no recognized providers (%s); keeping default %s.",
-                    op, names, chains[op],
+                    op,
+                    names,
+                    chains[op],
                 )
                 continue
             chains[op] = valid
