@@ -1,4 +1,5 @@
 """Database models."""
+
 from app.models.user import User
 from app.models.watchlist import Watchlist
 from app.models.watchlist_item import WatchlistItem
@@ -10,6 +11,7 @@ from app.models.skill import Skill
 from app.models.etf_custom_symbol import EtfCustomSymbol
 from app.models.portfolio_position import PortfolioPosition
 from app.models.state_log import StateLog
+from app.models.calendar_event import CalendarEvent
 
 __all__ = [
     "User",
@@ -23,4 +25,5 @@ __all__ = [
     "EtfCustomSymbol",
     "PortfolioPosition",
     "StateLog",
+    "CalendarEvent",
 ]

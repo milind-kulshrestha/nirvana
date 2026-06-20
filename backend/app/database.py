@@ -1,4 +1,5 @@
 """Database configuration and session management."""
+
 import os
 from sqlalchemy import create_engine, event
 from sqlalchemy.ext.declarative import declarative_base
@@ -20,12 +21,14 @@ engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
 
 # Enable WAL mode and foreign keys for SQLite
 if settings.is_sqlite:
+
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_conn, connection_record):
         cursor = dbapi_conn.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
+
 
 # Create SessionLocal class
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -37,10 +40,20 @@ Base = declarative_base()
 def init_db():
     """Create all tables (used in SQLite / single-user mode instead of Alembic)."""
     from app.models import (
-        User, Watchlist, WatchlistItem, Conversation,
-        Message, MemoryFact, PendingAction, Skill, EtfCustomSymbol,
-        PortfolioPosition, StateLog,
+        User,
+        Watchlist,
+        WatchlistItem,
+        Conversation,
+        Message,
+        MemoryFact,
+        PendingAction,
+        Skill,
+        EtfCustomSymbol,
+        PortfolioPosition,
+        StateLog,
+        CalendarEvent,
     )
+
     Base.metadata.create_all(bind=engine)
     ensure_sqlite_columns(engine)
 
@@ -72,9 +85,15 @@ def ensure_sqlite_columns(target_engine):
             for col in table.columns:
                 if col.name in existing_cols:
                     continue
-                if not col.nullable and col.server_default is None and col.default is None:
-                    print(f"⚠ Skipping non-nullable column add: {table.name}.{col.name} "
-                          "(needs explicit migration with a default)")
+                if (
+                    not col.nullable
+                    and col.server_default is None
+                    and col.default is None
+                ):
+                    print(
+                        f"⚠ Skipping non-nullable column add: {table.name}.{col.name} "
+                        "(needs explicit migration with a default)"
+                    )
                     continue
                 col_type = col.type.compile(dialect=target_engine.dialect)
                 conn.exec_driver_sql(
