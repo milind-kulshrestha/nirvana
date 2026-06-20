@@ -4,8 +4,24 @@ import datetime
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
+from app.database import Base
 from app.lib import calendar_service
+from app.models.calendar_event import CalendarEvent
+
+
+@pytest.fixture
+def db():
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}
+    )
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    yield session
+    session.close()
 
 
 class _FakeResponse:
@@ -389,3 +405,136 @@ def test_fetch_earnings_survives_provider_error(monkeypatch):
         ["AAPL"], datetime.date(2026, 7, 1), datetime.date(2026, 7, 31)
     )
     assert events == []
+
+
+# ---------------------------------------------------------------------------
+# Idempotent upsert + refresh_calendar_cache
+# ---------------------------------------------------------------------------
+
+
+def _event(**over):
+    base = {
+        "event_type": "earnings",
+        "title": "AAPL Earnings",
+        "event_date": datetime.date(2026, 7, 30),
+        "event_time": None,
+        "ticker": "AAPL",
+        "importance": "medium",
+        "source": "yfinance",
+        "meta_json": {"eps_estimate": 1.2},
+    }
+    base.update(over)
+    return base
+
+
+def test_upsert_events_inserts_new_rows(db):
+    stats = calendar_service.upsert_events(
+        db, [_event(), _event(ticker="MSFT", title="MSFT Earnings")]
+    )
+    assert stats["inserted"] == 2
+    assert db.query(CalendarEvent).count() == 2
+
+
+def test_upsert_events_is_idempotent_on_natural_key(db):
+    calendar_service.upsert_events(db, [_event()])
+    # Re-run with an enriched copy: same natural key, new meta + time.
+    calendar_service.upsert_events(
+        db, [_event(event_time="AMC", meta_json={"eps_actual": 1.31})]
+    )
+    rows = db.query(CalendarEvent).all()
+    assert len(rows) == 1  # no duplicate
+    assert rows[0].event_time == "AMC"  # mutable field updated
+    assert rows[0].meta_json == {"eps_actual": 1.31}
+
+
+def test_refresh_calendar_cache_populates_all_five_types(monkeypatch, db):
+    today = datetime.date(2026, 7, 15)
+
+    monkeypatch.setattr(
+        calendar_service,
+        "fetch_fred_releases",
+        lambda f, t: [
+            {
+                "event_type": "macro",
+                "title": "Consumer Price Index",
+                "event_date": today,
+                "event_time": None,
+                "ticker": None,
+                "importance": "high",
+                "source": "fred",
+                "meta_json": {},
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        calendar_service,
+        "fetch_earnings",
+        lambda symbols, f, t: [_event(event_date=today)],
+    )
+    monkeypatch.setattr(
+        calendar_service,
+        "fetch_dividends",
+        lambda day: [
+            {
+                "event_type": "dividend",
+                "title": "KO Dividend",
+                "event_date": today,
+                "event_time": None,
+                "ticker": "KO",
+                "importance": "low",
+                "source": "nasdaq",
+                "meta_json": {},
+            }
+        ]
+        if day == today
+        else [],
+    )
+    monkeypatch.setattr(
+        calendar_service,
+        "fetch_ipos",
+        lambda day: [
+            {
+                "event_type": "ipo",
+                "title": "XYZ IPO",
+                "event_date": today,
+                "event_time": None,
+                "ticker": "XYZ",
+                "importance": "low",
+                "source": "nasdaq",
+                "meta_json": {},
+            }
+        ]
+        if day == today
+        else [],
+    )
+    monkeypatch.setattr(
+        calendar_service,
+        "fetch_splits",
+        lambda day: [
+            {
+                "event_type": "split",
+                "title": "TSLA Split 3:1",
+                "event_date": today,
+                "event_time": None,
+                "ticker": "TSLA",
+                "importance": "low",
+                "source": "nasdaq",
+                "meta_json": {},
+            }
+        ]
+        if day == today
+        else [],
+    )
+    monkeypatch.setattr(calendar_service, "_calendar_symbols", lambda: ["AAPL"])
+    monkeypatch.setattr(calendar_service, "_today", lambda: today)
+
+    stats = calendar_service.refresh_calendar_cache(db, days_ahead=0)
+
+    types = {row.event_type for row in db.query(CalendarEvent).all()}
+    assert types == {"macro", "earnings", "dividend", "ipo", "split"}
+    assert stats["inserted"] == 5
+
+    # Idempotent: a second run inserts nothing new.
+    stats2 = calendar_service.refresh_calendar_cache(db, days_ahead=0)
+    assert stats2["inserted"] == 0
+    assert db.query(CalendarEvent).count() == 5

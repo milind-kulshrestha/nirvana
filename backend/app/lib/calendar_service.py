@@ -21,8 +21,15 @@ import httpx
 from app.config import settings
 from app.lib.providers.base import ProviderError
 from app.lib.providers.registry import get_registry
+from app.models.calendar_event import CalendarEvent
 
 logger = logging.getLogger(__name__)
+
+# How many days forward the daily refresh scans, by default.
+DEFAULT_DAYS_AHEAD = 90
+
+# Mutable fields refreshed on an existing event (the natural key is immutable).
+_MUTABLE_FIELDS = ("event_time", "importance", "source", "meta_json")
 
 FRED_RELEASES_URL = "https://api.stlouisfed.org/fred/releases/dates"
 
@@ -377,3 +384,113 @@ def fetch_earnings(
             }
         )
     return events
+
+
+# ---------------------------------------------------------------------------
+# Cache refresh — gather all sources + idempotent upsert
+# ---------------------------------------------------------------------------
+
+
+def _today() -> datetime.date:
+    """Today's date (wrapped so tests can pin it)."""
+    return datetime.date.today()
+
+
+def _calendar_symbols() -> list[str]:
+    """Tickers to pull earnings for — union of watchlists + portfolio."""
+    from app.database import SessionLocal
+    from app.models.portfolio_position import PortfolioPosition
+    from app.models.watchlist_item import WatchlistItem
+
+    db = SessionLocal()
+    try:
+        symbols: set[str] = set()
+        for (sym,) in db.query(WatchlistItem.symbol).distinct():
+            if sym:
+                symbols.add(sym.upper())
+        for (sym,) in db.query(PortfolioPosition.symbol).distinct():
+            if sym:
+                symbols.add(sym.upper())
+        return sorted(symbols)
+    finally:
+        db.close()
+
+
+def upsert_events(db, events: list[dict]) -> dict:
+    """Insert new events / update existing ones, keyed by the natural key.
+
+    Natural key: ``(event_type, title, event_date, ticker)``. Existing rows
+    have their mutable fields refreshed, making a re-run idempotent (no
+    duplicate rows). Works in both SQLite and Postgres.
+    """
+    inserted = 0
+    updated = 0
+    for ev in events:
+        existing = (
+            db.query(CalendarEvent)
+            .filter(
+                CalendarEvent.event_type == ev["event_type"],
+                CalendarEvent.title == ev["title"],
+                CalendarEvent.event_date == ev["event_date"],
+                CalendarEvent.ticker == ev.get("ticker"),
+            )
+            .first()
+        )
+        if existing is None:
+            db.add(CalendarEvent(**ev))
+            inserted += 1
+        else:
+            for field in _MUTABLE_FIELDS:
+                if field in ev:
+                    setattr(existing, field, ev[field])
+            updated += 1
+    db.commit()
+    return {"inserted": inserted, "updated": updated}
+
+
+def _gather_events(
+    symbols: list[str], from_date: datetime.date, to_date: datetime.date
+) -> list[dict]:
+    """Collect events from all five sources for the window."""
+    events: list[dict] = []
+    events.extend(fetch_fred_releases(from_date, to_date))
+    events.extend(fetch_earnings(symbols, from_date, to_date))
+
+    # Nasdaq dividend/IPO/split calendars are per-day; walk the window.
+    day = from_date
+    while day <= to_date:
+        events.extend(fetch_dividends(day))
+        events.extend(fetch_ipos(day))
+        events.extend(fetch_splits(day))
+        day += datetime.timedelta(days=1)
+    return events
+
+
+def refresh_calendar_cache(db=None, days_ahead: int = DEFAULT_DAYS_AHEAD) -> dict:
+    """Refresh ``calendar_events`` from all sources for ``[today, today+N]``.
+
+    Idempotent: re-running upserts on the natural key rather than duplicating.
+    Manages its own DB session when one is not supplied.
+    """
+    owns_session = db is None
+    if owns_session:
+        from app.database import SessionLocal
+
+        db = SessionLocal()
+
+    try:
+        from_date = _today()
+        to_date = from_date + datetime.timedelta(days=days_ahead)
+        symbols = _calendar_symbols()
+        events = _gather_events(symbols, from_date, to_date)
+        stats = upsert_events(db, events)
+        logger.info(
+            "calendar: refresh complete — %d inserted, %d updated (%d symbols)",
+            stats["inserted"],
+            stats["updated"],
+            len(symbols),
+        )
+        return stats
+    finally:
+        if owns_session:
+            db.close()
