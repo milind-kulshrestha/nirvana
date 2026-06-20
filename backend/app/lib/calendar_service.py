@@ -24,6 +24,18 @@ logger = logging.getLogger(__name__)
 
 FRED_RELEASES_URL = "https://api.stlouisfed.org/fred/releases/dates"
 
+NASDAQ_EARNINGS_URL = "https://api.nasdaq.com/api/calendar/earnings"
+NASDAQ_DIVIDENDS_URL = "https://api.nasdaq.com/api/calendar/dividends"
+NASDAQ_IPOS_URL = "https://api.nasdaq.com/api/calendar/ipos"
+NASDAQ_SPLITS_URL = "https://api.nasdaq.com/api/calendar/splits"
+
+# Nasdaq reporting-time codes -> our normalized BMO/AMC/TNS.
+_NASDAQ_TIME_MAP = {
+    "time-pre-market": "BMO",
+    "time-after-hours": "AMC",
+    "time-not-supplied": "TNS",
+}
+
 # Browser-like headers — Nasdaq's public API rejects default clients.
 _NASDAQ_HEADERS = {
     "User-Agent": (
@@ -72,6 +84,29 @@ def _parse_date(value: str | None) -> datetime.date | None:
         return None
     try:
         return datetime.date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_us_date(value: str | None) -> datetime.date | None:
+    """Parse a Nasdaq ``MM/DD/YYYY`` string, returning None on bad input."""
+    if not value:
+        return None
+    try:
+        return datetime.datetime.strptime(value.strip(), "%m/%d/%Y").date()
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_money(value: str | None) -> float | None:
+    """Parse a ``$1.23`` / ``5.69`` string to float, None when absent/unparseable."""
+    if value is None:
+        return None
+    cleaned = str(value).replace("$", "").replace(",", "").replace("%", "").strip()
+    if not cleaned or cleaned in ("N/A", "n/a", "--"):
+        return None
+    try:
+        return float(cleaned)
     except (ValueError, TypeError):
         return None
 
@@ -125,6 +160,143 @@ def fetch_fred_releases(from_date: datetime.date, to_date: datetime.date) -> lis
                 "importance": classify_importance(name),
                 "source": "fred",
                 "meta_json": {"release_id": row.get("release_id")},
+            }
+        )
+    return events
+
+
+# ---------------------------------------------------------------------------
+# Nasdaq — earnings enrichment + dividends / IPOs / splits
+# ---------------------------------------------------------------------------
+
+
+def _nasdaq_get(url: str, day: datetime.date) -> dict:
+    """GET a Nasdaq calendar endpoint for one day; return ``{}`` on any failure.
+
+    Nasdaq's public API is unauthenticated but brittle (blocks default clients,
+    changes shape). Every caller must degrade gracefully, so all failures are
+    swallowed here and surfaced as an empty payload.
+    """
+    try:
+        resp = httpx.get(
+            url,
+            params={"date": day.isoformat()},
+            headers=_NASDAQ_HEADERS,
+            timeout=_HTTP_TIMEOUT_S,
+        )
+        resp.raise_for_status()
+        return resp.json() or {}
+    except Exception as exc:  # noqa: BLE001 — intentional graceful degradation
+        logger.warning("calendar: Nasdaq fetch failed for %s (%s): %s", url, day, exc)
+        return {}
+
+
+def fetch_nasdaq_earnings(day: datetime.date) -> dict[str, dict]:
+    """Return ``{ticker: {time, eps_estimate, eps_actual, surprise}}`` for *day*.
+
+    Used to enrich yfinance-sourced earnings events. Degrades to ``{}`` when
+    Nasdaq is unreachable or returns an unexpected shape.
+    """
+    payload = _nasdaq_get(NASDAQ_EARNINGS_URL, day)
+    rows = ((payload.get("data") or {}).get("rows")) or []
+    out: dict[str, dict] = {}
+    for row in rows:
+        symbol = (row.get("symbol") or "").strip().upper()
+        if not symbol:
+            continue
+        out[symbol] = {
+            "time": _NASDAQ_TIME_MAP.get(row.get("time"), "TNS"),
+            "eps_estimate": _parse_money(row.get("epsForecast")),
+            "eps_actual": _parse_money(row.get("eps")),
+            "surprise": _parse_money(row.get("surprise")),
+        }
+    return out
+
+
+def fetch_dividends(day: datetime.date) -> list[dict]:
+    """Fetch dividend ex-date events from Nasdaq for *day*."""
+    payload = _nasdaq_get(NASDAQ_DIVIDENDS_URL, day)
+    rows = (((payload.get("data") or {}).get("calendar") or {}).get("rows")) or []
+    events: list[dict] = []
+    for row in rows:
+        symbol = (row.get("symbol") or "").strip().upper()
+        ex_date = _parse_us_date(row.get("dividend_Ex_Date"))
+        if not symbol or ex_date is None:
+            continue
+        events.append(
+            {
+                "event_type": "dividend",
+                "title": f"{symbol} Dividend",
+                "event_date": ex_date,
+                "event_time": None,
+                "ticker": symbol,
+                "importance": "low",
+                "source": "nasdaq",
+                "meta_json": {
+                    "company_name": row.get("companyName"),
+                    "dividend_rate": row.get("dividend_Rate"),
+                    "payment_date": row.get("payment_Date"),
+                    "record_date": row.get("record_Date"),
+                },
+            }
+        )
+    return events
+
+
+def fetch_ipos(day: datetime.date) -> list[dict]:
+    """Fetch priced-IPO events from Nasdaq for *day*."""
+    payload = _nasdaq_get(NASDAQ_IPOS_URL, day)
+    rows = (((payload.get("data") or {}).get("priced") or {}).get("rows")) or []
+    events: list[dict] = []
+    for row in rows:
+        symbol = (row.get("symbol") or "").strip().upper()
+        priced_date = _parse_us_date(row.get("pricedDate")) or day
+        if not symbol:
+            continue
+        events.append(
+            {
+                "event_type": "ipo",
+                "title": f"{symbol} IPO",
+                "event_date": priced_date,
+                "event_time": None,
+                "ticker": symbol,
+                "importance": "low",
+                "source": "nasdaq",
+                "meta_json": {
+                    "company_name": row.get("companyName"),
+                    "dollar_value": row.get("dollarValueOfSharesOffered"),
+                },
+            }
+        )
+    return events
+
+
+def fetch_splits(day: datetime.date) -> list[dict]:
+    """Fetch stock-split ex-date events from Nasdaq for *day*."""
+    payload = _nasdaq_get(NASDAQ_SPLITS_URL, day)
+    rows = ((payload.get("data") or {}).get("rows")) or []
+    events: list[dict] = []
+    for row in rows:
+        symbol = (row.get("symbol") or "").strip().upper()
+        ex_date = _parse_us_date(row.get("exDate"))
+        ratio = (row.get("ratio") or "").strip()
+        if not symbol or ex_date is None:
+            continue
+        title = f"{symbol} Split {ratio}".strip()
+        events.append(
+            {
+                "event_type": "split",
+                "title": title,
+                "event_date": ex_date,
+                "event_time": None,
+                "ticker": symbol,
+                "importance": "low",
+                "source": "nasdaq",
+                "meta_json": {
+                    "company_name": row.get("name"),
+                    "ratio": ratio,
+                    "payable_date": row.get("payableDate"),
+                },
             }
         )
     return events

@@ -147,3 +147,142 @@ def test_fetch_fred_releases_without_key_returns_empty(monkeypatch):
         )
         == []
     )
+
+
+# ---------------------------------------------------------------------------
+# Nasdaq fetchers — dividends / IPOs / splits + earnings enrichment
+# ---------------------------------------------------------------------------
+
+_NASDAQ_DIVIDENDS = {
+    "data": {
+        "calendar": {
+            "rows": [
+                {
+                    "symbol": "KO",
+                    "companyName": "Coca-Cola Co",
+                    "dividend_Ex_Date": "07/15/2026",
+                    "payment_Date": "08/01/2026",
+                    "record_Date": "07/16/2026",
+                    "dividend_Rate": "0.46",
+                },
+                {"symbol": "", "dividend_Ex_Date": ""},  # junk row, skipped
+            ]
+        }
+    }
+}
+
+_NASDAQ_IPOS = {
+    "data": {
+        "priced": {
+            "rows": [
+                {
+                    "symbol": "XYZ",
+                    "companyName": "XYZ Corp",
+                    "pricedDate": "07/10/2026",
+                    "dollarValueOfSharesOffered": "$200,000,000",
+                }
+            ]
+        }
+    }
+}
+
+_NASDAQ_SPLITS = {
+    "data": {
+        "rows": [
+            {
+                "symbol": "TSLA",
+                "name": "Tesla Inc",
+                "ratio": "3:1",
+                "exDate": "07/15/2026",
+                "payableDate": "07/20/2026",
+            }
+        ]
+    }
+}
+
+_NASDAQ_EARNINGS = {
+    "data": {
+        "rows": [
+            {
+                "symbol": "AAPL",
+                "name": "Apple Inc.",
+                "time": "time-after-hours",
+                "epsForecast": "$1.23",
+                "eps": "$1.30",
+                "surprise": "5.69",
+            },
+            {
+                "symbol": "MSFT",
+                "name": "Microsoft Corp",
+                "time": "time-pre-market",
+                "epsForecast": "$2.90",
+                "eps": "",
+                "surprise": "",
+            },
+        ]
+    }
+}
+
+
+def test_fetch_dividends_parses_rows(monkeypatch):
+    monkeypatch.setattr(
+        calendar_service.httpx, "get", lambda *a, **k: _FakeResponse(_NASDAQ_DIVIDENDS)
+    )
+    events = calendar_service.fetch_dividends(datetime.date(2026, 7, 15))
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["event_type"] == "dividend"
+    assert ev["ticker"] == "KO"
+    assert ev["event_date"] == datetime.date(2026, 7, 15)
+    assert ev["source"] == "nasdaq"
+    assert ev["meta_json"]["dividend_rate"] == "0.46"
+
+
+def test_fetch_ipos_parses_rows(monkeypatch):
+    monkeypatch.setattr(
+        calendar_service.httpx, "get", lambda *a, **k: _FakeResponse(_NASDAQ_IPOS)
+    )
+    events = calendar_service.fetch_ipos(datetime.date(2026, 7, 10))
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["event_type"] == "ipo"
+    assert ev["ticker"] == "XYZ"
+    assert ev["event_date"] == datetime.date(2026, 7, 10)
+
+
+def test_fetch_splits_parses_rows(monkeypatch):
+    monkeypatch.setattr(
+        calendar_service.httpx, "get", lambda *a, **k: _FakeResponse(_NASDAQ_SPLITS)
+    )
+    events = calendar_service.fetch_splits(datetime.date(2026, 7, 15))
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["event_type"] == "split"
+    assert ev["ticker"] == "TSLA"
+    assert ev["event_date"] == datetime.date(2026, 7, 15)
+    assert "3:1" in ev["title"]
+
+
+def test_fetch_nasdaq_earnings_map_normalizes_eps(monkeypatch):
+    monkeypatch.setattr(
+        calendar_service.httpx, "get", lambda *a, **k: _FakeResponse(_NASDAQ_EARNINGS)
+    )
+    enrich = calendar_service.fetch_nasdaq_earnings(datetime.date(2026, 7, 30))
+    assert set(enrich.keys()) == {"AAPL", "MSFT"}
+    aapl = enrich["AAPL"]
+    assert aapl["time"] == "AMC"
+    assert aapl["eps_estimate"] == 1.23
+    assert aapl["eps_actual"] == 1.30
+    assert aapl["surprise"] == 5.69
+    msft = enrich["MSFT"]
+    assert msft["time"] == "BMO"
+    assert msft["eps_actual"] is None
+
+
+def test_nasdaq_fetcher_degrades_on_http_error(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("nasdaq down")
+
+    monkeypatch.setattr(calendar_service.httpx, "get", boom)
+    assert calendar_service.fetch_dividends(datetime.date(2026, 7, 15)) == []
+    assert calendar_service.fetch_nasdaq_earnings(datetime.date(2026, 7, 30)) == {}
