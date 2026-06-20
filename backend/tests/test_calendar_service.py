@@ -286,3 +286,106 @@ def test_nasdaq_fetcher_degrades_on_http_error(monkeypatch):
     monkeypatch.setattr(calendar_service.httpx, "get", boom)
     assert calendar_service.fetch_dividends(datetime.date(2026, 7, 15)) == []
     assert calendar_service.fetch_nasdaq_earnings(datetime.date(2026, 7, 30)) == {}
+
+
+# ---------------------------------------------------------------------------
+# Earnings — yfinance primary + Nasdaq enrichment
+# ---------------------------------------------------------------------------
+
+
+class _FakeProvider:
+    """Stand-in earnings_calendar provider keyed by symbol."""
+
+    def __init__(self, dates: dict):
+        self._dates = dates
+
+    def get_earnings_calendar(self, symbol):
+        return self._dates.get(symbol)
+
+
+def _patch_registry(monkeypatch, provider):
+    fake_registry = SimpleNamespace(chain=lambda op: [provider])
+    monkeypatch.setattr(calendar_service, "get_registry", lambda: fake_registry)
+
+
+def test_fetch_earnings_uses_yfinance_dates_and_filters_range(monkeypatch):
+    provider = _FakeProvider(
+        {
+            "AAPL": {"date": "2026-07-30", "eps_estimate": 1.23},
+            "MSFT": {"date": "2026-09-01", "eps_estimate": 2.9},  # out of range
+            "NODATE": None,
+        }
+    )
+    _patch_registry(monkeypatch, provider)
+    monkeypatch.setattr(calendar_service, "fetch_nasdaq_earnings", lambda day: {})
+
+    events = calendar_service.fetch_earnings(
+        ["AAPL", "MSFT", "NODATE"],
+        datetime.date(2026, 7, 1),
+        datetime.date(2026, 7, 31),
+    )
+
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["event_type"] == "earnings"
+    assert ev["ticker"] == "AAPL"
+    assert ev["event_date"] == datetime.date(2026, 7, 30)
+    assert ev["source"] == "yfinance"
+    assert ev["meta_json"]["eps_estimate"] == 1.23
+
+
+def test_fetch_earnings_enriches_from_nasdaq(monkeypatch):
+    provider = _FakeProvider({"AAPL": {"date": "2026-07-30", "eps_estimate": 1.20}})
+    _patch_registry(monkeypatch, provider)
+
+    def fake_nasdaq(day):
+        assert day == datetime.date(2026, 7, 30)
+        return {
+            "AAPL": {
+                "time": "AMC",
+                "eps_estimate": 1.25,
+                "eps_actual": 1.31,
+                "surprise": 4.8,
+            }
+        }
+
+    monkeypatch.setattr(calendar_service, "fetch_nasdaq_earnings", fake_nasdaq)
+
+    events = calendar_service.fetch_earnings(
+        ["AAPL"], datetime.date(2026, 7, 1), datetime.date(2026, 7, 31)
+    )
+    ev = events[0]
+    assert ev["event_time"] == "AMC"
+    assert ev["meta_json"]["eps_actual"] == 1.31
+    assert ev["meta_json"]["surprise"] == 4.8
+
+
+def test_fetch_earnings_degrades_when_nasdaq_unavailable(monkeypatch):
+    provider = _FakeProvider({"AAPL": {"date": "2026-07-30", "eps_estimate": 1.20}})
+    _patch_registry(monkeypatch, provider)
+    monkeypatch.setattr(calendar_service, "fetch_nasdaq_earnings", lambda day: {})
+
+    events = calendar_service.fetch_earnings(
+        ["AAPL"], datetime.date(2026, 7, 1), datetime.date(2026, 7, 31)
+    )
+    ev = events[0]
+    # Still present from yfinance, just no enrichment.
+    assert ev["ticker"] == "AAPL"
+    assert ev["event_time"] is None
+    assert ev["meta_json"]["eps_actual"] is None
+
+
+def test_fetch_earnings_survives_provider_error(monkeypatch):
+    class _BoomProvider:
+        def get_earnings_calendar(self, symbol):
+            from app.lib.providers.base import ProviderError
+
+            raise ProviderError("yf down")
+
+    _patch_registry(monkeypatch, _BoomProvider())
+    monkeypatch.setattr(calendar_service, "fetch_nasdaq_earnings", lambda day: {})
+
+    events = calendar_service.fetch_earnings(
+        ["AAPL"], datetime.date(2026, 7, 1), datetime.date(2026, 7, 31)
+    )
+    assert events == []

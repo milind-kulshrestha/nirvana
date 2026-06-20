@@ -19,6 +19,8 @@ import logging
 import httpx
 
 from app.config import settings
+from app.lib.providers.base import ProviderError
+from app.lib.providers.registry import get_registry
 
 logger = logging.getLogger(__name__)
 
@@ -296,6 +298,81 @@ def fetch_splits(day: datetime.date) -> list[dict]:
                     "company_name": row.get("name"),
                     "ratio": ratio,
                     "payable_date": row.get("payableDate"),
+                },
+            }
+        )
+    return events
+
+
+# ---------------------------------------------------------------------------
+# Earnings — yfinance primary date/coverage + Nasdaq enrichment
+# ---------------------------------------------------------------------------
+
+
+def _earnings_date_for(symbol: str) -> dict | None:
+    """Resolve next earnings date for *symbol* via the provider chain.
+
+    Walks the ``earnings_calendar`` chain, returning the first provider's
+    result. Provider failures are swallowed (logged) so one bad symbol can't
+    fail the whole calendar refresh.
+    """
+    for provider in get_registry().chain("earnings_calendar"):
+        try:
+            result = provider.get_earnings_calendar(symbol)
+        except ProviderError as exc:
+            logger.warning("calendar: earnings date failed for %s: %s", symbol, exc)
+            continue
+        except Exception as exc:  # noqa: BLE001 — defensive: never fail the run
+            logger.warning("calendar: earnings date error for %s: %s", symbol, exc)
+            continue
+        if result:
+            return result
+    return None
+
+
+def fetch_earnings(
+    symbols: list[str], from_date: datetime.date, to_date: datetime.date
+) -> list[dict]:
+    """Fetch earnings events for *symbols* whose next report falls in range.
+
+    yfinance is the primary source for the report date (and a baseline EPS
+    estimate); Nasdaq enriches each event with reporting time and EPS
+    estimate/actual/surprise when available. Nasdaq failures degrade to
+    yfinance-only data.
+    """
+    # First pass: yfinance dates, filtered to the window.
+    pending: list[tuple[str, datetime.date, float | None]] = []
+    for symbol in symbols:
+        symbol = symbol.upper()
+        result = _earnings_date_for(symbol)
+        if not result:
+            continue
+        event_date = _parse_date(result.get("date"))
+        if event_date is None or event_date < from_date or event_date > to_date:
+            continue
+        pending.append((symbol, event_date, result.get("eps_estimate")))
+
+    # Second pass: enrich per unique date from Nasdaq (cached per day).
+    nasdaq_by_day: dict[datetime.date, dict[str, dict]] = {}
+    events: list[dict] = []
+    for symbol, event_date, yf_estimate in pending:
+        if event_date not in nasdaq_by_day:
+            nasdaq_by_day[event_date] = fetch_nasdaq_earnings(event_date)
+        enrich = nasdaq_by_day[event_date].get(symbol, {})
+
+        events.append(
+            {
+                "event_type": "earnings",
+                "title": f"{symbol} Earnings",
+                "event_date": event_date,
+                "event_time": enrich.get("time"),
+                "ticker": symbol,
+                "importance": "medium",
+                "source": "yfinance",
+                "meta_json": {
+                    "eps_estimate": enrich.get("eps_estimate") or yf_estimate,
+                    "eps_actual": enrich.get("eps_actual"),
+                    "surprise": enrich.get("surprise"),
                 },
             }
         )

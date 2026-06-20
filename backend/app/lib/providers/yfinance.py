@@ -3,6 +3,7 @@
 Returns raw protocol shapes (dicts/lists). Envelope wrapping is the
 orchestrator's responsibility (`app.lib.market_data`).
 """
+
 from __future__ import annotations
 
 import logging
@@ -40,7 +41,9 @@ def _with_timeout(fn: Callable[[], T], timeout_s: float, symbol: str) -> T:
         return future.result(timeout=timeout_s)
     except FuturesTimeoutError as exc:
         future.cancel()
-        raise ProviderTimeoutError(f"yfinance call for {symbol} exceeded {timeout_s}s") from exc
+        raise ProviderTimeoutError(
+            f"yfinance call for {symbol} exceeded {timeout_s}s"
+        ) from exc
     except SymbolNotFoundError:
         raise
     except Exception as exc:
@@ -82,7 +85,9 @@ class YFinanceProvider:
             ticker = yf.Ticker(symbol)
             fi = ticker.fast_info
             last_price = _fast_info_attr(fi, "lastPrice", "last_price")
-            prev_close = _fast_info_attr(fi, "previousClose", "regularMarketPreviousClose", "previous_close")
+            prev_close = _fast_info_attr(
+                fi, "previousClose", "regularMarketPreviousClose", "previous_close"
+            )
             volume = _fast_info_attr(fi, "lastVolume", "last_volume")
 
             if last_price is None:
@@ -148,14 +153,22 @@ class YFinanceProvider:
                 close = row["Close"]
                 if close != close:  # NaN
                     continue
-                rows.append({
-                    "date": idx.strftime("%Y-%m-%d"),
-                    "open": float(row["Open"]) if row["Open"] == row["Open"] else None,
-                    "high": float(row["High"]) if row["High"] == row["High"] else None,
-                    "low": float(row["Low"]) if row["Low"] == row["Low"] else None,
-                    "close": float(close),
-                    "volume": int(row["Volume"]) if row["Volume"] == row["Volume"] else None,
-                })
+                rows.append(
+                    {
+                        "date": idx.strftime("%Y-%m-%d"),
+                        "open": float(row["Open"])
+                        if row["Open"] == row["Open"]
+                        else None,
+                        "high": float(row["High"])
+                        if row["High"] == row["High"]
+                        else None,
+                        "low": float(row["Low"]) if row["Low"] == row["Low"] else None,
+                        "close": float(close),
+                        "volume": int(row["Volume"])
+                        if row["Volume"] == row["Volume"]
+                        else None,
+                    }
+                )
             return rows
 
         return _with_timeout(_fetch, self.timeout_s, symbol)
@@ -193,7 +206,9 @@ class YFinanceProvider:
         if not ohlcv:
             raise SymbolNotFoundError(f"No performance data for {symbol}")
 
-        closes = [(row["date"], row["close"]) for row in ohlcv if row.get("close") is not None]
+        closes = [
+            (row["date"], row["close"]) for row in ohlcv if row.get("close") is not None
+        ]
         if not closes:
             raise SymbolNotFoundError(f"No performance data for {symbol}")
 
@@ -237,7 +252,12 @@ class YFinanceProvider:
         def _fetch() -> dict:
             ticker = yf.Ticker(symbol)
             info = ticker.info or {}
-            if not info or "symbol" not in info and "shortName" not in info and "longName" not in info:
+            if (
+                not info
+                or "symbol" not in info
+                and "shortName" not in info
+                and "longName" not in info
+            ):
                 raise SymbolNotFoundError(f"No fundamentals for {symbol}")
 
             officers = info.get("companyOfficers") or []
@@ -254,7 +274,11 @@ class YFinanceProvider:
 
             low_52 = info.get("fiftyTwoWeekLow")
             high_52 = info.get("fiftyTwoWeekHigh")
-            range_52 = f"{low_52} - {high_52}" if (low_52 is not None and high_52 is not None) else None
+            range_52 = (
+                f"{low_52} - {high_52}"
+                if (low_52 is not None and high_52 is not None)
+                else None
+            )
 
             return {
                 "company_name": info.get("longName") or info.get("shortName"),
@@ -292,7 +316,9 @@ class YFinanceProvider:
             # rows are line items (Total Revenue, Net Income, Basic EPS, Diluted EPS).
             rows: list[dict] = []
             for ts in df.columns:
-                date_str = ts.strftime("%Y-%m-%d") if hasattr(ts, "strftime") else str(ts)
+                date_str = (
+                    ts.strftime("%Y-%m-%d") if hasattr(ts, "strftime") else str(ts)
+                )
                 col = df[ts]
 
                 def _val(*names: str) -> float | None:
@@ -307,7 +333,9 @@ class YFinanceProvider:
                     return None
 
                 revenue = _val("Total Revenue", "TotalRevenue", "Revenue")
-                net_income = _val("Net Income", "NetIncome", "Net Income Common Stockholders")
+                net_income = _val(
+                    "Net Income", "NetIncome", "Net Income Common Stockholders"
+                )
                 eps = _val("Basic EPS", "BasicEPS")
                 eps_diluted = _val("Diluted EPS", "DilutedEPS")
 
@@ -316,20 +344,64 @@ class YFinanceProvider:
                     continue
 
                 year = ts.year if hasattr(ts, "year") else None
-                rows.append({
-                    "date": date_str,
-                    "period": "Q",
-                    "fiscal_year": str(year) if year else "",
-                    "revenue": revenue,
-                    "net_income": net_income,
-                    "eps": eps,
-                    "eps_diluted": eps_diluted,
-                })
+                rows.append(
+                    {
+                        "date": date_str,
+                        "period": "Q",
+                        "fiscal_year": str(year) if year else "",
+                        "revenue": revenue,
+                        "net_income": net_income,
+                        "eps": eps,
+                        "eps_diluted": eps_diluted,
+                    }
+                )
 
             if not rows:
                 raise SymbolNotFoundError(f"No earnings rows for {symbol}")
 
             # quarterly_income_stmt columns are most-recent first; preserve.
             return {"quarterly": rows}
+
+        return _with_timeout(_fetch, self.timeout_s, symbol)
+
+    # ------------------------------------------------------------------
+    # Earnings calendar (next scheduled report date)
+    # ------------------------------------------------------------------
+
+    def get_earnings_calendar(self, symbol: str) -> dict | None:
+        """Return the next scheduled earnings date for *symbol*.
+
+        Shape: ``{"date": "YYYY-MM-DD", "eps_estimate": float | None}`` using
+        the earliest entry in yfinance's ``Ticker.calendar``. Returns ``None``
+        when no upcoming earnings date is published.
+        """
+
+        def _fetch() -> dict | None:
+            cal = yf.Ticker(symbol).calendar or {}
+            if not isinstance(cal, dict):
+                return None
+
+            dates = cal.get("Earnings Date") or cal.get("Earnings Dates")
+            if not dates:
+                return None
+            if not isinstance(dates, (list, tuple)):
+                dates = [dates]
+
+            parsed: list[str] = []
+            for d in dates:
+                if hasattr(d, "strftime"):
+                    parsed.append(d.strftime("%Y-%m-%d"))
+                elif isinstance(d, str) and d:
+                    parsed.append(d[:10])
+            if not parsed:
+                return None
+
+            estimate = cal.get("Earnings Average")
+            try:
+                estimate = float(estimate) if estimate is not None else None
+            except (TypeError, ValueError):
+                estimate = None
+
+            return {"date": min(parsed), "eps_estimate": estimate}
 
         return _with_timeout(_fetch, self.timeout_s, symbol)
