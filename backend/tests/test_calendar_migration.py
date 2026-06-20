@@ -15,7 +15,10 @@ def test_upgrade_head_creates_calendar_events(tmp_path, monkeypatch):
     # env.py reads settings.DATABASE_URL, which honours DATABASE_URL env.
     monkeypatch.setenv("DATABASE_URL", url)
 
-    cfg = Config(os.path.join(BACKEND_DIR, "alembic.ini"))
+    # Build Config WITHOUT the .ini file: env.py only calls fileConfig() when
+    # config_file_name is set, and fileConfig disables existing loggers
+    # process-wide — which would pollute logging-assertion tests that run later.
+    cfg = Config()
     cfg.set_main_option("script_location", os.path.join(BACKEND_DIR, "alembic"))
     cfg.set_main_option("sqlalchemy.url", url)
 
