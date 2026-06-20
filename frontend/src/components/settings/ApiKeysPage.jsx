@@ -9,7 +9,8 @@ import { Eye, EyeOff, CheckCircle, XCircle, Loader2 } from 'lucide-react';
 import { API_BASE } from '../../config';
 
 /**
- * Six provider keys: Anthropic (required), OpenAI, Google, Groq, Tavily, Exa.
+ * Provider/service keys: Anthropic (required), OpenAI, Google, Groq, Tavily,
+ * Exa, and FRED (macro calendar data, not a chat provider).
  *
  * Only Anthropic gets a "Test" button (it's the only one we can validate
  * end-to-end via /api/chat/health). The others save silently; the chat
@@ -58,6 +59,13 @@ const PROVIDERS = [
     placeholder: 'exa-...',
     link: 'https://dashboard.exa.ai/api-keys',
     linkLabel: 'dashboard.exa.ai',
+  },
+  {
+    field: 'fred_api_key',
+    label: 'FRED (macro calendar)',
+    placeholder: '32-char key',
+    link: 'https://fred.stlouisfed.org/docs/api/api_key.html',
+    linkLabel: 'fred.stlouisfed.org',
   },
 ];
 
