@@ -94,6 +94,19 @@ class ConfigManager:
             self._ensure_loaded()
             return self._cache.get(key, default)
 
+    def set(self, key: str, value: Any) -> None:
+        """Set a single config value (any key) and persist immediately.
+
+        Unlike ``update``, this accepts arbitrary keys — including namespaced
+        markers like ``calendar.last_refreshed`` that aren't part of
+        ``DEFAULT_CONFIG``. Use ``update`` for user-facing settings (which are
+        restricted to known keys); use ``set`` for internal state markers.
+        """
+        with self._lock:
+            self._ensure_loaded()
+            self._cache[key] = value
+            self._save()
+
     def update(self, updates: dict[str, Any]) -> dict[str, Any]:
         """Update config with provided key/value pairs, save, and return new config."""
         with self._lock:

@@ -19,6 +19,7 @@ import logging
 import httpx
 
 from app.config import settings
+from app.lib.config_manager import config_manager
 from app.lib.providers.base import ProviderError
 from app.lib.providers.registry import get_registry
 from app.models.calendar_event import CalendarEvent
@@ -484,6 +485,13 @@ def refresh_calendar_cache(db=None, days_ahead: int = DEFAULT_DAYS_AHEAD) -> dic
         symbols = _calendar_symbols()
         events = _gather_events(symbols, from_date, to_date)
         stats = upsert_events(db, events)
+        # Stamp the refresh marker only after a successful upsert. This reflects
+        # the actual run, unlike max(updated_at) which advances only when a
+        # row's mutable field changes.
+        config_manager.set(
+            "calendar.last_refreshed",
+            datetime.datetime.utcnow().isoformat() + "Z",
+        )
         logger.info(
             "calendar: refresh complete — %d inserted, %d updated (%d symbols)",
             stats["inserted"],
