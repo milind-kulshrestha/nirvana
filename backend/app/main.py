@@ -9,6 +9,7 @@ from app.routes import settings as settings_routes
 from app.routes import etf as etf_routes
 from app.routes import portfolio as portfolio_routes
 from app.routes import bindings as bindings_routes
+from app.routes import calendar as calendar_routes
 
 # Create FastAPI app
 app = FastAPI(
@@ -42,6 +43,7 @@ app.include_router(settings_routes.router, prefix="/api/settings", tags=["Settin
 app.include_router(etf_routes.router, prefix="/api/etf", tags=["ETF"])
 app.include_router(portfolio_routes.router, prefix="/api/portfolio", tags=["Portfolio"])
 app.include_router(logs.router, prefix="/api/logs", tags=["Logs"])
+app.include_router(calendar_routes.router, prefix="/api/calendar", tags=["Calendar"])
 
 
 @app.on_event("startup")

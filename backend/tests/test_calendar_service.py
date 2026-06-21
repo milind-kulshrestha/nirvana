@@ -2,6 +2,7 @@
 
 import datetime
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import create_engine
@@ -538,3 +539,62 @@ def test_refresh_calendar_cache_populates_all_five_types(monkeypatch, db):
     stats2 = calendar_service.refresh_calendar_cache(db, days_ahead=0)
     assert stats2["inserted"] == 0
     assert db.query(CalendarEvent).count() == 5
+
+
+_MARKER_EVENT = {
+    "event_type": "earnings",
+    "title": "AAPL Earnings",
+    "event_date": datetime.date(2026, 7, 15),
+    "event_time": "BMO",
+    "ticker": "AAPL",
+    "importance": "medium",
+    "source": "yfinance",
+    "meta_json": {},
+}
+
+
+def test_refresh_writes_last_refreshed_marker(monkeypatch, db):
+    """A successful refresh stamps the calendar.last_refreshed config marker."""
+    today = datetime.date(2026, 7, 15)
+    monkeypatch.setattr(
+        calendar_service,
+        "_gather_events",
+        lambda symbols, frm, to: [dict(_MARKER_EVENT)],
+    )
+    monkeypatch.setattr(calendar_service, "_calendar_symbols", lambda: ["AAPL"])
+    monkeypatch.setattr(calendar_service, "_today", lambda: today)
+
+    set_mock = MagicMock()
+    monkeypatch.setattr(calendar_service.config_manager, "set", set_mock)
+
+    calendar_service.refresh_calendar_cache(db, days_ahead=0)
+
+    set_mock.assert_called_once()
+    key, value = set_mock.call_args.args
+    assert key == "calendar.last_refreshed"
+    # Value is a parseable ISO-8601 timestamp.
+    datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def test_refresh_skips_marker_when_upsert_fails(monkeypatch, db):
+    """A failed upsert must not stamp the marker (marks only successful runs)."""
+    today = datetime.date(2026, 7, 15)
+    monkeypatch.setattr(
+        calendar_service,
+        "_gather_events",
+        lambda symbols, frm, to: [dict(_MARKER_EVENT)],
+    )
+    monkeypatch.setattr(calendar_service, "_calendar_symbols", lambda: ["AAPL"])
+    monkeypatch.setattr(calendar_service, "_today", lambda: today)
+
+    def boom(_db, _events):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(calendar_service, "upsert_events", boom)
+    set_mock = MagicMock()
+    monkeypatch.setattr(calendar_service.config_manager, "set", set_mock)
+
+    with pytest.raises(RuntimeError):
+        calendar_service.refresh_calendar_cache(db, days_ahead=0)
+
+    set_mock.assert_not_called()
