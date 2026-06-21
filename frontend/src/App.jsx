@@ -14,6 +14,7 @@ import AppearancePage from './components/settings/AppearancePage';
 import AboutPage from './components/settings/AboutPage';
 import Discover from './pages/Discover';
 import ETFDashboard from './pages/ETFDashboard';
+import CalendarDashboard from './pages/CalendarDashboard';
 import Portfolio from './pages/Portfolio';
 import Workspace from './pages/Workspace';
 import FileEditor from './components/workspace/FileEditor';
@@ -111,6 +112,7 @@ function App() {
           <Route path="watchlists/:id" element={<WatchlistDetail />} />
           <Route path="discover" element={<Discover />} />
           <Route path="etf" element={<ETFDashboard />} />
+          <Route path="calendar" element={<CalendarDashboard />} />
           <Route path="portfolio" element={<Portfolio />} />
           <Route path="settings" element={<Settings />}>
             <Route index element={<Navigate to="api-keys" replace />} />
