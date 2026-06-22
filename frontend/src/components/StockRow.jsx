@@ -271,7 +271,7 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
                   <div className="text-muted-foreground">Loading earnings...</div>
                 </div>
               ) : (
-                <Earnings data={tabData.earnings} />
+                <Earnings data={tabData.earnings} symbol={item.symbol} />
               )}
             </TabsContent>
 

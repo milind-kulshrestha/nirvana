@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, RefreshCw, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { API_BASE } from '../config';
+import EarningsThisWeekWidget from '../components/EarningsThisWeekWidget';
 import {
   EVENT_TYPE_OPTIONS,
   eventColorClass,
   filterEvents,
+  formatStaleness,
   groupByDate,
   isoDate,
   monthMatrix,
@@ -90,6 +92,7 @@ export default function CalendarDashboard() {
   const [activeTypes, setActiveTypes] = useState(() => new Set(ALL_TYPES));
   const [ticker, setTicker] = useState('');
   const [selectedDay, setSelectedDay] = useState(null);
+  const [watchlistTickers, setWatchlistTickers] = useState([]);
 
   const cells = useMemo(() => cellsFor(view, anchor), [view, anchor]);
   const range = useMemo(
@@ -116,6 +119,39 @@ export default function CalendarDashboard() {
   useEffect(() => {
     fetchEvents();
   }, [fetchEvents]);
+
+  // Flat set of watchlist symbols, for the "earnings this week" widget.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/watchlists`, { credentials: 'include' });
+        const lists = res.ok ? await res.json() : [];
+        if (!Array.isArray(lists)) return;
+        const itemLists = await Promise.all(
+          lists.map(async (wl) => {
+            const r = await fetch(`${API_BASE}/api/watchlists/${wl.id}/items`, {
+              credentials: 'include',
+            });
+            return r.ok ? await r.json() : [];
+          }),
+        );
+        if (cancelled) return;
+        const symbols = new Set();
+        for (const items of itemLists) {
+          if (Array.isArray(items)) {
+            for (const it of items) if (it.symbol) symbols.add(it.symbol);
+          }
+        }
+        setWatchlistTickers([...symbols]);
+      } catch {
+        if (!cancelled) setWatchlistTickers([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -227,11 +263,23 @@ export default function CalendarDashboard() {
 
             <div className="flex-1" />
 
-            {lastRefreshed && (
-              <span className="text-xs text-muted-foreground">
-                Updated {new Date(lastRefreshed).toLocaleString()}
-              </span>
-            )}
+            {(() => {
+              const staleness = formatStaleness(lastRefreshed);
+              if (!staleness) return null;
+              return (
+                <span
+                  className={`flex items-center gap-1 text-xs ${
+                    staleness.stale ? 'text-warning' : 'text-muted-foreground'
+                  }`}
+                  title={new Date(lastRefreshed).toLocaleString()}
+                >
+                  {staleness.stale && (
+                    <AlertTriangle className="h-3 w-3" strokeWidth={2} />
+                  )}
+                  {staleness.label}
+                </span>
+              );
+            })()}
             <Button variant="outline" size="sm" onClick={handleRefresh} disabled={refreshing}>
               <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
               Refresh
@@ -272,6 +320,11 @@ export default function CalendarDashboard() {
 
         {/* Grid */}
         <div className="flex-1 overflow-auto p-4">
+          {watchlistTickers.length > 0 && (
+            <div className="mb-4 max-w-sm">
+              <EarningsThisWeekWidget events={events} tickers={watchlistTickers} />
+            </div>
+          )}
           {view === 'day' ? (
             <DayList iso={range.from} events={detailEvents} />
           ) : (

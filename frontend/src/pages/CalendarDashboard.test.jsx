@@ -100,4 +100,12 @@ describe('CalendarDashboard', () => {
     expect(container.innerHTML).not.toContain('NVDA');
     await unmount();
   });
+
+  it('shows a relative staleness label and flags data older than the daily window', async () => {
+    // PAYLOAD.meta.last_refreshed is 2026-06-09; system time is 2026-06-12 → 3d stale.
+    const { container, unmount } = await mount();
+    expect(container.innerHTML).toContain('ago'); // relative, not an absolute timestamp
+    expect(container.innerHTML).toContain('text-warning'); // stale visual cue
+    await unmount();
+  });
 });
