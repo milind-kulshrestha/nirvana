@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Nirvana Storage Report</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+        margin: 0;
+        padding: 3rem 4rem;
+        line-height: 1.6;
+        color: #1f2933;
+        background: #f7f9fc;
+      }
+      header {
+        border-bottom: 3px solid #1f7aec;
+        margin-bottom: 2rem;
+        padding-bottom: 1rem;
+      }
+      h1 {
+        margin: 0;
+        font-size: 2.4rem;
+        letter-spacing: -0.5px;
+      }
+      h2 {
+        margin-top: 2.5rem;
+        font-size: 1.6rem;
+        color: #0b1f4d;
+      }
+      h3 {
+        margin-top: 1.8rem;
+        font-size: 1.2rem;
+        color: #1f2933;
+      }
+      .summary {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 1.5rem;
+        margin-top: 1.5rem;
+      }
+      .card {
+        background: white;
+        border-radius: 12px;
+        padding: 1.5rem;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+      }
+      .card strong {
+        display: block;
+        font-size: 0.95rem;
+        letter-spacing: 0.04em;
+        color: #486581;
+        text-transform: uppercase;
+        margin-bottom: 0.4rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 1.5rem 0;
+        background: white;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.05);
+      }
+      th, td {
+        padding: 0.9rem 1rem;
+        vertical-align: top;
+        border-bottom: 1px solid #e4e8f0;
+      }
+      th {
+        background: #0b1f4d;
+        color: white;
+        font-weight: 600;
+        text-align: left;
+        text-transform: uppercase;
+        font-size: 0.75rem;
+        letter-spacing: 0.08em;
+      }
+      ul {
+        margin: 0.6rem 0 0.6rem 1.2rem;
+      }
+      .badge {
+        display: inline-block;
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        background: #1f7aec;
+        color: white;
+        font-size: 0.72rem;
+        letter-spacing: 0.05em;
+        margin-left: 0.4rem;
+        text-transform: uppercase;
+      }
+      footer {
+        margin-top: 3rem;
+        font-size: 0.85rem;
+        color: #627d98;
+      }
+      code {
+        font-family: "Fira Code", "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        background: rgba(31, 122, 236, 0.08);
+        padding: 0.1rem 0.3rem;
+        border-radius: 6px;
+      }
+      .callout {
+        background: linear-gradient(135deg, rgba(31, 122, 236, 0.12), rgba(11, 31, 77, 0.12));
+        border-left: 4px solid #1f7aec;
+        padding: 1.2rem 1.5rem;
+        border-radius: 12px;
+        margin: 1.8rem 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Nirvana Storage Design &amp; Data Residency Report</h1>
+      <p>
+        Generated: <strong id="generated-at"></strong><br />
+        Author: Cascade Storage Audit
+      </p>
+    </header>
+
+    <section>
+      <h2>Executive Summary</h2>
+      <div class="summary">
+        <div class="card">
+          <strong>Primary Stores</strong>
+          SQLite app-state DB, DuckDB analytical cache, structured workspace files under <code>~/.nirvana</code>.
+        </div>
+        <div class="card">
+          <strong>Data Producers</strong>
+          User-driven CRUD (watchlists, portfolios), conversational agent loops, confirmation workflows, background memory extraction.
+        </div>
+        <div class="card">
+          <strong>Retention Posture</strong>
+          DB rows are append/update; caches TTL (15&nbsp;min–24&nbsp;h); logs/scratchpad retained indefinitely until manually cleared.
+        </div>
+        <div class="card">
+          <strong>Consistency</strong>
+          Per-request DB commits, append-only audit logs. No cross-store transactional guarantees; cache freshness enforced by TTL checks.
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Storage Topology</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Store</th>
+            <th>Technology &amp; Location</th>
+            <th>Primary Contents</th>
+            <th>Producers</th>
+            <th>Retention</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Application DB</td>
+            <td>SQLite at <code>~/.nirvana/nirvana.db</code> (fallback when single-user) or configured DATABASE_URL</td>
+            <td>Users, conversations, messages, memory facts, pending actions, watchlists, ETF symbols, portfolio positions, state log</td>
+            <td>User CRUD, chat service, agent harness, action executor, portfolio import</td>
+            <td>Persistent until explicit delete; session memory clear available per conversation</td>
+          </tr>
+          <tr>
+            <td>Market Cache</td>
+            <td>DuckDB file <code>~/.nirvana/market_data.duckdb</code></td>
+            <td>Daily OHLCV, quote snapshots, fundamentals, ETF snapshots &amp; holdings</td>
+            <td>Market data tools/providers via agent requests</td>
+            <td>TTL enforced at read (quotes 15&nbsp;min, fundamentals 24&nbsp;h); no automatic purge</td>
+          </tr>
+          <tr>
+            <td>Workspace Files</td>
+            <td>Markdown/JSON trees under <code>~/.nirvana/{agents,skills,custom-instructions,...}</code></td>
+            <td>Agent definitions, skills, custom instructions, MCP server configs, research docs</td>
+            <td>Workspace UI edits, file routes, agent toolchain</td>
+            <td>Persistent; file watcher invalidates caches on write</td>
+          </tr>
+          <tr>
+            <td>Operational Logs</td>
+            <td><code>~/.nirvana/logs/*.jsonl</code></td>
+            <td>Per-turn agent telemetry, tool calls, costs</td>
+            <td>Agent harness TurnLogger</td>
+            <td>Indefinite append-only</td>
+          </tr>
+          <tr>
+            <td>Scratchpad</td>
+            <td><code>~/.nirvana/scratchpad/conv_*.jsonl</code></td>
+            <td>Streaming tool results, token usage, context clears per conversation</td>
+            <td>Agent harness session loop</td>
+            <td>Indefinite append-only; compaction marks entries but keeps file</td>
+          </tr>
+          <tr>
+            <td>Config &amp; Exports</td>
+            <td><code>~/.nirvana/config.json</code>, <code>monitors.json</code>, <code>exports/</code>, <code>HEARTBEAT.md</code></td>
+            <td>User API keys, background monitor settings, analyst exports, health checklist</td>
+            <td>Settings UI, monitor tool, export tool, heartbeat tool</td>
+            <td>Persistent until user edits/deletes</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Database Inventory</h2>
+      <p>
+        The SQLAlchemy model set is initialised on startup (SQLite mode) and covers 11 tables spanning conversations, personalization, and portfolio data. Highlights:
+      </p>
+      <ul>
+        <li><strong>Conversations &amp; Messages</strong>: chat metadata, live composition (agent/skill slugs), session memory, and message transcripts for each turn.</li>
+        <li><strong>MemoryFacts</strong>: long-term user facts extracted via background LLM calls, optionally with <code>expires_at</code> for future pruning.</li>
+        <li><strong>PendingActions</strong>: proposed tool executions awaiting user confirmation, linked to conversations.</li>
+        <li><strong>StateLog</strong>: append-only audit of mutations applied either by the harness or post-confirmation executors.</li>
+        <li><strong>Watchlists &amp; Items</strong>: user-defined symbol collections with CRUD routes and limits (50 items, 10 lists).</li>
+        <li><strong>PortfolioPosition</strong>: imported brokerage snapshots, replaced per account on each CSV upload.</li>
+      </ul>
+      <p class="callout">
+        <strong>Retention Note:</strong> Database records persist until manually deleted (e.g., conversation deletion, clearing session memory, removing watchlist). No automated archival or TTL exists at the database layer.
+      </p>
+    </section>
+
+    <section>
+      <h2>Cache Layer (DuckDB)</h2>
+      <ul>
+        <li>Singleton DuckDB connection initialises tables for quotes, fundamentals, daily prices, ETF snapshots, and holdings.</li>
+        <li>Quote TTL: 15 minutes; fundamentals &amp; ETF holdings: 24 hours; history freshness inferred by range coverage.</li>
+        <li>Cache writes swallow exceptions (best effort) to avoid blocking user flows; reads enforce TTL by returning <code>null</code> on stale entries.</li>
+        <li>Schema-version gate wipes select tables during migrations to prevent stale provider data.</li>
+      </ul>
+      <p>
+        The cache is optimised for analytics workloads (columnar DuckDB) and deliberately separated from transactional SQLite tables to avoid bloating the primary store with rapidly changing market data.
+      </p>
+    </section>
+
+    <section>
+      <h2>File-Based Stores</h2>
+      <h3>Workspace Content</h3>
+      <ul>
+        <li>Slug-validated directories under <code>~/.nirvana</code> for agents, skills, custom instructions, MCP servers, research, and views.</li>
+        <li>Writes trigger cache invalidation callbacks so live agent prompts use up-to-date file contents.</li>
+      </ul>
+      <h3>Operational Telemetry</h3>
+      <ul>
+        <li><strong>Turn Logs:</strong> JSON lines files per conversation capturing turn start/end, tool calls, token usage, and costs. Detail level is configurable (<code>config.json</code>).</li>
+        <li><strong>Scratchpad:</strong> Per-conversation JSONL diary of tool outputs and context compaction events. Compaction clears context logically but preserves append-only history.</li>
+      </ul>
+      <h3>User-Facing Tools</h3>
+      <ul>
+        <li><strong>Monitors:</strong> <code>monitors.json</code> stores price alerts created by agent tools.</li>
+        <li><strong>Exports:</strong> Markdown exports saved under <code>exports/</code> with timestamped filenames.</li>
+        <li><strong>Heartbeat:</strong> Operational checklist stored in <code>HEARTBEAT.md</code>.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Key Actions &amp; Data Flows</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Action</th>
+            <th>Data Generated</th>
+            <th>Store</th>
+            <th>Lifecycle</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>User sends chat message</td>
+            <td>Conversation row update, new message, optional session memory summary, memory facts</td>
+            <td>SQLite (<code>conversations</code>, <code>messages</code>, <code>memory_facts</code>); scratchpad; turn log</td>
+            <td>Persistent until conversation deletion; scratchpad/logs persist indefinitely</td>
+          </tr>
+          <tr>
+            <td>Agent calls market data tool</td>
+            <td>Quote/history/fundamentals envelopes</td>
+            <td>DuckDB cache with TTL; scratchpad record</td>
+            <td>Returns stale-as-null post TTL; cached rows remain until overwritten</td>
+          </tr>
+          <tr>
+            <td>Agent proposes action</td>
+            <td>Pending action row, state log entry on execution</td>
+            <td>SQLite (<code>pending_actions</code>, <code>state_log</code>)</td>
+            <td>Pending rows closed on confirm/reject; audit log retained</td>
+          </tr>
+          <tr>
+            <td>User confirms action</td>
+            <td>Domain mutation (e.g., watchlist item), state log, resolved pending action</td>
+            <td>SQLite tables per domain; state log</td>
+            <td>Persistent until reverse operation</td>
+          </tr>
+          <tr>
+            <td>Portfolio CSV import</td>
+            <td>Bulk positions per account, replacing prior rows</td>
+            <td>SQLite (<code>portfolio_positions</code>)</td>
+            <td>Old rows deleted per account; new snapshot committed</td>
+          </tr>
+          <tr>
+            <td>Workspace edit</td>
+            <td>Updated markdown/JSON files, cache invalidations</td>
+            <td>Filesystem (<code>~/.nirvana/&lt;kind&gt;</code>)</td>
+            <td>Persistent until edited/deleted</td>
+          </tr>
+          <tr>
+            <td>Export report or create monitor</td>
+            <td>Markdown export or monitors list entry</td>
+            <td>Filesystem (<code>exports/</code>, <code>monitors.json</code>)</td>
+            <td>Persistent manual artifacts</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Retention &amp; Lifecycle Management</h2>
+      <ul>
+        <li><strong>Database:</strong> No automated pruning. API exposes deletion for conversations, watchlists, memory facts, and session summaries. Portfolio imports replace per-account data.</li>
+        <li><strong>Cache:</strong> TTL-based read invalidation; data remains on disk but stale entries are ignored. Schema migrations can wipe critical tables.</li>
+        <li><strong>Logs &amp; Scratchpad:</strong> Continuous append. No rotation or quota enforcement. Manual cleanup required for long-lived installations.</li>
+        <li><strong>Workspace Files:</strong> Persist until user edits. Cache invalidators ensure prompt refresh but no archive/history mechanism.</li>
+        <li><strong>Exports/Monitors:</strong> User-managed artifacts. No expiry logic.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Consistency &amp; Observability</h2>
+      <ul>
+        <li><strong>Consistency:</strong> DB operations run inside single request contexts with commits after each mutation. There is no cross-store transaction (e.g., DB + DuckDB + files) guaranteeing atomicity.</li>
+        <li><strong>Auditability:</strong> State log captures post-action diffs; turn logs and scratchpad provide fine-grained replay for agent decisions.</li>
+        <li><strong>Fault Isolation:</strong> Cache write failures are logged but ignored to keep user workflows responsive. Logs/scratchpad swallow IO errors with warnings.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Assessment</h2>
+      <p>
+        The storage design is intentional rather than ad-hoc: transactional app state lives in SQLite, volatile analytical data in DuckDB, and user-programmable assets/logs live in a namespaced filesystem hierarchy. The separation matches workload characteristics (OLTP vs. analytical vs. configurable assets) and aligns with the desktop-first architecture.
+      </p>
+      <p>
+        <strong>Gaps &amp; Risks:</strong>
+      </p>
+      <ul>
+        <li>No automated lifecycle management for logs, scratchpads, or cache files may bloat disk usage over time.</li>
+        <li>Cross-store operations (e.g., confirming an action that also writes to logs and files) lack transactional guarantees; partial failures are possible though mitigated by append-only designs.</li>
+        <li>MemoryFact expiry exists at schema level but no scheduled cleanup removes expired facts.</li>
+      </ul>
+      <p>
+        <strong>Recommendations:</strong>
+      </p>
+      <ul>
+        <li>Add scheduled maintenance to purge aged cache rows and rotate logs/scratchpads.</li>
+        <li>Surface storage health metrics (sizes, last modified) in the UI for observability.</li>
+        <li>Implement optional pruning of expired memory facts and stale conversations.</li>
+      </ul>
+    </section>
+
+    <footer>
+      <p>
+        Sources: Referenced FastAPI routes, services, and agent libraries within the <code>backend/app</code> directory.
+      </p>
+    </footer>
+
+    <script>
+      document.getElementById("generated-at").textContent = new Date().toISOString();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Nirvana Workflow — the loop</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --bg-raise: #14171c;
+    --card: #181c22;
+    --card-2: #1e232b;
+    --border: #2a2f37;
+    --border-soft: #21262e;
+    --fg: #e7ebf0;
+    --muted: #9aa4b2;
+    --faint: #6b7585;
+    --primary: #0a84ff;
+    --primary-soft: rgba(10,132,255,0.14);
+    --primary-line: rgba(10,132,255,0.45);
+    --success: #30d158;
+    --warn: #ffd60a;
+    --danger: #ff453a;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: var(--sans); font-size: 15px; line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 24px 96px; }
+  a { color: var(--primary); text-decoration: none; }
+  code, .mono { font-family: var(--mono); }
+  .cmd {
+    font-family: var(--mono); font-size: 0.86em; color: #cfe4ff;
+    background: var(--primary-soft); border: 1px solid var(--primary-line);
+    padding: 1px 7px; border-radius: 6px; white-space: nowrap;
+  }
+  .k { /* inline code, neutral */
+    font-family: var(--mono); font-size: 0.86em; color: #d7dee8;
+    background: #11151a; border: 1px solid var(--border-soft);
+    padding: 1px 6px; border-radius: 6px; white-space: nowrap;
+  }
+  h1,h2,h3 { line-height: 1.2; letter-spacing: -0.01em; }
+  .muted { color: var(--muted); }
+  .faint { color: var(--faint); }
+
+  /* hero */
+  header.hero {
+    padding: 72px 0 40px; border-bottom: 1px solid var(--border-soft);
+    background:
+      radial-gradient(900px 320px at 12% -10%, rgba(10,132,255,0.10), transparent 70%);
+  }
+  .eyebrow {
+    font-family: var(--mono); font-size: 12px; letter-spacing: 0.16em;
+    text-transform: uppercase; color: var(--primary); margin: 0 0 14px;
+  }
+  .hero h1 { font-size: 40px; margin: 0 0 12px; font-weight: 650; }
+  .hero p.lede { font-size: 18px; color: var(--muted); margin: 0 0 28px; max-width: 60ch; }
+  .one-thing {
+    display: inline-flex; align-items: center; gap: 14px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 16px 20px;
+  }
+  .one-thing .big { font-size: 22px; font-weight: 600; }
+  .one-thing .lbl { font-size: 13px; color: var(--faint); margin-bottom: 2px; }
+
+  section { padding: 48px 0 0; }
+  section > h2 {
+    font-size: 13px; font-family: var(--mono); letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--faint); margin: 0 0 20px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  section > h2::after { content: ""; flex: 1; height: 1px; background: var(--border-soft); }
+  .lead { font-size: 17px; margin: 0 0 24px; max-width: 64ch; }
+
+  /* pipeline */
+  .rail { display: flex; flex-direction: column; gap: 10px; }
+  .stage {
+    display: grid; grid-template-columns: 130px 1fr; gap: 18px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 18px; position: relative;
+  }
+  .stage::before {
+    content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px;
+    width: 3px; border-radius: 3px; background: var(--primary);
+    opacity: 0.0;
+  }
+  .stage:hover::before { opacity: 0.9; }
+  .stage .name { font-weight: 600; font-size: 15px; }
+  .stage .num { font-family: var(--mono); color: var(--faint); font-size: 12px; }
+  .stage .cmdcol { display: flex; flex-direction: column; gap: 7px; align-items: flex-start; }
+  .stage .desc { color: var(--muted); font-size: 14px; }
+  .stage .desc strong { color: var(--fg); font-weight: 600; }
+  .arrowrow { display: flex; justify-content: center; color: var(--faint); margin: -4px 0; }
+  .arrowrow svg { width: 16px; height: 16px; }
+
+  /* two-col cards */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px 20px;
+  }
+  .card h3 { margin: 0 0 8px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+
+  /* habit table */
+  table.habits { width: 100%; border-collapse: collapse; }
+  table.habits td { padding: 14px 16px; vertical-align: top; border-top: 1px solid var(--border-soft); }
+  table.habits tr:first-child td { border-top: none; }
+  table.habits .old { width: 46%; color: var(--muted); }
+  table.habits .old .q { color: var(--fg); display: block; margin-bottom: 2px; }
+  table.habits .arrow { width: 28px; color: var(--faint); text-align: center; }
+  table.habits .new { width: 50%; }
+  table.habits .new .hint { display: block; color: var(--faint); font-size: 13px; margin-top: 4px; }
+  .habits-wrap { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+
+  /* fixed list */
+  .fixed { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+  .fixed li {
+    display: grid; grid-template-columns: 22px 1fr; gap: 12px; align-items: start;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  .fixed .tick {
+    width: 18px; height: 18px; border-radius: 50%; margin-top: 2px;
+    border: 1.5px solid var(--success); position: relative;
+  }
+  .fixed .tick::after {
+    content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px;
+    border: solid var(--success); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  }
+  .fixed b { color: var(--fg); font-weight: 600; }
+  .fixed span { color: var(--muted); }
+
+  /* cheat sheet */
+  .cheat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .cheat .row { display: grid; grid-template-columns: 220px 1fr; gap: 16px; padding: 12px 18px; border-top: 1px solid var(--border-soft); align-items: baseline; }
+  .cheat .row:first-child { border-top: none; }
+  .cheat .row .d { color: var(--muted); font-size: 14px; }
+
+  /* starter */
+  .starter {
+    background: linear-gradient(180deg, var(--card-2), var(--card));
+    border: 1px solid var(--primary-line); border-radius: 16px; padding: 26px 28px;
+  }
+  .starter h3 { margin: 0 0 6px; font-size: 18px; }
+  .starter ol { margin: 14px 0 0; padding-left: 22px; color: var(--muted); }
+  .starter ol li { margin: 8px 0; }
+  .starter ol li b { color: var(--fg); }
+
+  .note { color: var(--faint); font-size: 13px; margin-top: 14px; }
+  footer { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border-soft); color: var(--faint); font-size: 13px; }
+
+  @media (max-width: 680px) {
+    .grid2 { grid-template-columns: 1fr; }
+    .stage { grid-template-columns: 1fr; gap: 10px; }
+    .cheat .row { grid-template-columns: 1fr; gap: 4px; }
+    table.habits .old, table.habits .new { width: auto; }
+    .hero h1 { font-size: 30px; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Nirvana &middot; how you work now</p>
+    <h1>One loop. One front door.</h1>
+    <p class="lede">Everything you build rides the same path: use the app, turn what you noticed into a grounded issue, build it test-first, ship it. You don't have to remember the path &mdash; one command always tells you where you are and the single next step.</p>
+    <div class="one-thing">
+      <div>
+        <div class="lbl">When you don't know what to run</div>
+        <div class="big">run <span class="cmd">/flow</span></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <section id="loop">
+    <h2>The loop</h2>
+    <p class="lead">Six stages. <span class="cmd">/flow</span> tracks which one you're in (in <span class="k">.nirvana-flow.json</span>) and the banner at the top of every session reminds you &mdash; even after a <span class="k">/clear</span>. Nothing blocks you; the right next step is just always in view.</p>
+
+    <div class="rail">
+      <div class="stage">
+        <div class="cmdcol"><span class="num">stage 1</span><span class="name">intake</span><span class="cmd">/flow start</span></div>
+        <div class="desc">You used the app and something came up. Pull candidates from your <strong>hand-written Issue Log</strong> and the <strong>agent turn logs</strong>. No deciding yet &mdash; just surface what's there.</div>
+      </div>
+      <div class="arrowrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+      <div class="stage">
+        <div class="cmdcol"><span class="num">stage 2</span><span class="name">grill</span><span class="cmd">/flow grill</span></div>
+        <div class="desc">The step that makes everything downstream good. Pick <strong>one</strong> item and get interrogated until an engineer could act on it &mdash; repro, acceptance criteria, the real behaviour read from the code (<span class="k">path:line</span>), not from your note. <strong>Never file straight from a jotted line.</strong></div>
+      </div>
+      <div class="arrowrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+      <div class="stage">
+        <div class="cmdcol"><span class="num">stage 3</span><span class="name">filed</span><span class="cmd">/flow file</span></div>
+        <div class="desc">The grounded issue gets drafted, checked against existing issues, shown to you, and filed only after you say go. Multi-part work goes under an <strong>epic</strong>.</div>
+      </div>
+      <div class="arrowrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+      <div class="stage">
+        <div class="cmdcol"><span class="num">stage 4</span><span class="name">building</span><span class="cmd">/flow build</span></div>
+        <div class="desc">Branch, then <strong>test-first</strong>: a failing test that reproduces the bug (RED), implement to green, refactor. The regression test means this bug can't quietly come back. Commit each green slice as you go.</div>
+      </div>
+      <div class="arrowrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+      <div class="stage">
+        <div class="cmdcol"><span class="num">stage 5</span><span class="name">review</span><span class="cmd">/flow review</span></div>
+        <div class="desc">Read the diff against the issue's acceptance criteria. No debug artifacts, no secrets, no "while I was here" extras &mdash; the diff stays scoped to the one issue.</div>
+      </div>
+      <div class="arrowrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+      <div class="stage">
+        <div class="cmdcol"><span class="num">stage 6</span><span class="name">ship</span><span class="cmd">/ship</span></div>
+        <div class="desc">Tests green + the issue linked (<span class="k">Closes #N</span>) &rarr; PR with a clean description. Merge, then <span class="cmd">/flow done</span> clears the slate for the next one.</div>
+      </div>
+    </div>
+    <p class="note">You can jump stages whenever you want &mdash; <span class="cmd">/flow</span> just keeps showing the right next step, so straying is a choice you see, not the default you fall into.</p>
+  </section>
+
+  <section id="natural">
+    <h2>Make it come naturally</h2>
+    <p class="lead">You already have these instincts. Each one now has a home. Read the left column in your own voice &mdash; the right column is the muscle memory to build.</p>
+    <div class="habits-wrap">
+      <table class="habits">
+        <tr>
+          <td class="old"><span class="q">"Wait, what was I doing?"</span> (after a /clear or a day away)</td>
+          <td class="arrow">&rarr;</td>
+          <td class="new"><span class="cmd">/flow</span> <span class="hint">The session already opens with your stage + next step. /flow gives the full picture; /orient rebuilds deep context.</span></td>
+        </tr>
+        <tr>
+          <td class="old"><span class="q">"I just hit a bug / thought of a feature while using the app."</span></td>
+          <td class="arrow">&rarr;</td>
+          <td class="new">Jot it in your Issue Log, then <span class="cmd">/flow grill</span> <span class="hint">Don't file the jotted line. Let the grill turn it into something real first.</span></td>
+        </tr>
+        <tr>
+          <td class="old"><span class="q">"The agent did something dumb &mdash; was it slow, did a tool error?"</span></td>
+          <td class="arrow">&rarr;</td>
+          <td class="new"><span class="cmd">/flow start</span> &rarr; agent logs <span class="hint">It confirms scope first (which conversation, survey vs one) so you never run the wrong analysis.</span></td>
+        </tr>
+        <tr>
+          <td class="old"><span class="q">"Which command do I run next?"</span></td>
+          <td class="arrow">&rarr;</td>
+          <td class="new"><span class="cmd">/flow</span> <span class="hint">Always answers with exactly one next action. No menu to scan.</span></td>
+        </tr>
+        <tr>
+          <td class="old"><span class="q">"Time to ship this."</span></td>
+          <td class="arrow">&rarr;</td>
+          <td class="new"><span class="cmd">/ship</span> <span class="hint">Checks tests are green and that the PR closes its issue. Tests failing is the one thing it holds the line on.</span></td>
+        </tr>
+        <tr>
+          <td class="old"><span class="q">"I want to tweak CLAUDE.md / the docs."</span></td>
+          <td class="arrow">&rarr;</td>
+          <td class="new">Just ask &mdash; Claude edits it directly now <span class="hint">The hard block is gone. You review the change in the diff like any file. /autodoc keeps .codesight + docs current.</span></td>
+        </tr>
+      </table>
+    </div>
+  </section>
+
+  <section id="fixed">
+    <h2>What stopped fighting you</h2>
+    <p class="lead">The friction from the usage report is gone. You don't need to work around these anymore.</p>
+    <ul class="fixed">
+      <li><span class="tick"></span><span><b>Your imports stay put.</b> The save-formatter now only formats &mdash; it no longer strips an import or f-string prefix you added a step before the code that uses it.</span></li>
+      <li><span class="tick"></span><span><b>CLAUDE.md is editable.</b> No more pasting text by hand &mdash; Claude maintains it and you review the diff.</span></li>
+      <li><span class="tick"></span><span><b>Emoji guard only catches new ones.</b> Editing a line that already had an emoji no longer blocks the whole edit.</span></li>
+      <li><span class="tick"></span><span><b>No more false "blocked" on innocent files.</b> Files like <span class="k">ApiKeysPage.jsx</span> aren't caught by the secret-file rules anymore &mdash; only real key files are.</span></li>
+    </ul>
+  </section>
+
+  <section id="cheat">
+    <h2>Cheat sheet</h2>
+    <div class="cheat">
+      <div class="row"><span class="cmd">/flow</span><span class="d">Where am I, and what's the one next step?</span></div>
+      <div class="row"><span class="cmd">/flow start</span><span class="d">Begin a new cycle &mdash; analyze the human + agent logs for candidates.</span></div>
+      <div class="row"><span class="cmd">/flow grill</span><span class="d">Deep interview on one item until it's a real, actionable issue.</span></div>
+      <div class="row"><span class="cmd">/flow file</span><span class="d">Draft, dedupe, confirm, and file the grounded issue (under an epic if multi-part).</span></div>
+      <div class="row"><span class="cmd">/flow build</span><span class="d">Branch + test-first implementation.</span></div>
+      <div class="row"><span class="cmd">/flow review</span><span class="d">Diff vs acceptance criteria before shipping.</span></div>
+      <div class="row"><span class="cmd">/ship</span><span class="d">Validate + open the PR with <span class="k">Closes #N</span>.</span></div>
+      <div class="row"><span class="cmd">/flow done</span><span class="d">Close the loop and clear state for the next item.</span></div>
+      <div class="row"><span class="cmd">/flow next</span><span class="d">Just advance to the sensible next stage.</span></div>
+      <div class="row"><span class="cmd">/flow set k=v</span><span class="d">Manually fix state, e.g. <span class="k">/flow set issue=131</span>.</span></div>
+      <div class="row"><span class="cmd">/orient</span><span class="d">Rebuild deep working context (git + plan + flow stage).</span></div>
+      <div class="row"><span class="cmd">/autodoc</span><span class="d">Regenerate <span class="k">.codesight</span> + update changelog/status after a slice.</span></div>
+    </div>
+  </section>
+
+  <section id="start">
+    <h2>Start here</h2>
+    <div class="starter">
+      <h3>Build the habit in one cycle</h3>
+      <p class="muted">You don't learn this by reading it &mdash; you learn it by running it once. Next time you sit down:</p>
+      <ol>
+        <li>Type <b>/flow</b>. Read the one line it gives you.</li>
+        <li>Do exactly that one thing. Don't think ahead.</li>
+        <li>Type <b>/flow</b> again. Repeat until you've shipped one small issue.</li>
+      </ol>
+      <p class="note">After two or three cycles, the loop is just how you move &mdash; and the session banner keeps it in front of you so you never drift back to ad-hoc.</p>
+    </div>
+  </section>
+
+  <footer>
+    Generated for the workflow-hardening pass &middot; 2026-06-19 &middot;
+    full design record at <span class="k">docs/plans/2026-06-19-workflow-hardening-design.md</span>
+  </footer>
+
+</div>
+</body>
+</html>

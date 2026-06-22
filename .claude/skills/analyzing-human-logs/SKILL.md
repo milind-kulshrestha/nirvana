@@ -35,6 +35,13 @@ Decided by the argument:
   description). Match it to a log line if possible, then run the focused workflow
   on that single item.
 
+**In focused mode, confirm the match before grilling.** Echo which bullet you
+matched (verbatim) and that you're treating it as a single item — e.g. `Matched:
+"port. acct filter fuzzy" → one issue. Right one?`. If the selector matches
+several bullets, or none (a fresh idea), say so and confirm the interpretation
+before spending the user's time on the interview. This prevents grilling the
+wrong line.
+
 ## 1. Read the log (mandatory first step)
 
 ```bash
