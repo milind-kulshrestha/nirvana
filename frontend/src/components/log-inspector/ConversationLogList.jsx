@@ -1,12 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Search, MessageSquare, DollarSign, Wrench, Clock } from 'lucide-react';
 import useLogStore from '../../stores/logStore';
-
-function formatCost(cost) {
-  if (!cost) return '—';
-  if (cost < 0.001) return '<$0.001';
-  return `$${cost.toFixed(3)}`;
-}
+import { formatCost } from './formatCost';
 
 function formatDate(ts) {
   if (!ts) return '';
@@ -111,7 +106,7 @@ export default function ConversationLogList() {
                 </span>
                 <span className="flex items-center gap-0.5">
                   <DollarSign className="h-2.5 w-2.5" />
-                  {formatCost(c.total_cost)}
+                  {formatCost(c.total_cost, 3)}
                 </span>
                 <span>
                   {((c.total_input_tokens || 0) + (c.total_output_tokens || 0)).toLocaleString()} tok

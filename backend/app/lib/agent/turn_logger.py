@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +24,17 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 _NIRVANA_LOGS = Path.home() / ".nirvana" / "logs"
+
+
+def _default_log_dir() -> Path:
+    """Resolve the log dir, honoring NIRVANA_LOGS_DIR.
+
+    Resolved per call (not at import) so tests can redirect it to a temp dir
+    via the env var and never pollute the user's real ~/.nirvana/logs.
+    """
+    env = os.environ.get("NIRVANA_LOGS_DIR")
+    return Path(env) if env else _NIRVANA_LOGS
+
 
 # Truncation limits for compact mode
 _QUERY_LIMIT = 200
@@ -47,9 +59,12 @@ class TurnLogger:
         conversation_id: int | None,
         *,
         detailed: bool | None = None,
+        log_dir: Path | str | None = None,
     ):
         self.conversation_id = conversation_id
-        self._log_dir = _NIRVANA_LOGS
+        # Overridable so tests can point at a temp dir and never pollute the
+        # user's real ~/.nirvana/logs (issue #47).
+        self._log_dir = Path(log_dir) if log_dir is not None else _default_log_dir()
         self._log_dir.mkdir(parents=True, exist_ok=True)
 
         # Resolve detail level
@@ -103,10 +118,14 @@ class TurnLogger:
         finish_reason: str | None,
         response_text: str | None = None,
     ) -> None:
+        # Coerce defensively: a mocked LiteLLM client yields a MagicMock cost
+        # that json.dumps(default=str) would stringify and later crash the log
+        # viewer's cost.toFixed(...) (issue #47). Persist float | None only.
+        cost = _as_number_or_none(cost_usd)
         self._iterations = max(self._iterations, iteration)
         self._total_input_tokens += input_tokens
         self._total_output_tokens += output_tokens
-        self._total_cost += cost_usd or 0.0
+        self._total_cost += cost or 0.0
         if response_text:
             self._response_length = len(response_text)
 
@@ -116,7 +135,7 @@ class TurnLogger:
             "iter": iteration,
             "in_tok": input_tokens,
             "out_tok": output_tokens,
-            "cost": cost_usd,
+            "cost": cost,
             "dur_ms": duration_ms,
             "finish": finish_reason,
         }
@@ -224,9 +243,14 @@ class TurnLogger:
 # ---------------------------------------------------------------------------
 
 
-def read_log(conversation_id: int) -> list[dict]:
-    """Parse all JSONL entries for a conversation."""
-    filepath = _NIRVANA_LOGS / f"{conversation_id}.jsonl"
+def read_log(conversation_id: int, log_dir: Path | str | None = None) -> list[dict]:
+    """Parse all JSONL entries for a conversation.
+
+    Coerces each entry's ``cost`` to ``float | None`` so legacy files polluted
+    with a stringified MagicMock (issue #47) render safely downstream.
+    """
+    base = Path(log_dir) if log_dir is not None else _default_log_dir()
+    filepath = base / f"{conversation_id}.jsonl"
     if not filepath.exists():
         return []
     entries: list[dict] = []
@@ -237,12 +261,36 @@ def read_log(conversation_id: int) -> list[dict]:
                 if not line:
                     continue
                 try:
-                    entries.append(json.loads(line))
+                    entry = json.loads(line)
                 except json.JSONDecodeError:
-                    pass
+                    continue
+                if "cost" in entry:
+                    entry["cost"] = _as_number_or_none(entry["cost"])
+                entries.append(entry)
     except OSError:
         pass
     return entries
+
+
+def _as_number_or_none(value) -> float | None:
+    """Coerce a logged cost to ``float | None``, tolerating bad/legacy data.
+
+    Unlike :func:`_as_number`, an unparseable value becomes ``None`` (unknown
+    cost) rather than ``0.0`` — preserving the "no cost recorded" semantics the
+    summary/turn_end paths already encode.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    # Only parse genuine strings — arbitrary objects (e.g. a MagicMock, whose
+    # __float__ returns 1.0) must not fabricate a cost.
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    return None
 
 
 def _as_number(value) -> float:
@@ -262,11 +310,12 @@ def _as_number(value) -> float:
 
 def list_logged_conversations() -> list[dict]:
     """List all conversation IDs that have log files, with metadata."""
-    if not _NIRVANA_LOGS.exists():
+    base = _default_log_dir()
+    if not base.exists():
         return []
     results: list[dict] = []
     for path in sorted(
-        _NIRVANA_LOGS.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True
+        base.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True
     ):
         stem = path.stem
         try:

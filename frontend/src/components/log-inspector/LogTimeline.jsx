@@ -14,17 +14,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import useLogStore from '../../stores/logStore';
+import { formatCost } from './formatCost';
 
 function formatTokens(n) {
   if (!n) return '0';
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
   return String(n);
-}
-
-function formatCost(cost) {
-  if (!cost) return '—';
-  if (cost < 0.001) return '<$0.001';
-  return `$${cost.toFixed(4)}`;
 }
 
 function formatMs(ms) {
