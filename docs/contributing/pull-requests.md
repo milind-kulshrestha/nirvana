@@ -1,6 +1,8 @@
 # Pull Request Guidelines
 
-Guidelines for creating and reviewing pull requests in the Nirvana project.
+Guidelines for creating and reviewing pull requests in the Nirvana project. See
+the [engineering principles charter](./engineering-principles.md) — principle 8
+(one issue, one branch, one PR).
 
 ## Before Creating a PR
 
@@ -14,8 +16,8 @@ git rebase main
 
 ### 2. Run Tests Locally
 ```bash
-# Backend tests
-docker-compose exec backend pytest
+# Backend tests (venv, SQLite — no Docker)
+cd backend && pytest
 
 # Frontend tests  
 cd frontend && npm test

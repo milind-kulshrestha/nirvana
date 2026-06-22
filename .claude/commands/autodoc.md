@@ -1,24 +1,54 @@
 # Auto-Documentation Protocol
 
-Run automatically after completing work sessions:
+Run after completing a slice of work (typically the `review`->`ship` stretch of
+`/flow`). Keeps the docs and the machine-readable context map honest.
 
-1. **Update Project Documentation**
-   - **docs/project/changelog.md** - Add session entry with changes
-   - **docs/project/status.md** - Mark completed tasks, update progress
+## 1. Regenerate the context map (`.codesight/`)
 
-2. **Update Reference Documentation (if needed)**
-   - **docs/reference/architecture/** - New modules, architecture changes
-   - **docs/reference/external/** - New API integrations or changes
-   - **docs/getting-started/** - Setup or workflow changes
+`.codesight/` is the auto-generated source of truth CLAUDE.md tells every
+session to read first. Stale codesight = every future session starts wrong.
+Regenerate it when routes, schema, components, or the dependency graph changed:
 
-3. **Update Guides (if applicable)**
-   - **docs/guides/authentication.md** - Auth flow changes
-   - **docs/guides/database-setup.md** - Schema or migration changes
+```bash
+codesight . 2>/dev/null || npx --yes codesight . 2>/dev/null \
+  || echo "codesight CLI not found - regenerate manually (Houseofmvps/codesight)"
+```
 
-4. **Create Session Summary**
-   - What was accomplished
-   - What's next
-   - Any decisions made or trade-offs
-   - Documentation files updated
+Then sanity-check the diff: `git diff --stat .codesight/`. If routes/schema
+counts moved, that's expected; a wholesale rewrite usually means config drift -
+inspect before committing.
 
-Ask: "Should I commit these documentation updates?"
+## 2. Update project documentation
+
+- **docs/project/changelog.md** - add a dated entry: what changed and why,
+  referencing the issue/PR number (`#N`).
+- **docs/project/status.md** - mark completed tasks, update progress, move the
+  "next" pointer.
+
+## 3. Update reference documentation (only if it changed)
+
+- **docs/reference/architecture/** - new modules or architecture changes.
+- **docs/reference/external/** - new/changed API integrations.
+- **docs/getting-started/** - setup or workflow changes.
+- **docs/Harness/index.md** - any change under `app/lib/agent/`.
+
+## 4. Update guides (if applicable)
+
+- **docs/guides/authentication.md** - auth flow changes.
+- **docs/guides/database-setup.md** - schema or migration changes.
+
+## 5. Session summary
+
+- What was accomplished (link the issue/PR).
+- What's next.
+- Decisions made or trade-offs taken.
+- Documentation files touched.
+
+## Scope rule
+
+Document what *changed*, grounded in the diff - do not rewrite untouched docs or
+restate what `.codesight/` already captures. Only touch the sections above whose
+underlying code actually moved this session.
+
+Then ask: "Commit these documentation updates?" (docs commits are separate from
+feature commits.)

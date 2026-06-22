@@ -46,6 +46,26 @@ The argument is `[<conversation-ref>] [<pain-point description>]`:
 - If a pain point is given but no ref → ask which conversation, or run survey
   mode and tell the user a ref narrows it down.
 
+### Confirm scope before any heavy run (mandatory)
+
+Survey mode reads *every* conversation; focused mode reads one. Picking the
+wrong mode or the wrong conversation id wastes a long run and sends you down the
+wrong investigation. So before running the analyzer, **echo the resolved scope
+back in one line and get a yes** when there is any ambiguity:
+
+```
+Scope: FOCUSED · conversation C31 · pain point "permission window doesn't pop up". Run?
+Scope: SURVEY · all conversations since 2026-06-01. Run?
+```
+
+Confirm whenever any of these hold (otherwise just state the scope and proceed):
+- the argument has a pain point but the conversation ref is missing or guessed;
+- the id is plausibly a typo for a nearby one (you said C27 — did you mean C31?);
+- you're about to default to SURVEY because no ref was given, but the user's
+  phrasing sounds like they have one conversation in mind ("why did *that* run…").
+
+Never silently fall back from focused to survey. State the mode you're running.
+
 ## Focused workflow (single conversation + pain point)
 
 ### F1. Run the analyzer scoped to that conversation, with the timeline
