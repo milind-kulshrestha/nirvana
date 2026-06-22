@@ -1,6 +1,8 @@
 # Testing Guidelines
 
-Testing strategy and guidelines for the Nirvana project.
+Testing strategy and guidelines for the Nirvana project. Read the
+[engineering principles charter](./engineering-principles.md) first (TDD-always
+is principle 6).
 
 ## Testing Philosophy
 
@@ -23,18 +25,21 @@ tests/
 ```
 
 ### Running Tests
+Backend tests run in the repo venv against SQLite — no Docker required.
 ```bash
+# From backend/
+
 # Run all tests
-docker-compose exec backend pytest
+pytest
 
 # Run with coverage
-docker-compose exec backend pytest --cov=app
+pytest --cov=app
 
 # Run specific test file
-docker-compose exec backend pytest tests/test_auth.py
+pytest tests/test_auth.py
 
 # Run with verbose output
-docker-compose exec backend pytest -v
+pytest -v
 ```
 
 ### Test Categories
@@ -113,27 +118,28 @@ def authenticated_user(test_db):
 ```
 
 ### Mocking External APIs
+Market data comes from yfinance / SEC EDGAR and is wrapped once in
+`app/lib/market_data.py` (charter principle 3). Patch the provider, then assert
+on the envelope.
 ```python
 # tests/test_securities.py
 import pytest
 from unittest.mock import patch, MagicMock
-from app.lib.openbb import get_quote
+from app.lib.market_data import get_quote
 
-@patch('app.lib.openbb.obb.equity.price.quote')
-def test_get_quote_success(mock_quote):
-    """Test successful stock quote retrieval."""
+@patch("app.lib.market_data.yf.Ticker")
+def test_get_quote_success(mock_ticker):
+    """Test successful stock quote retrieval (returns a wrapped envelope)."""
     # Arrange
-    mock_quote.return_value = MagicMock(
-        results=[{"symbol": "AAPL", "price": 150.00}]
-    )
-    
+    mock_ticker.return_value.fast_info = {"last_price": 150.00}
+
     # Act
-    result = get_quote("AAPL")
-    
-    # Assert
-    assert result["symbol"] == "AAPL"
-    assert result["price"] == 150.00
-    mock_quote.assert_called_once_with("AAPL")
+    envelope = get_quote("AAPL")
+
+    # Assert on the envelope, not a raw dict
+    assert envelope["symbol"] == "AAPL"
+    assert envelope["data"]["price"] == 150.00
+    assert "source" in envelope
 ```
 
 ## Frontend Testing (React)
@@ -251,8 +257,8 @@ beforeEach(() => {
 
 ### Test Database Setup
 ```python
-# Use separate test database
-TEST_DATABASE_URL = "postgresql://user:password@localhost:5432/test_watchlist"
+# Tests use SQLite (in-memory or a temp file), matching single-user mode.
+TEST_DATABASE_URL = "sqlite:///./test.db"
 
 # Reset database between tests
 @pytest.fixture(autouse=True)
@@ -264,8 +270,10 @@ def reset_db():
 ```
 
 ### Migration Testing
+Migrations apply to cloud (Postgres) mode only; SQLite single-user mode
+auto-creates tables. Test them in a cloud-mode container:
 ```bash
-# Test migrations up and down
+# Test migrations up and down (cloud mode)
 docker-compose exec backend alembic upgrade head
 docker-compose exec backend alembic downgrade base
 docker-compose exec backend alembic upgrade head
@@ -287,8 +295,8 @@ jobs:
       - uses: actions/checkout@v2
       - name: Run backend tests
         run: |
-          docker-compose up -d db
-          docker-compose run backend pytest --cov=app
+          pip install -r backend/requirements.txt
+          cd backend && pytest --cov=app
           
   frontend-tests:
     runs-on: ubuntu-latest
@@ -332,7 +340,7 @@ jobs:
 ### Common Issues
 ```bash
 # Database connection issues
-docker-compose exec backend pytest -v --tb=short
+pytest -v --tb=short
 
 # Frontend test timeouts
 npm test -- --verbose --detectOpenHandles

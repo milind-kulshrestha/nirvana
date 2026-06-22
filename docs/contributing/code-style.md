@@ -1,6 +1,8 @@
 # Code Style Guide
 
-Coding conventions and style guidelines for the Nirvana project.
+Coding conventions and style guidelines for the Nirvana project. Read the
+[engineering principles charter](./engineering-principles.md) first — this guide
+assumes it.
 
 ## General Principles
 
@@ -13,9 +15,10 @@ Coding conventions and style guidelines for the Nirvana project.
 
 ### Code Style
 - Follow **PEP 8** style guidelines
-- Use **Black** for code formatting
+- Use **`ruff format`** for code formatting (the PostToolUse save-hook runs it;
+  no `ruff check --fix` on save)
 - Use **type hints** for all function parameters and return values
-- Maximum line length: **88 characters** (Black default)
+- Maximum line length: **88 characters** (`ruff` default)
 
 ### Naming Conventions
 ```python
@@ -64,10 +67,11 @@ except Exception as e:
 ## Frontend (React/JavaScript)
 
 ### Code Style
-- Use **Prettier** for code formatting
-- Use **ESLint** for linting
+- Use **ESLint** with `--fix` for formatting + linting (the PostToolUse
+  save-hook runs `eslint --fix`)
 - Prefer **functional components** with hooks
-- Use **TypeScript** for type safety (when applicable)
+- Write **plain JSX** (`.jsx`) — the frontend is JavaScript, not typed
+- Use the `@/` path alias for `frontend/src/` imports (see `vite.config.js`)
 
 ### Naming Conventions
 ```javascript
@@ -81,7 +85,7 @@ const getUserData = async () => {}
 
 // Constants: UPPER_SNAKE_CASE
 const MAX_RETRY_ATTEMPTS = 3
-const API_BASE_URL = "http://localhost:8000"
+const API_BASE_URL = "http://localhost:6900"  // single-user backend port
 
 // Files: kebab-case
 user-profile.jsx
@@ -125,7 +129,12 @@ export default ComponentName
 - Use **useState** for local component state
 - Keep state as close to where it's used as possible
 
-## Database (PostgreSQL)
+## Database (SQLite-first dual-mode)
+
+The app runs on **SQLite by default** (single-user, `~/.nirvana/nirvana.db`,
+auto-created) and on Postgres in cloud mode. Code paths must work in both —
+gate SQLite-only logic on `settings.is_sqlite` (`app/config.py:47`). See
+charter principle 1.
 
 ### Schema Design
 - Use **snake_case** for table and column names
@@ -134,8 +143,10 @@ export default ComponentName
 - Add appropriate indexes for query performance
 
 ### Migration Guidelines
+Migrations apply to **cloud (Postgres) mode only** — SQLite single-user mode
+auto-creates tables and runs no migrations.
 ```python
-# Always use descriptive migration messages
+# Cloud mode only. Always use descriptive migration messages.
 alembic revision --autogenerate -m "add_user_preferences_table"
 
 # Include both upgrade and downgrade operations
@@ -152,19 +163,18 @@ def downgrade():
 
 ### Backend Tests
 ```python
-# Use pytest for testing
-# Test files: test_*.py
-# Test functions: test_*
+# Use pytest for testing (venv `pytest`, SQLite). Test files: test_*.py,
+# test functions: test_*. Mutations run through the permission pipeline and
+# record a StateLog entry (charter principle 4) — assert on both.
 
-def test_create_user():
-    # Arrange
-    user_data = {"email": "test@example.com"}
-    
-    # Act
-    result = create_user(user_data)
-    
-    # Assert
-    assert result.email == "test@example.com"
+def test_add_to_watchlist_records_state_log(db_session, watchlist):
+    # Arrange / Act
+    result = add_to_watchlist(db_session, watchlist.id, symbol="AAPL")
+
+    # Assert the mutation + its audit trail
+    assert result.symbol == "AAPL"
+    log = db_session.query(StateLog).order_by(StateLog.id.desc()).first()
+    assert log.action == "add_to_watchlist"
 ```
 
 ### Frontend Tests
@@ -185,19 +195,22 @@ test('renders user profile', () => {
 
 ### Code Comments
 ```python
-# Use docstrings for functions and classes
-def get_stock_quote(symbol: str) -> dict:
+# Use docstrings for functions and classes. Market data comes from
+# yfinance / SEC EDGAR and is wrapped once in lib/market_data.py — callers
+# consume the envelope (see charter principle 3).
+def get_quote(symbol: str) -> dict:
     """
-    Fetch current stock quote from OpenBB.
-    
+    Fetch a current stock quote via the market-data orchestrator.
+
     Args:
         symbol: Stock ticker symbol (e.g., 'AAPL')
-        
+
     Returns:
-        Dictionary containing quote data
-        
+        A market-data envelope (data + source + ttl), already wrapped by
+        ``lib/market_data.py``. Never call ``wrap_market_result`` yourself.
+
     Raises:
-        HTTPException: If symbol not found or API error
+        HTTPException: If symbol not found or the provider errors.
     """
 ```
 

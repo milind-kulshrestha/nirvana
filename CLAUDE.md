@@ -17,6 +17,30 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Also read `.codesight/wiki/index.md` for topic-specific navigation (auth, chat, database, etc.).
 
+## Workflow — the loop (run `/flow`)
+
+Every change rides one loop. When you're unsure what to do next, run `/flow`: it
+tracks the current stage in `.nirvana-flow.json` and names the single next
+action. The SessionStart banner surfaces the active stage at the top of every
+session, so the workflow stays in view even after a `/clear`.
+
+```
+use the app
+  → /flow start   intake — analyze logs (human Issue Log + agent turn logs)
+  → grill         deep interview on ONE item; never file from a raw note
+  → file          grounded GitHub issue, under an epic when it's multi-part
+  → build         branch + TDD: failing regression test → green → refactor
+  → review        diff vs the issue's acceptance criteria
+  → /ship         tests green + issue linked → PR → merge → /flow done
+```
+
+Don't skip the grill: a terse log line or one-liner is an input to a
+conversation, not an issue body. Intake + grilling live in the
+`analyzing-human-logs` / `analyzing-agent-logs` skills; they ground every claim
+in `path:line` and stop for your approval before creating anything
+outward-facing. `/flow` is the conductor — it routes to these skills, never
+reimplements them.
+
 ## Project Overview
 
 Native desktop investment-research workspace with live market data and an AI agent that runs analytics, edits app state, and pins artifacts. The agent is the primary interface; pages (Watchlists, Portfolio, ETF, Discover) are dashboards the agent can read from and write to.
@@ -113,6 +137,15 @@ For the full file/component/library inventory, see `.codesight/CODESIGHT.md`.
 
 ## Documentation
 
+- **Engineering charter:** `docs/contributing/engineering-principles.md` — the
+  cross-cutting principles every layer inherits (dual-mode, envelope wrapping,
+  permission pipeline, config resolution, TDD, theme tokens). Read before
+  writing code.
+- **Contributing guides:** `docs/contributing/` — `code-style.md`,
+  `testing.md`, `pull-requests.md`, and `_TEMPLATE.md` (layout for per-layer
+  guides). Per-layer guides land here as the standards epic builds out:
+  backend/API (#51), DB/migrations (#52), UI (#53), agent tools (#54),
+  storage (#55).
 - **Agent harness:** `docs/Harness/index.md` — read before touching `app/lib/agent/`
 - **Active plans:** `docs/plans/`
 - **Design guide:** `docs/design/DESIGN_GUIDE.md`
@@ -123,6 +156,31 @@ For the full file/component/library inventory, see `.codesight/CODESIGHT.md`.
 - **Mutations** → permission pipeline + `StateLog` entry. Destructive/external actions require `Ask`.
 - **Tests** → Vitest + `happy-dom` (frontend, `*.test.js`); pytest + SQLite (backend, `backend/tests/test_*.py`). No Docker required.
 - **Path alias** → `@/` = `frontend/src/` (vite.config.js).
+
+### Development workflow
+
+- **TDD, always.** Write a failing test first (RED), implement to pass (GREEN),
+  then refactor. For a bug, the first move is a failing regression test that
+  reproduces it, so the same failure class can't silently return. All tests pass
+  before committing; commit each tested slice as you go so an interruption never
+  loses verified work.
+- **Issue-grounded fixes.** When a fix originates from a log or telemetry, open
+  the code and root-cause it *before* filing or implementing. Cite `path:line`;
+  do not trust a note's description of current behaviour over what the code shows.
+- **One issue, one branch, one PR.** Keep the diff scoped to the linked issue;
+  no "while I'm here" extras. `/ship` checks tests-green and the `Closes #N` link.
+
+### Editing / formatting gotchas
+
+- The PostToolUse formatter runs `ruff format` only (no `ruff check --fix`) for
+  Python, and eslint `--fix` for JS. It no longer strips just-added imports or
+  f-string prefixes — unused-import / lint cleanup is a test/CI concern, not a
+  save-hook concern. You can still add an import in the same edit as its first use.
+- The emoji guard blocks only NET-NEW emoji introduced by an edit; pre-existing
+  emoji carried through a diff are fine. Keep code and commits emoji-free anyway.
+- CLAUDE.md is editable by Claude (the old hard-block hook was removed). Treat
+  edits to it as high-stakes: propose the change, keep it terse, and let the user
+  review it in the diff like any other file.
 
 ### Hard rules
 
