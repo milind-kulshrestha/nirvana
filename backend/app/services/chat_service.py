@@ -283,24 +283,34 @@ class ChatService:
 
         executor = ActionExecutor(self.db, self.user_id)
         exec_result = await executor.execute(action_id)
+        action_errored = "error" in exec_result
 
-        if "error" in exec_result:
-            yield {"type": "error", "message": exec_result["error"]}
-            return
-
-        # Tell the frontend the action landed so it can refetch affected stores.
-        # ``resources`` is authoritative — declared by the tool (GH #22), not
-        # inferred from the action_type string on the client.
+        # Tell the frontend the action resolved so it can drop the confirm chip
+        # (on success *or* failure) and refetch affected stores. ``resources`` is
+        # authoritative — declared by the tool (GH #22), not inferred client-side.
         from app.lib.agent.builtin_tools import resources_for_tool
 
-        yield {
-            "type": "action_executed",
-            "action_id": action_id,
-            "action_type": action_type,
-            "resources": resources_for_tool(action_type),
-            "conversation_id": conversation_id,
-            "result": exec_result.get("result"),
-        }
+        if action_errored:
+            # The confirmed tool failed. Signal the failure (clears the chip +
+            # surfaces the error in the UI) and feed it back to the agent below,
+            # rather than dead-ending so the user is left with a stuck card and
+            # the agent never reacts (GH #28).
+            yield {
+                "type": "action_failed",
+                "action_id": action_id,
+                "action_type": action_type,
+                "conversation_id": conversation_id,
+                "message": exec_result["error"],
+            }
+        else:
+            yield {
+                "type": "action_executed",
+                "action_id": action_id,
+                "action_type": action_type,
+                "resources": resources_for_tool(action_type),
+                "conversation_id": conversation_id,
+                "result": exec_result.get("result"),
+            }
 
         if not conversation_id:
             # No conversation to resume into (defensive). The mutation is done.
@@ -332,7 +342,11 @@ class ChatService:
         resume_context = {
             "tool_name": action_type,
             "tool_input": tool_input,
-            "result": exec_result.get("result"),
+            # On failure, hand the agent the tool error (not a success result) so
+            # it can apologize / retry / replan instead of dead-ending (GH #28).
+            "result": json.dumps({"error": exec_result["error"]})
+            if action_errored
+            else exec_result.get("result"),
         }
 
         full_response = ""

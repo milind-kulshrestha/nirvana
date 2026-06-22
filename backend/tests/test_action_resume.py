@@ -257,9 +257,15 @@ async def test_resume_add_to_watchlist_routes_to_tool_not_legacy_handler(
 
 
 @pytest.mark.asyncio
-async def test_resume_tool_error_is_not_reported_as_success(db, tmp_path, monkeypatch):
-    """A tool that returns ToolResult(error=...) must reject the action and yield
-    an error event — not log a StateLog success and resume the agent."""
+async def test_resume_tool_error_feeds_failure_back_to_agent(db, tmp_path, monkeypatch):
+    """A confirmed action whose tool errors must not dead-end (GH #28).
+
+    Instead of yielding a bare ``error`` and returning, ``resume_after_action``
+    emits ``action_failed`` (so the UI clears the chip and surfaces the error)
+    AND re-enters the harness with the tool error fed in as the result, so the
+    agent can react (apologize, retry, propose an alternative). No StateLog
+    success is recorded — the mutation never happened.
+    """
     monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / ".nirvana").mkdir()
 
@@ -282,13 +288,54 @@ async def test_resume_tool_error_is_not_reported_as_success(db, tmp_path, monkey
     db.commit()
     db.refresh(action)
 
-    service = ChatService(db, user_id=1)
-    events = [e async for e in service.resume_after_action(action.id)]
+    # The service makes follow-up LLM calls (memory extraction) after the resume
+    # turn, so capture every call's messages, not just the last.
+    calls = []
 
-    assert events == [{"type": "error", "message": "Watchlist not found"}]
+    async def fake_acompletion(**kwargs):
+        calls.append(kwargs["messages"])
+
+        async def _gen():
+            yield _make_chunk(
+                content="That watchlist doesn't exist — want me to create it?"
+            )
+            yield _make_chunk(finish_reason="stop")
+            yield _make_usage_chunk()
+
+        return _gen()
+
+    service = ChatService(db, user_id=1)
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        events = [e async for e in service.resume_after_action(action.id)]
+
+    types = [e["type"] for e in events]
+
+    # 1. The failure is signalled to the frontend (clears the chip, shows error).
+    assert "action_failed" in types
+    failed = next(e for e in events if e["type"] == "action_failed")
+    assert failed["action_id"] == action.id
+    assert failed["action_type"] == "add_to_watchlist"
+    assert failed["message"] == "Watchlist not found"
+
+    # 2. No bare dead-end error event.
+    assert "error" not in types
+
+    # 3. The agent re-entered and produced a continuation.
+    assert "done" in types
+    assert any(e["type"] == "token" for e in events)
+
+    # 4. The tool error was fed into the resumed prompt so the agent could react.
+    all_prompt_text = " ".join(
+        str(m.get("content", "")) for messages in calls for m in messages
+    )
+    assert "Watchlist not found" in all_prompt_text
+
+    # 5. No StateLog success; the mutation never happened.
+    assert db.query(StateLog).filter(StateLog.user_id == 1).count() == 0
     db.refresh(action)
     assert action.status == "rejected"
-    assert db.query(StateLog).filter(StateLog.user_id == 1).count() == 0
 
 
 @pytest.mark.asyncio
