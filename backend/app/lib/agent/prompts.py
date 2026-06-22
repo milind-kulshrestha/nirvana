@@ -2,6 +2,7 @@
 
 Matches Dexter's buildSystemPrompt / buildIterationPrompt architecture.
 """
+
 from datetime import date
 
 # Rich tool descriptions injected into the system prompt.
@@ -101,8 +102,7 @@ TOOL_PROSE: dict[str, str] = {
     "create_watchlist": (
         "Creates a new watchlist with the given name. "
         "Use this when the user asks to create, make, or start a new watchlist. "
-        "Watchlist names should be descriptive (e.g., 'Tech Stocks', 'Dividend Portfolio'). "
-        "Maximum 10 watchlists per user."
+        "Watchlist names should be descriptive (e.g., 'Tech Stocks', 'Dividend Portfolio')."
     ),
     "add_to_watchlist": (
         "Adds a stock symbol to an existing watchlist. "
@@ -343,9 +343,7 @@ def session_layer(
 
     # --- Session summary ---
     if session_summary:
-        parts.append(
-            "## Session Summary\n\n" + session_summary
-        )
+        parts.append("## Session Summary\n\n" + session_summary)
 
     return "\n\n".join(parts)
 
@@ -369,9 +367,13 @@ def build_system_prompt(
 
     Concatenates the stable system layer with the per-session layer.
     """
-    return system_layer() + "\n\n" + session_layer(
-        memory_facts=memory_facts,
-        available_skills=available_skills,
+    return (
+        system_layer()
+        + "\n\n"
+        + session_layer(
+            memory_facts=memory_facts,
+            available_skills=available_skills,
+        )
     )
 
 

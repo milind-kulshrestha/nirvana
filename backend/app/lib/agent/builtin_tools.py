@@ -385,13 +385,9 @@ async def handle_create_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
         wl = existing
         status = "exists"
     else:
-        existing_count = (
-            ctx.db.query(func.count(Watchlist.id))
-            .filter(Watchlist.user_id == ctx.user_id)
-            .scalar()
-        )
-        if existing_count >= 10:
-            return ToolResult(error="Maximum watchlist limit (10) reached")
+        # No watchlist-count cap: it lived only here (not the REST route), so an
+        # Ask-gated create at the limit failed at execute time and the pending
+        # action was silently marked ``rejected`` (GH #28).
         wl = Watchlist(name=name, user_id=ctx.user_id)
         ctx.db.add(wl)
         ctx.db.commit()

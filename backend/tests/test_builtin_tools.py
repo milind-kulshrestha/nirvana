@@ -221,6 +221,39 @@ async def test_create_watchlist_seeds_optional_symbols():
     session.close()
 
 
+@pytest.mark.asyncio
+async def test_create_watchlist_has_no_count_cap():
+    """Creating beyond the old 10-watchlist limit must succeed (GH #28).
+
+    The cap lived only in the agent tool (not the REST route), so an Ask-gated
+    create at the limit returned an error at execute time → the pending action
+    was marked ``rejected`` and the user saw a silently stuck confirm chip.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.database import Base
+    from app.models.user import User
+    from app.models.watchlist import Watchlist
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    session.add(User(id=1, email="t@t.com", password_hash="x"))
+    # Already at the old cap of 10 watchlists.
+    for n in range(10):
+        session.add(Watchlist(user_id=1, name=f"List {n}"))
+    session.commit()
+
+    reg = build_builtin_registry()
+    local_ctx = ToolContext(db=session, user_id=1, conversation_id=1)
+    result = await reg.get("create_watchlist").handler({"name": "Eleventh"}, local_ctx)
+
+    assert not result.is_error
+    assert result.output["status"] == "created"
+    assert session.query(Watchlist).filter(Watchlist.user_id == 1).count() == 11
+    session.close()
+
+
 def test_etf_tools_in_registry():
     reg = build_builtin_registry()
     for name in (
