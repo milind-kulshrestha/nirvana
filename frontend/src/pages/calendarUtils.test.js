@@ -6,6 +6,9 @@ import {
   filterEvents,
   monthMatrix,
   weekDays,
+  nextEarnings,
+  earningsThisWeek,
+  formatStaleness,
 } from './calendarUtils';
 
 const ev = (over) => ({
@@ -102,5 +105,92 @@ describe('weekDays', () => {
     const days = weekDays(new Date(2026, 5, 17)); // Wed Jun 17 2026
     expect(days).toHaveLength(7);
     expect(days.map((d) => d.iso)).toContain('2026-06-17');
+  });
+});
+
+const earn = (over) => ({
+  id: 1,
+  type: 'earnings',
+  title: 'AAPL Q3',
+  date: '2026-06-25',
+  time: 'AMC',
+  ticker: 'AAPL',
+  importance: 'medium',
+  source: 'nasdaq',
+  meta: null,
+  ...over,
+});
+
+describe('nextEarnings', () => {
+  const now = new Date('2026-06-22T12:00:00Z'); // Mon Jun 22 2026
+
+  it('returns the earliest future earnings with session + day countdown', () => {
+    const events = [
+      earn({ date: '2026-09-10', time: 'BMO' }),
+      earn({ date: '2026-06-25', time: 'AMC' }),
+    ];
+    const result = nextEarnings(events, { now });
+    expect(result).toEqual({ date: '2026-06-25', session: 'AMC', daysUntil: 3 });
+  });
+
+  it('returns null when there are no earnings events (absent path)', () => {
+    const events = [
+      { type: 'dividend', date: '2026-06-25', ticker: 'AAPL', time: null },
+    ];
+    expect(nextEarnings(events, { now })).toBeNull();
+  });
+
+  it('ignores earnings dates in the past', () => {
+    const events = [earn({ date: '2026-06-01' }), earn({ date: '2026-07-15' })];
+    expect(nextEarnings(events, { now }).date).toBe('2026-07-15');
+  });
+
+  it('reports daysUntil 0 for an earnings date today', () => {
+    const events = [earn({ date: '2026-06-22' })];
+    expect(nextEarnings(events, { now }).daysUntil).toBe(0);
+  });
+});
+
+describe('earningsThisWeek', () => {
+  const now = new Date('2026-06-22T12:00:00Z'); // Mon Jun 22 2026
+
+  it('lists watchlist-ticker earnings reporting in the next 7 days, sorted by date', () => {
+    const events = [
+      earn({ ticker: 'NVDA', date: '2026-06-26' }),
+      earn({ ticker: 'AAPL', date: '2026-06-24' }),
+      earn({ ticker: 'TSLA', date: '2026-06-25' }), // not in watchlist
+      earn({ ticker: 'AAPL', date: '2026-07-30' }), // outside 7-day window
+    ];
+    const result = earningsThisWeek(events, ['AAPL', 'NVDA'], { now });
+    expect(result.map((e) => e.ticker)).toEqual(['AAPL', 'NVDA']);
+  });
+
+  it('matches watchlist tickers case-insensitively', () => {
+    const events = [earn({ ticker: 'AAPL', date: '2026-06-24' })];
+    expect(earningsThisWeek(events, ['aapl'], { now })).toHaveLength(1);
+  });
+
+  it('returns an empty list when no watchlist tickers report this week', () => {
+    const events = [earn({ ticker: 'AAPL', date: '2026-06-24' })];
+    expect(earningsThisWeek(events, ['NVDA'], { now })).toEqual([]);
+  });
+});
+
+describe('formatStaleness', () => {
+  const now = new Date('2026-06-22T12:00:00Z');
+
+  it('returns null for a missing timestamp', () => {
+    expect(formatStaleness(null, { now })).toBeNull();
+  });
+
+  it('reports a fresh refresh as not stale with a relative label', () => {
+    const result = formatStaleness('2026-06-22T10:00:00Z', { now });
+    expect(result.stale).toBe(false);
+    expect(result.label).toMatch(/ago/);
+  });
+
+  it('flags a refresh older than the daily window as stale', () => {
+    const result = formatStaleness('2026-06-20T10:00:00Z', { now });
+    expect(result.stale).toBe(true);
   });
 });

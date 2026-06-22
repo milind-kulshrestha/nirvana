@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { CalendarClock } from 'lucide-react';
 import {
   BarChart,
   Bar,
@@ -8,6 +10,71 @@ import {
   ResponsiveContainer,
   Cell,
 } from 'recharts';
+
+import { API_BASE } from '../config';
+import { nextEarnings, isoDate } from '../pages/calendarUtils';
+
+/** "in 3 days" / "Tomorrow" / "Today" countdown copy for the next report. */
+function countdownLabel(daysUntil) {
+  if (daysUntil <= 0) return 'Today';
+  if (daysUntil === 1) return 'Tomorrow';
+  return `in ${daysUntil} days`;
+}
+
+/**
+ * Upcoming-earnings header for the watchlist earnings tab. Fetches the ticker's
+ * next earnings event from the calendar API and renders date + session +
+ * countdown. Renders nothing when no symbol or no upcoming report (graceful).
+ */
+function NextEarnings({ symbol }) {
+  const [next, setNext] = useState(null);
+
+  useEffect(() => {
+    if (!symbol) return;
+    let cancelled = false;
+    const from = isoDate(new Date());
+    fetch(
+      `${API_BASE}/api/calendar/events?type=earnings&ticker=${encodeURIComponent(symbol)}&from=${from}`,
+      { credentials: 'include' },
+    )
+      .then((res) => (res.ok ? res.json() : { events: [] }))
+      .then((data) => {
+        if (!cancelled) setNext(nextEarnings(data.events || []));
+      })
+      .catch(() => {
+        if (!cancelled) setNext(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [symbol]);
+
+  if (!next) return null;
+
+  const dateLabel = new Date(`${next.date}T00:00:00`).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-3">
+      <CalendarClock className="h-4 w-4 text-primary" strokeWidth={1.75} />
+      <span className="text-xs uppercase tracking-wide text-muted-foreground">
+        Next report
+      </span>
+      <span className="text-sm font-medium text-foreground">{dateLabel}</span>
+      {next.session && (
+        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">
+          {next.session}
+        </span>
+      )}
+      <span className="text-xs text-muted-foreground">
+        {countdownLabel(next.daysUntil)}
+      </span>
+    </div>
+  );
+}
 
 function formatLargeNumber(value) {
   if (value == null) return '—';
@@ -58,11 +125,14 @@ function CustomTooltip({ active, payload, label }) {
   );
 }
 
-export default function Earnings({ data }) {
+export default function Earnings({ data, symbol }) {
   if (!data || (!data.quarterly?.length && !data.forward?.length)) {
     return (
-      <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-        No earnings data available
+      <div className="space-y-4">
+        <NextEarnings symbol={symbol} />
+        <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
+          No earnings data available
+        </div>
       </div>
     );
   }
@@ -78,6 +148,8 @@ export default function Earnings({ data }) {
 
   return (
     <div className="space-y-4">
+      <NextEarnings symbol={symbol} />
+
       {/* EPS Bar Chart */}
       {chartData.length > 0 && (
         <div className="bg-card rounded-lg p-4">

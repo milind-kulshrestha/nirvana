@@ -116,3 +116,70 @@ export function weekDays(date) {
   }
   return days;
 }
+
+const MS_PER_DAY = 86_400_000;
+
+/** Whole-day difference between two ISO dates (`to - from`), calendar-aligned. */
+function dayDiff(fromIso, toIso) {
+  const from = new Date(`${fromIso}T00:00:00`);
+  const to = new Date(`${toIso}T00:00:00`);
+  return Math.round((to - from) / MS_PER_DAY);
+}
+
+/**
+ * Next upcoming earnings event from a list (already ticker-scoped by the caller).
+ * Returns the earliest earnings on/after `now`'s date as
+ * `{ date, session, daysUntil }`, or `null` when none are upcoming.
+ */
+export function nextEarnings(events, { now = new Date() } = {}) {
+  const today = isoDate(now);
+  const upcoming = events
+    .filter((e) => e.type === 'earnings' && e.date && e.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (upcoming.length === 0) return null;
+  const e = upcoming[0];
+  return { date: e.date, session: e.time ?? null, daysUntil: dayDiff(today, e.date) };
+}
+
+/**
+ * Earnings for the given watchlist tickers reporting within the next 7 days,
+ * sorted by date. `tickers` matches case-insensitively.
+ */
+export function earningsThisWeek(events, tickers = [], { now = new Date() } = {}) {
+  const today = isoDate(now);
+  const end = isoDate(new Date(now.getTime() + 7 * MS_PER_DAY));
+  const wanted = new Set(tickers.map((t) => t.toUpperCase()));
+  return events
+    .filter(
+      (e) =>
+        e.type === 'earnings' &&
+        e.ticker &&
+        wanted.has(e.ticker.toUpperCase()) &&
+        e.date >= today &&
+        e.date <= end,
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * Relative-time staleness label for `meta.last_refreshed`. Returns
+ * `{ label, stale }` (e.g. "Updated 2h ago"), or `null` when the timestamp is
+ * missing. `stale` flips true once data is older than the daily refresh window.
+ */
+export function formatStaleness(
+  lastRefreshed,
+  { now = new Date(), staleAfterHours = 24 } = {},
+) {
+  if (!lastRefreshed) return null;
+  const then = new Date(lastRefreshed);
+  const minutes = Math.max(0, Math.round((now - then) / 60_000));
+  let rel;
+  if (minutes < 1) rel = 'just now';
+  else if (minutes < 60) rel = `${minutes}m ago`;
+  else if (minutes < 60 * 24) rel = `${Math.floor(minutes / 60)}h ago`;
+  else rel = `${Math.floor(minutes / (60 * 24))}d ago`;
+  return {
+    label: minutes < 1 ? rel : `Updated ${rel}`,
+    stale: minutes >= staleAfterHours * 60,
+  };
+}

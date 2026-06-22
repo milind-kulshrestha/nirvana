@@ -579,7 +579,7 @@ export default function WatchlistsNew() {
               );
             }
             if (activeTab === 'fundamentals') return <Fundamentals data={data} />;
-            if (activeTab === 'earnings') return <Earnings data={data} />;
+            if (activeTab === 'earnings') return <Earnings data={data} symbol={s.symbol} />;
             if (activeTab === 'insiders') return <InsiderTrades data={data} />;
             return null;
           })()}
