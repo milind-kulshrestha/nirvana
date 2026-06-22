@@ -27,6 +27,7 @@ import {
   Briefcase,
   PieChart,
   Compass,
+  CalendarDays,
   Bot,
   Sparkles,
   FileText,
@@ -46,6 +47,7 @@ const DASHBOARDS = [
   { label: 'Watchlists', path: '/watchlists', icon: BarChart3 },
   { label: 'Portfolio', path: '/portfolio', icon: Briefcase },
   { label: 'ETF', path: '/etf', icon: PieChart },
+  { label: 'Calendar', path: '/calendar', icon: CalendarDays },
   { label: 'Discover', path: '/discover', icon: Compass },
   { label: 'Logs', path: '/logs', icon: ScrollText },
 ];
