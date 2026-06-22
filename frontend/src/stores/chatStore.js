@@ -396,6 +396,18 @@ const useChatStore = create((set, get) => ({
         });
         break;
 
+      case 'action_failed':
+        // The confirmed action's tool errored server-side (GH #28). Drop the
+        // chip so the card can't hang, and surface the error. The agent's
+        // reactive continuation streams in as normal token/done events.
+        set((s) => ({
+          pendingActions: s.pendingActions.filter(
+            (a) => a.id !== event.action_id
+          ),
+          error: event.message,
+        }));
+        break;
+
       case 'done':
         if (event.conversation_id) {
           set({ currentConversationId: event.conversation_id });

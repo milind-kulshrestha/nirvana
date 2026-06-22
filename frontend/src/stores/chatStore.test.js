@@ -300,6 +300,45 @@ describe('chatStore confirmAction resume (GH #19)', () => {
     expect(seen.length).toBe(1);
     expect(seen[0].resources).toContain('watchlists');
   });
+
+  it('clears the chip and surfaces the error when the confirmed action fails (GH #28)', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [{ id: 13, action_type: 'add_to_watchlist' }],
+      messages: [],
+      error: null,
+    });
+
+    globalThis.fetch = vi.fn((url) =>
+      String(url).includes('/confirm/stream')
+        ? Promise.resolve(
+            sseResponse([
+              {
+                type: 'action_failed',
+                action_id: 13,
+                action_type: 'add_to_watchlist',
+                message: 'Watchlist not found',
+              },
+              { type: 'token', content: "That list doesn't exist — " },
+              { type: 'token', content: 'want me to create it?' },
+              { type: 'done', conversation_id: 4 },
+            ])
+          )
+        : Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
+    );
+
+    const ok = await useChatStore.getState().confirmAction(13);
+    expect(ok).toBe(true);
+
+    const s = useChatStore.getState();
+    // The stuck chip is dropped even though the action failed.
+    expect(s.pendingActions.find((a) => a.id === 13)).toBeUndefined();
+    // The tool error is surfaced to the user.
+    expect(s.error).toBe('Watchlist not found');
+    // The agent's reactive continuation still streamed.
+    const assistant = s.messages.find((m) => m.role === 'assistant');
+    expect(assistant.content).toBe("That list doesn't exist — want me to create it?");
+  });
 });
 
 describe('chatStore action_executed resource refresh (GH #22)', () => {
