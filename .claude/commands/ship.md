@@ -12,6 +12,11 @@ issue, ask which issue this PR closes (a PR should close one). These are
 **soft gates** — surface anything missing and proceed once the user confirms;
 never hard-block.
 
+If `.nirvana-flow.json` carries a `reviewed` field, surface it and treat its
+checks (acceptance criteria, debug-artifacts/secrets, scope) as already done —
+do not re-derive them from scratch in the steps below. If it's empty or null,
+note that `/flow review` was skipped and proceed anyway (soft gate).
+
 ## Step 1 — Pre-flight validation
 - Run the test suite. If tests fail, STOP and report failures. (Green tests are
   the one precondition worth holding the line on.)
@@ -54,6 +59,9 @@ tracked issue automatically.
 If diff exceeds 500 lines, suggest how to split into smaller PRs.
 
 ## Step 5 — Final checklist
+When `.nirvana-flow.json` has a `reviewed` field, the acceptance-criteria,
+debug-artifact, secrets, and scope rows come from it — confirm against that
+record rather than re-deriving; only re-check from scratch if it's absent.
 - [ ] Tests pass
 - [ ] No debug artifacts
 - [ ] No secrets committed

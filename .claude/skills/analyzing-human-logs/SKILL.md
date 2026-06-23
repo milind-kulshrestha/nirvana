@@ -86,11 +86,20 @@ paper over it.
 
 ## 3. Draft the issue(s)
 
-Write a real issue body from the grilling:
+Write a real issue body from the grilling. The body is a REQUIRED schema —
+every section below must be present (mirrors how #28 is structured):
 
 - **Title** — specific and action-oriented (not the raw bullet).
-- **Body** — problem statement, repro/expected-vs-actual *or* feature rationale,
-  acceptance criteria as a checklist, and `path:line` references where known.
+- **Body** — these named sections, all required:
+  - A problem/symptom statement (and repro/expected-vs-actual *or* feature
+    rationale).
+  - A `## Root cause (path:line)` section with at least one `path:line`
+    citation grounding current behavior. This is non-optional: if grilling
+    could not produce a `path:line`, grounding is incomplete — go back and
+    ground it (open the code, cite the line), do not file.
+  - A `## Acceptance criteria` checklist of `- [ ]` items that are concrete
+    and checkable. An issue without an acceptance checklist is not ready to
+    file.
 - **Label** — a sensible one (`bug`, `enhancement`, `agent`, …).
 - If the bullet was really N issues, draft N separate issues and say so.
 
@@ -139,5 +148,8 @@ If the user declined log writeback for this session, skip silently.
 - Asserting current app behavior from the bullet alone → open the code, cite
   `path:line`.
 - One cramped bullet filed as one vague issue → split it into the real issues.
+- Filing an issue with no `## Acceptance criteria` checklist, or with no
+  `path:line` grounding the current behavior → stop; the build/review/ship
+  stages downstream depend on both.
 - Editing `Issue Log.md` before filing, or without the user's ok → writeback is
   step 6 and confirmation-gated; only ever touch the one handled line.

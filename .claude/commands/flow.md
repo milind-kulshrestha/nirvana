@@ -48,6 +48,7 @@ personal working state). You own that file; `/flow` reads and writes it.
   "epic":    29,             // parent epic number, or null
   "branch":  "fix/...",      // working branch, or null
   "next":    "one imperative sentence — the single next action",
+  "reviewed": "criteria 1-3 met; no debug artifacts; scope matches #N", // review outcome, or null
   "updated": "2026-06-19T10:24:00Z"
 }
 ```
@@ -95,7 +96,11 @@ Set `stage:"filed"`, `issue:` the new number, then advance to **building**.
 ### `/flow review` — self-review before shipping
 Diff vs the issue's acceptance criteria. Optionally
 `Skill(superpowers:requesting-code-review)`. Confirm no debug artifacts, no
-secrets, scope matches the issue. Set `stage:"review"`, then **ship**.
+secrets, scope matches the issue. WRITE the outcome to the `reviewed` field of
+`.nirvana-flow.json` — one terse line: which criteria are met, the
+artifacts/secrets check, and scope confirmation. That line is the durable
+handoff `/ship` reads instead of re-deriving the checks. Set `stage:"review"`,
+then **ship**.
 
 ### `/flow ship` — open the PR
 Run the `/ship` command. It re-runs tests, verifies the issue link and clean
