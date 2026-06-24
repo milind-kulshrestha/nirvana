@@ -60,7 +60,7 @@ export default function MessageBlock({ block }) {
         ? 'text-sm text-foreground/80 leading-relaxed'
         : 'text-sm text-foreground leading-relaxed'
       }>
-        <div className="prose prose-sm max-w-none prose-headings:text-foreground prose-p:text-foreground prose-strong:text-foreground prose-code:text-primary prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs">
+        <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:text-foreground prose-p:text-foreground prose-strong:text-foreground prose-code:text-primary prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{text || ''}</ReactMarkdown>
         </div>
 
