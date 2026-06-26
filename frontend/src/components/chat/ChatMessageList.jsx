@@ -53,7 +53,7 @@ export default function ChatMessageList() {
             )}
 
             {/* Content */}
-            <div className={`prose prose-sm max-w-none ${
+            <div className={`prose prose-sm max-w-none dark:prose-invert ${
                 msg.role === 'user' ? 'prose-invert' : ''
               }`}>
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
