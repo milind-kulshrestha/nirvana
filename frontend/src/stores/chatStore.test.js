@@ -333,11 +333,44 @@ describe('chatStore confirmAction resume (GH #19)', () => {
     const s = useChatStore.getState();
     // The stuck chip is dropped even though the action failed.
     expect(s.pendingActions.find((a) => a.id === 13)).toBeUndefined();
-    // The tool error is surfaced to the user.
-    expect(s.error).toBe('Watchlist not found');
+    // The tool error is surfaced inline in the transcript (GH #60), not as the
+    // transient banner — so a reload-able record sits at the failure point.
+    const errMsg = s.messages.find((m) => m.role === 'error');
+    expect(errMsg).toBeDefined();
+    expect(errMsg.content).toBe('Watchlist not found');
+    // No duplicate display: the dismissible banner is not also set.
+    expect(s.error).toBeNull();
     // The agent's reactive continuation still streamed.
     const assistant = s.messages.find((m) => m.role === 'assistant');
     expect(assistant.content).toBe("That list doesn't exist — want me to create it?");
+  });
+
+  it('_applyStreamEvent(action_failed) appends an error message and drops the chip (GH #60)', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [{ id: 21, action_type: 'add_to_watchlist' }],
+      messages: [{ id: 'a1', role: 'assistant', content: 'before' }],
+      error: null,
+    });
+
+    useChatStore.getState()._applyStreamEvent({
+      type: 'action_failed',
+      action_id: 21,
+      action_type: 'add_to_watchlist',
+      message: 'provider exploded',
+    });
+
+    const s = useChatStore.getState();
+    // Chip dropped (no hang) — existing #28 behavior preserved.
+    expect(s.pendingActions.find((a) => a.id === 21)).toBeUndefined();
+    // Error appended to the transcript at the failure point, after history.
+    expect(s.messages).toHaveLength(2);
+    expect(s.messages[1]).toMatchObject({
+      role: 'error',
+      content: 'provider exploded',
+    });
+    // The transient banner is not also set (no duplicate display).
+    expect(s.error).toBeNull();
   });
 });
 

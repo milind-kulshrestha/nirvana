@@ -398,13 +398,22 @@ const useChatStore = create((set, get) => ({
 
       case 'action_failed':
         // The confirmed action's tool errored server-side (GH #28). Drop the
-        // chip so the card can't hang, and surface the error. The agent's
-        // reactive continuation streams in as normal token/done events.
+        // chip so the card can't hang, and append the error inline at the
+        // failure point so it persists in the transcript on scroll/reload
+        // rather than as the transient, overwritable banner (GH #60). The
+        // agent's reactive continuation streams in as normal token/done events.
         set((s) => ({
           pendingActions: s.pendingActions.filter(
             (a) => a.id !== event.action_id
           ),
-          error: event.message,
+          messages: [
+            ...s.messages,
+            {
+              id: `action-failed-${event.action_id}-${Date.now()}`,
+              role: 'error',
+              content: event.message,
+            },
+          ],
         }));
         break;
 
