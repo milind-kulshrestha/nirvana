@@ -332,8 +332,15 @@ async def test_resume_tool_error_feeds_failure_back_to_agent(db, tmp_path, monke
     )
     assert "Watchlist not found" in all_prompt_text
 
-    # 5. No StateLog success; the mutation never happened.
-    assert db.query(StateLog).filter(StateLog.user_id == 1).count() == 0
+    # 5. The mutation never happened — no *success* row — but the failure is
+    # now durably audited as a single rejection row (GH #60).
+    logs = db.query(StateLog).filter(StateLog.user_id == 1).all()
+    assert len(logs) == 1
+    assert logs[0].source == "action_executor"
+    assert logs[0].after_json == {
+        "error": "Watchlist not found",
+        "status": "rejected",
+    }
     db.refresh(action)
     assert action.status == "rejected"
 

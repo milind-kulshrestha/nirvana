@@ -72,7 +72,27 @@ class ActionExecutor:
             action.status = "rejected"
             action.resolved_at = datetime.utcnow()
             self.db.commit()
+            self._log_rejection(action, str(e))
             return {"error": str(e)}
+
+    def _log_rejection(self, action: PendingAction, error: str) -> None:
+        """Write a single audit row for a confirmed action that failed.
+
+        Confirmed-action failures must leave a durable trace (GH #60); every
+        rejection path records before returning ``{"error": ...}``.
+        """
+        from app.lib.agent.state_log import record as log_record
+
+        log_record(
+            self.db,
+            user_id=self.user_id,
+            conversation_id=action.conversation_id,
+            action_type=action.action_type,
+            before_snapshot=None,
+            after_snapshot={"error": error, "status": "rejected"},
+            pending_action_id=action.id,
+            source="action_executor",
+        )
 
     def reject(self, action_id: int) -> dict:
         """Reject a pending action."""
@@ -171,7 +191,9 @@ class ActionExecutor:
             action.status = "rejected"
             action.resolved_at = datetime.utcnow()
             self.db.commit()
-            return {"error": f"Unknown tool: {action.action_type}"}
+            error = f"Unknown tool: {action.action_type}"
+            self._log_rejection(action, error)
+            return {"error": error}
 
         ctx = ToolContext(
             db=self.db,
@@ -190,6 +212,7 @@ class ActionExecutor:
                 action.status = "rejected"
                 action.resolved_at = datetime.utcnow()
                 self.db.commit()
+                self._log_rejection(action, result.error)
                 return {"error": result.error}
 
             from app.lib.agent.state_log import record as log_record
@@ -213,6 +236,7 @@ class ActionExecutor:
             action.status = "rejected"
             action.resolved_at = datetime.utcnow()
             self.db.commit()
+            self._log_rejection(action, str(e))
             return {"error": str(e)}
 
     def get_pending_actions(self) -> list[dict]:

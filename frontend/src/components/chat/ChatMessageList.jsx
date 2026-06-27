@@ -16,7 +16,17 @@ export default function ChatMessageList() {
 
   return (
     <div className="flex-1 overflow-y-auto px-6 py-6 space-y-5">
-      {messages.map((msg, i) => (
+      {messages.map((msg, i) =>
+        msg.role === 'error' ? (
+          // Inline, destructive-styled failure entry for a confirmed action
+          // that errored server-side (GH #60). Lives in the transcript at the
+          // failure point, scrolling with history — not the dismissible banner.
+          <div key={msg.id || i} className="flex justify-start">
+            <div className="max-w-[720px] rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm leading-relaxed text-destructive">
+              {msg.content}
+            </div>
+          </div>
+        ) : (
         <div key={msg.id || i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
           <div
             className={`max-w-[720px] rounded-xl px-4 py-3 text-sm leading-relaxed ${
@@ -70,7 +80,8 @@ export default function ChatMessageList() {
             )}
           </div>
         </div>
-      ))}
+        )
+      )}
 
       {/* Error */}
       {error && (
