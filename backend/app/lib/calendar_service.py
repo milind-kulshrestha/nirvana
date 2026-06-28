@@ -13,6 +13,7 @@ into the ``calendar_events`` table. The natural key
 
 from __future__ import annotations
 
+import contextvars
 import datetime
 import logging
 
@@ -28,6 +29,22 @@ logger = logging.getLogger(__name__)
 
 # How many days forward the daily refresh scans, by default.
 DEFAULT_DAYS_AHEAD = 90
+
+# Run-scoped collector of degraded source fetches. A source returning ``[]``
+# because it threw / was skipped (no key) is otherwise indistinguishable from a
+# genuinely event-free window; recording the failure here makes an empty refresh
+# observable instead of silently masked. ``None`` outside a refresh run.
+_run_failures: contextvars.ContextVar[list[dict] | None] = contextvars.ContextVar(
+    "calendar_run_failures", default=None
+)
+
+
+def _record_source_failure(source: str, detail: str) -> None:
+    """Note a degraded/failed source fetch on the active refresh run, if any."""
+    failures = _run_failures.get()
+    if failures is not None:
+        failures.append({"source": source, "detail": detail})
+
 
 # Mutable fields refreshed on an existing event (the natural key is immutable).
 _MUTABLE_FIELDS = ("event_time", "importance", "source", "meta_json")
@@ -136,6 +153,7 @@ def fetch_fred_releases(from_date: datetime.date, to_date: datetime.date) -> lis
     api_key = settings.FRED_API_KEY
     if not api_key:
         logger.warning("calendar: FRED_API_KEY not configured; skipping macro releases")
+        _record_source_failure("fred", "FRED_API_KEY not configured")
         return []
 
     resp = httpx.get(
@@ -198,6 +216,7 @@ def _nasdaq_get(url: str, day: datetime.date) -> dict:
         return resp.json() or {}
     except Exception as exc:  # noqa: BLE001 — intentional graceful degradation
         logger.warning("calendar: Nasdaq fetch failed for %s (%s): %s", url, day, exc)
+        _record_source_failure("nasdaq", f"{url} ({day}): {exc}")
         return {}
 
 
@@ -329,9 +348,11 @@ def _earnings_date_for(symbol: str) -> dict | None:
             result = provider.get_earnings_calendar(symbol)
         except ProviderError as exc:
             logger.warning("calendar: earnings date failed for %s: %s", symbol, exc)
+            _record_source_failure("earnings", f"{symbol}: {exc}")
             continue
         except Exception as exc:  # noqa: BLE001 — defensive: never fail the run
             logger.warning("calendar: earnings date error for %s: %s", symbol, exc)
+            _record_source_failure("earnings", f"{symbol}: {exc}")
             continue
         if result:
             return result
@@ -479,26 +500,51 @@ def refresh_calendar_cache(db=None, days_ahead: int = DEFAULT_DAYS_AHEAD) -> dic
 
         db = SessionLocal()
 
+    token = _run_failures.set([])
     try:
         from_date = _today()
         to_date = from_date + datetime.timedelta(days=days_ahead)
         symbols = _calendar_symbols()
         events = _gather_events(symbols, from_date, to_date)
+        failures = _run_failures.get() or []
         stats = upsert_events(db, events)
-        # Stamp the refresh marker only after a successful upsert. This reflects
-        # the actual run, unlike max(updated_at) which advances only when a
-        # row's mutable field changes.
-        config_manager.set(
-            "calendar.last_refreshed",
-            datetime.datetime.utcnow().isoformat() + "Z",
-        )
+        stats["gathered"] = len(events)
+        stats["source_failures"] = len(failures)
+
+        # Stamp the refresh marker only on a run that actually gathered events.
+        # An empty run means every source degraded to [] (transient failure or a
+        # skipped/unconfigured source), not that the calendar is genuinely
+        # event-free — stamping it would falsely report the cache as "fresh"
+        # over an empty table (#45). Leaving the marker untouched keeps a never-
+        # successfully-loaded calendar distinguishable from "no events in range".
+        if events:
+            config_manager.set(
+                "calendar.last_refreshed",
+                datetime.datetime.utcnow().isoformat() + "Z",
+            )
+        else:
+            logger.warning(
+                "calendar: refresh gathered 0 events (%d degraded source fetches)"
+                " — leaving last_refreshed unchanged",
+                len(failures),
+            )
+        if failures:
+            logger.warning(
+                "calendar: %d degraded source fetches this run: %s",
+                len(failures),
+                ", ".join(f["source"] for f in failures),
+            )
         logger.info(
-            "calendar: refresh complete — %d inserted, %d updated (%d symbols)",
+            "calendar: refresh complete — %d inserted, %d updated (%d symbols,"
+            " %d gathered, %d source failures)",
             stats["inserted"],
             stats["updated"],
             len(symbols),
+            stats["gathered"],
+            stats["source_failures"],
         )
         return stats
     finally:
+        _run_failures.reset(token)
         if owns_session:
             db.close()
