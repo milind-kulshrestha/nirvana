@@ -1,12 +1,12 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useAIContextStore from '../../stores/aiContextStore';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, Loader2, X } from 'lucide-react';
 import CompositionChips from '../composer/CompositionChips';
 
 export default function ComposeBar() {
   const { isStreaming, sendMessage } = useChatStore();
-  const { attachedContexts, clearContexts } = useAIContextStore();
+  const { attachedContexts, clearContexts, detachContext } = useAIContextStore();
   const [input, setInput] = useState('');
   const textareaRef = useRef(null);
 
@@ -33,34 +33,98 @@ export default function ComposeBar() {
       e.preventDefault();
       handleSubmit();
     }
+    if (e.key === 'Escape') {
+      if (input.length > 0) {
+        setInput('');
+        return;
+      }
+      if (attachedContexts.length > 0) {
+        clearContexts();
+      }
+    }
   };
+
+  const placeholder = useMemo(() => {
+    if (isStreaming) return 'Analyzing…';
+    if (attachedContexts.length === 0) {
+      return 'Ask anything about your portfolio…';
+    }
+    if (attachedContexts.length === 1) {
+      return `Ask a follow-up about ${attachedContexts[0].label}…`;
+    }
+    return `Ask a follow-up about ${attachedContexts.length} attached items…`;
+  }, [isStreaming, attachedContexts]);
 
   return (
     <div className="shrink-0 border-t border-border bg-card/50 px-5 py-3">
-      <div className="max-w-[800px] mx-auto">
-        <div className="relative flex items-end gap-2 bg-background border border-border rounded-xl px-4 py-2.5 focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all duration-fast">
+      <div className="max-w-[840px] mx-auto flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CompositionChips />
+          {attachedContexts.length > 0 && (
+            <button
+              type="button"
+              onClick={clearContexts}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <X className="h-3 w-3" />
+              Clear attachments
+            </button>
+          )}
+        </div>
+
+        {attachedContexts.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {attachedContexts.map((ctx) => (
+              <span
+                key={ctx.id}
+                className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[11px] text-primary"
+              >
+                <span className="font-medium">{ctx.label}</span>
+                <button
+                  type="button"
+                  onClick={() => detachContext(ctx.id)}
+                  className="text-primary/70 hover:text-primary"
+                  aria-label={`Remove ${ctx.label}`}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSubmit}
+          className="relative flex items-end gap-2 bg-background border border-border rounded-xl px-4 py-2.5 focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary transition-all duration-fast"
+        >
           <textarea
             ref={textareaRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={isStreaming ? 'Analyzing...' : 'Ask anything about your portfolio...'}
+            placeholder={placeholder}
             disabled={isStreaming}
             rows={1}
             className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground resize-none outline-none disabled:opacity-50 leading-relaxed max-h-[200px]"
           />
           <button
-            onClick={handleSubmit}
+            type="submit"
             disabled={isStreaming || !input.trim()}
-            className="shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors duration-fast disabled:opacity-30 disabled:hover:bg-primary active:scale-[0.95]"
+            className="shrink-0 w-9 h-9 flex items-center justify-center rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground transition-colors duration-fast disabled:opacity-30 disabled:hover:bg-primary active:scale-[0.97]"
+            aria-label="Send message"
           >
-            <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
+            {isStreaming ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
+            )}
           </button>
+        </form>
+
+        <div className="flex flex-wrap items-center justify-between text-[10px] text-muted-foreground/60">
+          <span>Shift+Enter for new line · Esc clears input & attachments</span>
+          <span>{attachedContexts.length > 0 ? `${attachedContexts.length} attachment${attachedContexts.length > 1 ? 's' : ''} ready` : 'No attachments'}</span>
         </div>
-        <CompositionChips />
-        <p className="text-[10px] text-muted-foreground/50 mt-1.5 text-center">
-          Shift+Enter for new line · Enter to send
-        </p>
       </div>
     </div>
   );

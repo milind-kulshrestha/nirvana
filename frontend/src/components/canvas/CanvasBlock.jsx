@@ -34,7 +34,7 @@ export default function CanvasBlock({ block }) {
 
   return (
     <div
-      className="group relative"
+      className="group relative pl-6"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
@@ -77,13 +77,39 @@ export default function CanvasBlock({ block }) {
 
       {/* Pin indicator */}
       {isPinned && !hovered && (
-        <div className="absolute -left-6 top-0.5">
-          <Pin className="h-3 w-3 text-warning/60" />
+        <div className="absolute -left-3 top-0.5">
+          <Pin className="h-3 w-3 text-warning/70" />
         </div>
       )}
 
       {/* Block content */}
-      <Renderer block={block} />
+      <div
+        className={`relative rounded-xl border border-border/80 bg-card/80 backdrop-blur supports-[backdrop-filter]:bg-card/70 shadow-sm transition-colors duration-fast ${
+          block.role === 'assistant'
+            ? 'border-primary/20'
+            : block.role === 'user'
+              ? 'border-muted'
+              : 'border-border/70'
+        }`}
+      >
+        {block.role && (
+          <span
+            className={`absolute -left-5 top-3 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide shadow-sm ${
+              block.role === 'assistant'
+                ? 'bg-primary/15 text-primary'
+                : block.role === 'user'
+                  ? 'bg-muted text-muted-foreground'
+                  : 'bg-muted text-muted-foreground'
+            }`}
+          >
+            {block.role === 'assistant' ? 'Agent' : block.role === 'user' ? 'You' : 'Note'}
+          </span>
+        )}
+
+        <div className="p-5">
+          <Renderer block={block} />
+        </div>
+      </div>
     </div>
   );
 }

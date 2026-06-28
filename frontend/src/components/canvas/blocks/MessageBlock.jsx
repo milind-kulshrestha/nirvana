@@ -7,7 +7,6 @@ import ToolResultArtifact from './artifacts/ToolResultArtifact';
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
   const { text, toolCalls } = block.content || {};
-  const isUser = block.role === 'user';
   const componentContext = block.metadata?.componentContext || null;
 
   // Check if this is the last assistant block currently streaming
@@ -17,14 +16,7 @@ export default function MessageBlock({ block }) {
     block.sourceMessageId === messages[messages.length - 1]?.id;
 
   return (
-    <div className={isUser ? 'pl-12' : ''}>
-      {/* Role label */}
-      <div className={`text-[10px] font-semibold uppercase tracking-widest mb-1.5 ${
-        isUser ? 'text-primary/60 text-right' : 'text-muted-foreground/60'
-      }`}>
-        {isUser ? 'You' : 'Agent'}
-      </div>
-
+    <div>
       {/* Tool calls */}
       {toolCalls && toolCalls.length > 0 && (
         <div className="mb-3 flex flex-wrap gap-1.5">
@@ -56,19 +48,20 @@ export default function MessageBlock({ block }) {
       )}
 
       {/* Content */}
-      <div className={isUser
-        ? 'text-sm text-foreground/80 leading-relaxed'
-        : 'text-sm text-foreground leading-relaxed'
-      }>
-        <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:text-foreground prose-p:text-foreground prose-strong:text-foreground prose-code:text-primary prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs">
+      <div className="text-sm text-foreground leading-relaxed">
+        <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:text-foreground prose-p:text-foreground prose-strong:text-foreground prose-code:text-primary prose-code:bg-muted/60 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{text || ''}</ReactMarkdown>
         </div>
 
         {isLastAssistant && (
-          <span className="inline-block w-2 h-4 bg-primary/60 animate-pulse ml-0.5 rounded-sm" />
+          <span className="mt-2 inline-block w-2 h-4 bg-primary/60 animate-pulse rounded-sm" />
         )}
 
-        {isUser && componentContext && <AttachmentChip context={componentContext} />}
+        {componentContext && block.role === 'user' && (
+          <div className="mt-3">
+            <AttachmentChip context={componentContext} />
+          </div>
+        )}
       </div>
     </div>
   );
