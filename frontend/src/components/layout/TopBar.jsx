@@ -59,9 +59,9 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
   const hasConversation = currentConversationId != null;
 
   return (
-    <div className="flex items-center justify-between h-12 px-5 border-b border-border bg-card/50 shrink-0">
+    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1.8fr)] items-center gap-4 h-12 px-5 border-b border-border/60 bg-surface/20 backdrop-blur-sm shrink-0 shadow-[0_-1px_0_rgba(255,255,255,0.02)]">
       {/* Left: Conversation selector + context chips */}
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center gap-2 min-w-0 text-xs text-muted-foreground/80">
       <div className="relative shrink-0">
         <button
           onClick={() => setShowConversations(!showConversations)}
@@ -133,7 +133,7 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
 
       {/* Center: Mode tabs */}
       {onModeChange && (
-        <div className="flex gap-0.5 bg-muted/60 rounded-lg p-0.5">
+        <div className="flex items-center justify-center gap-1 bg-muted/20 rounded-lg px-1 py-0.5 border border-border/40">
           {MODE_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = mode === tab.key;
@@ -156,7 +156,7 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
       )}
 
       {/* Right: token usage */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center justify-end gap-3">
         {/* Token usage */}
         {tokenUsage && usedTokens > 0 && (
           <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground tabular-nums">
