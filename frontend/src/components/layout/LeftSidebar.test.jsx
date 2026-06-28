@@ -73,12 +73,12 @@ async function mountRow(kind, item) {
   };
 }
 
-describe('FileRow navigation (GH #63)', () => {
+describe('FileRow navigation (GH #70 — Library rows open the JSON editor)', () => {
   beforeEach(() => {
     navigate.mockClear();
   });
 
-  it('routes a "views" item to the rendered dashboard, not the JSON editor', async () => {
+  it('routes a "views" item to the JSON editor, not the rendered dashboard', async () => {
     const { container, unmount } = await mountRow('views', {
       slug: 'semis',
       name: 'Semis',
@@ -87,8 +87,8 @@ describe('FileRow navigation (GH #63)', () => {
     await act(async () => {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(navigate).toHaveBeenCalledWith('/views/semis');
-    expect(navigate).not.toHaveBeenCalledWith('/files/views/semis');
+    expect(navigate).toHaveBeenCalledWith('/files/views/semis');
+    expect(navigate).not.toHaveBeenCalledWith('/views/semis');
     await unmount();
   });
 
@@ -105,13 +105,13 @@ describe('FileRow navigation (GH #63)', () => {
     await unmount();
   });
 
-  it('marks a "views" row active when the dashboard route is current', async () => {
+  it('marks a "views" row active when its JSON editor route is current', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={['/views/semis']}>
+        <MemoryRouter initialEntries={['/files/views/semis']}>
           <FileRow
             kind="views"
             item={{ slug: 'semis', name: 'Semis' }}
