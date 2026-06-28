@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import useLayoutStore from '../../stores/layoutStore';
 import useAuthStore from '../../stores/authStore';
@@ -16,18 +16,13 @@ import SlugDialog from '../workspace/SlugDialog';
 import ConfirmDialog from '../workspace/ConfirmDialog';
 import {
   Plus,
-  Search,
+  Search as SearchIcon,
   Pin,
   PinOff,
   Pencil,
   Copy,
   Trash2,
   MessageSquare,
-  BarChart3,
-  Briefcase,
-  PieChart,
-  Compass,
-  CalendarDays,
   Bot,
   Sparkles,
   FileText,
@@ -38,19 +33,20 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
-  ScrollText,
   BookOpen,
   LayoutDashboard,
+  History as HistoryIcon,
 } from 'lucide-react';
-
-const DASHBOARDS = [
-  { label: 'Watchlists', path: '/watchlists', icon: BarChart3 },
-  { label: 'Portfolio', path: '/portfolio', icon: Briefcase },
-  { label: 'ETF', path: '/etf', icon: PieChart },
-  { label: 'Calendar', path: '/calendar', icon: CalendarDays },
-  { label: 'Discover', path: '/discover', icon: Compass },
-  { label: 'Logs', path: '/logs', icon: ScrollText },
-];
+import { API_BASE } from '../../config';
+import {
+  GROUP_KEYS,
+  GROUP_LABELS,
+  COLLAPSED_GROUP_LIMIT,
+  classifyTimestamp,
+  formatRelativeTime,
+  extractTicker,
+  buildPreviewSnippet,
+} from './sidebarUtils';
 
 const FILE_FOLDERS = [
   { kind: 'agents', label: 'Agents', icon: Bot },
@@ -65,8 +61,6 @@ const FOLDER_ICON_BY_KIND = Object.fromEntries(
   FILE_FOLDERS.map((f) => [f.kind, f.icon]),
 );
 
-const RECENTS_LIMIT = 10;
-
 function SectionHeader({ label, action }) {
   return (
     <div className="flex items-center justify-between px-3 pt-3 pb-1">
@@ -78,7 +72,7 @@ function SectionHeader({ label, action }) {
   );
 }
 
-function NavRow({ icon: Icon, label, active, onClick, to, collapsed, indent = false, title }) {
+function NavRow({ icon: Icon, label, description, active, onClick, to, collapsed, indent = false, title }) {
   const className = `
     flex items-center gap-3 ${indent ? 'pl-7 pr-3' : 'px-3'} py-1.5 rounded-md text-sm w-full text-left
     transition-colors duration-fast
@@ -97,7 +91,12 @@ function NavRow({ icon: Icon, label, active, onClick, to, collapsed, indent = fa
         />
       )}
       {!collapsed && (
-        <span className="truncate">{label}</span>
+        <span className="flex-1 min-w-0 truncate">{label}</span>
+      )}
+      {!collapsed && description && (
+        <span className="text-[11px] text-muted-foreground/60 tabular-nums shrink-0">
+          {description}
+        </span>
       )}
     </>
   );
@@ -290,10 +289,53 @@ function FileFolder({
   );
 }
 
-function ThreadRow({ conversation, active, onSelect, collapsed }) {
+function ThreadRow({
+  conversation,
+  active,
+  onSelect,
+  collapsed,
+  onHover,
+  onLeave,
+  preview,
+  isHovered,
+}) {
   const isPinned = usePinsStore((s) => s.isThreadPinned(conversation.id));
   const pinThread = usePinsStore((s) => s.pinThread);
   const unpinThread = usePinsStore((s) => s.unpinThread);
+
+  const ticker = extractTicker(conversation.title)?.toUpperCase();
+  const updatedLabel = formatRelativeTime(conversation.updated_at);
+
+  const baseButtonClasses = `
+    w-full text-left rounded-md transition-colors duration-fast
+    ${active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted/80'}
+  `;
+
+  const handleMouseEnter = () => {
+    if (!collapsed && onHover) onHover(conversation);
+  };
+
+  const handleMouseLeave = () => {
+    if (!collapsed && onLeave) onLeave();
+  };
+
+  if (collapsed) {
+    return (
+      <PinMenu
+        isPinned={isPinned}
+        onPin={() => pinThread(conversation.id)}
+        onUnpin={() => unpinThread(conversation.id)}
+      >
+        <button
+          onClick={onSelect}
+          className={`${baseButtonClasses} flex items-center justify-center px-2 py-2`}
+          title={`${conversation.short_name || `C${conversation.id}`}: ${conversation.title || 'Untitled'}`}
+        >
+          <MessageSquare className="h-4 w-4" strokeWidth={active ? 2.25 : 1.75} />
+        </button>
+      </PinMenu>
+    );
+  }
 
   return (
     <PinMenu
@@ -301,24 +343,57 @@ function ThreadRow({ conversation, active, onSelect, collapsed }) {
       onPin={() => pinThread(conversation.id)}
       onUnpin={() => unpinThread(conversation.id)}
     >
-      <NavRow
-        icon={MessageSquare}
-        label={
-          <>
-            <span className="font-mono text-xs font-semibold mr-2">
-              {conversation.short_name || `C${conversation.id}`}
-            </span>
-            <span className="truncate text-muted-foreground">
+      <div className="relative" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
+        <button
+          onClick={onSelect}
+          className={`${baseButtonClasses} flex items-start gap-3 px-3 py-1.5`}
+        >
+          <MessageSquare className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={active ? 2.25 : 1.75} />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-xs font-semibold text-foreground">
+                {conversation.short_name || `C${conversation.id}`}
+              </span>
+              {ticker && (
+                <span className="px-1.5 py-0.5 rounded bg-muted/70 text-[10px] font-mono uppercase tracking-wide text-muted-foreground border border-border/60">
+                  {ticker}
+                </span>
+              )}
+              {updatedLabel && (
+                <span className="text-[11px] text-muted-foreground/70 tabular-nums">
+                  {updatedLabel}
+                </span>
+              )}
+            </div>
+            <div className="mt-1 text-sm leading-tight text-muted-foreground line-clamp-2">
               {conversation.title || 'Untitled'}
-            </span>
-          </>
-        }
-        active={active}
-        onClick={onSelect}
-        collapsed={collapsed}
-        title={`${conversation.short_name || `C${conversation.id}`} — ${conversation.title || 'Untitled'}`}
-      />
+            </div>
+          </div>
+        </button>
+        {isHovered && preview && (
+          <ConversationPreviewPopover preview={preview} />
+        )}
+      </div>
     </PinMenu>
+  );
+}
+
+function ConversationPreviewPopover({ preview }) {
+  return (
+    <div className="absolute left-full top-0 ml-3 w-72 p-3 rounded-xl border border-border/60 bg-popover/95 text-popover-foreground shadow-2xl backdrop-blur-sm">
+      <div className="space-y-2 text-xs leading-snug">
+        {preview.lines.map((line, idx) => (
+          <p key={idx} className="text-muted-foreground">
+            {line}
+          </p>
+        ))}
+        {preview.updated && (
+          <div className="pt-2 text-[10px] uppercase tracking-wide text-muted-foreground/60 border-t border-border/40">
+            Updated {preview.updated}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -396,6 +471,16 @@ export default function LeftSidebar() {
   const loadConversations = useChatStore((s) => s.loadConversations);
   const selectConversation = useChatStore((s) => s.selectConversation);
   const clearMessages = useChatStore((s) => s.clearMessages);
+  const [conversationPreviews, setConversationPreviews] = useState({});
+  const [hoveredConversationId, setHoveredConversationId] = useState(null);
+  const hoverTimeoutRef = useRef(null);
+  const [search, setSearch] = useState('');
+  const [collapsedGroups, setCollapsedGroups] = useState({
+    today: false,
+    week: false,
+    earlier: true,
+  });
+  const [historyCollapsed, setHistoryCollapsed] = useState(true);
 
   const loadAllFiles = useFilesStore((s) => s.loadAll);
   const createFile = useFilesStore((s) => s.createFile);
@@ -490,6 +575,8 @@ export default function LeftSidebar() {
     loadAllFiles();
   }, [loadConversations, loadAllFiles]);
 
+  useEffect(() => () => clearTimeout(hoverTimeoutRef.current), []);
+
   const newChat = () => {
     clearMessages();
     navigate('/');
@@ -500,9 +587,70 @@ export default function LeftSidebar() {
     navigate('/');
   };
 
-  const isDashboardActive = (path) => location.pathname.startsWith(path);
+  const filtered = useMemo(() => {
+    if (!search.trim()) return conversations;
+    const query = search.trim().toLowerCase();
+    return conversations.filter((conv) => {
+      const title = (conv.title || '').toLowerCase();
+      const shortName = (conv.short_name || `c${conv.id}`).toLowerCase();
+      return title.includes(query) || shortName.includes(query) || (conv.model || '').toLowerCase().includes(query);
+    });
+  }, [conversations, search]);
 
-  const recents = conversations.slice(0, RECENTS_LIMIT);
+  const searchActive = Boolean(search.trim());
+  // History is forced open while searching; otherwise it follows the manual
+  // toggle. Derived during render so we don't sync state in an effect.
+  const historyShown = !historyCollapsed || searchActive;
+
+  const groupedConversations = useMemo(() => {
+    const groups = { today: [], week: [], earlier: [] };
+    filtered.forEach((conv) => {
+      const key = classifyTimestamp(conv.updated_at);
+      groups[key].push(conv);
+    });
+    return groups;
+  }, [filtered]);
+
+  const handleHoverConversation = useCallback((conversation) => {
+    clearTimeout(hoverTimeoutRef.current);
+    setHoveredConversationId(conversation.id);
+    if (conversationPreviews[conversation.id]) {
+      return;
+    }
+    hoverTimeoutRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/chat/conversations/${conversation.id}/messages?limit=5`, { credentials: 'include' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const snippet = buildPreviewSnippet(data || []);
+        setConversationPreviews((prev) => ({
+          ...prev,
+          [conversation.id]: {
+            updated: formatRelativeTime(conversation.updated_at),
+            lines: snippet.split('\n'),
+          },
+        }));
+      } catch (error) {
+        console.error('Failed to load conversation preview', error);
+      }
+    }, 120);
+  }, [conversationPreviews]);
+
+  const handleLeaveConversation = () => {
+    clearTimeout(hoverTimeoutRef.current);
+    setHoveredConversationId(null);
+  };
+
+  const toggleGroupCollapsed = (key) => {
+    setCollapsedGroups((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  };
+
+  const toggleHistoryCollapsed = () => {
+    setHistoryCollapsed((prev) => !prev);
+  };
 
   // Resolve pinned references against current state; silently drop stale ones.
   const pinnedThreads = useMemo(
@@ -561,13 +709,27 @@ export default function LeftSidebar() {
           onClick={newChat}
           collapsed={sidebarCollapsed}
         />
-        <NavRow
-          icon={Search}
-          label="Search"
-          onClick={openCommandPalette}
-          collapsed={sidebarCollapsed}
-          title="Search (⌘K)"
-        />
+        {sidebarCollapsed ? (
+          <NavRow
+            icon={SearchIcon}
+            label="Search"
+            onClick={openCommandPalette}
+            collapsed={sidebarCollapsed}
+            title="Search (⌘K)"
+          />
+        ) : (
+          <div className="px-2">
+            <div className="relative">
+              <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search conversations"
+                className="w-full bg-muted/70 border border-border/60 rounded-lg pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-border/70"
+              />
+            </div>
+          </div>
+        )}
 
         {sidebarCollapsed && <div className="my-2 mx-3 border-t border-border" />}
 
@@ -586,6 +748,10 @@ export default function LeftSidebar() {
             active={currentConversationId === c.id && location.pathname === '/'}
             onSelect={() => handleSelectConversation(c.id)}
             collapsed={sidebarCollapsed}
+            onHover={handleHoverConversation}
+            onLeave={handleLeaveConversation}
+            preview={conversationPreviews[c.id]}
+            isHovered={hoveredConversationId === c.id}
           />
         ))}
         {!sidebarCollapsed && resolvedPinnedFiles.map(({ kind, file }) => {
@@ -609,45 +775,85 @@ export default function LeftSidebar() {
           );
         })}
 
-        {/* Recents */}
-        {!sidebarCollapsed && <SectionHeader label="Recents" />}
-        {recents.length === 0 && !sidebarCollapsed && (
-          <div className="px-3 pb-1 text-xs text-muted-foreground/50 italic">
-            No conversations yet
+        {/* Conversation history */}
+        {!sidebarCollapsed && (
+          <div className="space-y-1">
+            <SectionHeader
+              label="History"
+              action={
+                <button
+                  type="button"
+                  onClick={toggleHistoryCollapsed}
+                  className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wide text-primary hover:text-primary/80"
+                >
+                  <HistoryIcon className="h-3 w-3" />
+                  {historyShown ? 'Hide' : 'Show'}
+                </button>
+              }
+            />
+            {!historyShown && (
+              <button
+                type="button"
+                onClick={toggleHistoryCollapsed}
+                className="mx-3 mb-2 flex items-center justify-between rounded-lg border border-dashed border-border/60 px-3 py-2 text-xs text-muted-foreground hover:text-foreground hover:border-border"
+              >
+                <span>Conversation history hidden</span>
+                <span className="text-[11px] uppercase tracking-wide text-primary">Show</span>
+              </button>
+            )}
           </div>
         )}
-        {recents.map((c) => (
-          <ThreadRow
-            key={c.id}
-            conversation={c}
-            active={currentConversationId === c.id && location.pathname === '/'}
-            onSelect={() => handleSelectConversation(c.id)}
-            collapsed={sidebarCollapsed}
-          />
-        ))}
-        {!sidebarCollapsed && conversations.length > RECENTS_LIMIT && (
-          <button
-            onClick={openCommandPalette}
-            className="flex items-center px-3 py-1 text-xs text-primary hover:underline w-full text-left"
-          >
-            View all →
-          </button>
+
+        {!sidebarCollapsed && historyShown && (
+          GROUP_KEYS.map((key) => {
+            const items = groupedConversations[key];
+            if (!items || items.length === 0) return null;
+            const collapsed = !searchActive && collapsedGroups[key];
+            const visibleItems = collapsed ? items.slice(0, COLLAPSED_GROUP_LIMIT) : items;
+            const hiddenCount = items.length - visibleItems.length;
+            return (
+              <div key={key} className="space-y-1">
+                <SectionHeader
+                  label={GROUP_LABELS[key]}
+                  action={
+                    !searchActive && items.length > COLLAPSED_GROUP_LIMIT ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleGroupCollapsed(key)}
+                        className="text-[10px] uppercase tracking-wide text-primary hover:text-primary/80"
+                      >
+                        {collapsed ? `Show ${hiddenCount} more` : 'Collapse'}
+                      </button>
+                    ) : null
+                  }
+                />
+                {visibleItems.map((c) => (
+                  <ThreadRow
+                    key={c.id}
+                    conversation={c}
+                    active={currentConversationId === c.id && location.pathname === '/'}
+                    onSelect={() => handleSelectConversation(c.id)}
+                    collapsed={sidebarCollapsed}
+                    onHover={handleHoverConversation}
+                    onLeave={handleLeaveConversation}
+                    preview={conversationPreviews[c.id]}
+                    isHovered={hoveredConversationId === c.id}
+                  />
+                ))}
+                {collapsed && hiddenCount > 0 && (
+                  <div className="px-3 pb-2 text-[11px] text-muted-foreground/60">
+                    Showing {visibleItems.length} of {items.length}
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
-
-        {sidebarCollapsed && <div className="my-2 mx-3 border-t border-border" />}
-
-        {/* Dashboards */}
-        {!sidebarCollapsed && <SectionHeader label="Dashboards" />}
-        {DASHBOARDS.map((d) => (
-          <NavRow
-            key={d.path}
-            icon={d.icon}
-            label={d.label}
-            to={d.path}
-            active={isDashboardActive(d.path)}
-            collapsed={sidebarCollapsed}
-          />
-        ))}
+        {!sidebarCollapsed && filtered.length === 0 && (
+          <div className="px-3 pb-1 text-xs text-muted-foreground/50 italic">
+            No matches
+          </div>
+        )}
 
         {sidebarCollapsed && <div className="my-2 mx-3 border-t border-border" />}
 
