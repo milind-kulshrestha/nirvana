@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Compass,
   ScrollText,
+  LayoutDashboard,
   BookOpen,
 } from 'lucide-react';
 
@@ -16,6 +17,7 @@ const NAV_ITEMS = [
   { label: 'Portfolio', path: '/portfolio', icon: Briefcase },
   { label: 'ETF', path: '/etf', icon: PieChart },
   { label: 'Calendar', path: '/calendar', icon: CalendarDays },
+  { label: 'Views', path: '/views', icon: LayoutDashboard },
   { label: 'Research', path: '/research', icon: BookOpen },
   { label: 'Discover', path: '/discover', icon: Compass },
   { label: 'Logs', path: '/logs', icon: ScrollText },

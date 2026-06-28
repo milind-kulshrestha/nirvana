@@ -30,6 +30,15 @@ async function mount() {
 }
 
 describe('GlobalTopNav', () => {
+  it('exposes a single Views entry that navigates to /views', async () => {
+    const { container, unmount } = await mount();
+    const links = [...container.querySelectorAll('a')];
+    const viewsLinks = links.filter((a) => a.textContent.includes('Views'));
+    expect(viewsLinks).toHaveLength(1);
+    expect(viewsLinks[0].getAttribute('href')).toBe('/views');
+    await unmount();
+  });
+
   it('exposes a single Research entry that navigates to /research', async () => {
     const { container, unmount } = await mount();
     const links = [...container.querySelectorAll('a')];
