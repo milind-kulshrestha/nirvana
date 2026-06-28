@@ -598,3 +598,54 @@ def test_refresh_skips_marker_when_upsert_fails(monkeypatch, db):
         calendar_service.refresh_calendar_cache(db, days_ahead=0)
 
     set_mock.assert_not_called()
+
+
+def test_refresh_skips_marker_when_zero_events_gathered(monkeypatch, db):
+    """A run that gathers 0 events must NOT advance last_refreshed.
+
+    Regression for #45: an empty refresh (every source transiently degraded to
+    []) used to stamp the marker anyway, so the UI reported itself "fresh" over
+    an empty table — indistinguishable from "no events in range".
+    """
+    today = datetime.date(2026, 7, 15)
+    monkeypatch.setattr(calendar_service, "_gather_events", lambda symbols, frm, to: [])
+    monkeypatch.setattr(calendar_service, "_calendar_symbols", lambda: ["AAPL"])
+    monkeypatch.setattr(calendar_service, "_today", lambda: today)
+
+    set_mock = MagicMock()
+    monkeypatch.setattr(calendar_service.config_manager, "set", set_mock)
+
+    stats = calendar_service.refresh_calendar_cache(db, days_ahead=0)
+
+    # Marker untouched — an empty run is not "fresh".
+    set_mock.assert_not_called()
+    assert stats["inserted"] == 0
+    assert stats["gathered"] == 0
+
+
+def test_refresh_records_degraded_source_fetches(monkeypatch, db):
+    """Source fetches that throw / are skipped are observable, not silently [].
+
+    Regression for #45: FRED (no key) and Nasdaq (HTTP error) degrade to empty,
+    but the run must surface a source-failure count so an empty refresh is
+    distinguishable from a genuinely event-free window.
+    """
+    today = datetime.date(2026, 7, 15)
+    monkeypatch.setattr(calendar_service, "settings", SimpleNamespace(FRED_API_KEY=""))
+
+    def boom(*a, **k):
+        raise RuntimeError("nasdaq down")
+
+    monkeypatch.setattr(calendar_service.httpx, "get", boom)
+    monkeypatch.setattr(calendar_service, "_calendar_symbols", lambda: [])
+    monkeypatch.setattr(calendar_service, "_today", lambda: today)
+
+    set_mock = MagicMock()
+    monkeypatch.setattr(calendar_service.config_manager, "set", set_mock)
+
+    stats = calendar_service.refresh_calendar_cache(db, days_ahead=0)
+
+    assert stats["gathered"] == 0
+    # FRED skip + three Nasdaq calendars (dividends/ipos/splits) all degraded.
+    assert stats["source_failures"] >= 1
+    set_mock.assert_not_called()
