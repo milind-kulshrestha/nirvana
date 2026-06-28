@@ -320,6 +320,20 @@ export default function CalendarDashboard() {
 
         {/* Grid */}
         <div className="flex-1 overflow-auto p-4">
+          {/* "Never loaded" is distinct from "no events in this range": a null
+              refresh marker means the cache has never successfully populated
+              (every source was transiently down/skipped), not that the window
+              is genuinely event-free. */}
+          {!lastRefreshed && !loading && (
+            <div className="mb-4 flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
+              <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
+              <span>
+                Calendar data hasn’t loaded yet. Click Refresh to populate events —
+                an empty grid here means the cache is unpopulated, not that there
+                are no events.
+              </span>
+            </div>
+          )}
           {watchlistTickers.length > 0 && (
             <div className="mb-4 max-w-sm">
               <EarningsThisWeekWidget events={events} tickers={watchlistTickers} />
