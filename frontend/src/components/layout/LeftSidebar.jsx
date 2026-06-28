@@ -188,7 +188,7 @@ export function FileRow({ kind, item, collapsed, onRename, onDuplicate, onDelete
 
   if (collapsed) return null;
 
-  const target = kind === 'views' ? `/views/${item.slug}` : `/files/${kind}/${item.slug}`;
+  const target = `/files/${kind}/${item.slug}`;
   const active = location.pathname === target;
 
   return (
