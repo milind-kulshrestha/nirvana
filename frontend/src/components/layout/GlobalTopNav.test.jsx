@@ -38,4 +38,15 @@ describe('GlobalTopNav', () => {
     expect(viewsLinks[0].getAttribute('href')).toBe('/views');
     await unmount();
   });
+
+  it('exposes a single Research entry that navigates to /research', async () => {
+    const { container, unmount } = await mount();
+    const links = [...container.querySelectorAll('a')];
+    const researchLinks = links.filter((a) =>
+      a.textContent.includes('Research'),
+    );
+    expect(researchLinks).toHaveLength(1);
+    expect(researchLinks[0].getAttribute('href')).toBe('/research');
+    await unmount();
+  });
 });
