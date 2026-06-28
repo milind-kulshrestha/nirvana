@@ -19,6 +19,8 @@ import Portfolio from './pages/Portfolio';
 import Workspace from './pages/Workspace';
 import FileEditor from './components/workspace/FileEditor';
 import ViewPage from './pages/ViewPage';
+import ResearchIndex from './pages/ResearchIndex';
+import ResearchViewer from './pages/ResearchViewer';
 import Logs from './pages/Logs';
 import StartupScreen from './components/StartupScreen';
 import OnboardingWizard from './components/OnboardingWizard';
@@ -125,6 +127,8 @@ function App() {
           </Route>
           <Route path="files/:kind/:slug" element={<FileEditor />} />
           <Route path="views/:slug" element={<ViewPage />} />
+          <Route path="research" element={<ResearchIndex />} />
+          <Route path="research/:slug" element={<ResearchViewer />} />
           <Route path="logs" element={<Logs />} />
         </Route>
       </Routes>
