@@ -41,6 +41,17 @@ in `path:line` and stop for your approval before creating anything
 outward-facing. `/flow` is the conductor — it routes to these skills, never
 reimplements them.
 
+`/flow` drives **one** item through the loop with human gates at every stage.
+Its throughput sibling, `/loop`, drains the **open-issue backlog** instead: it
+fans work out across a capped swarm of background agents (3 at a time), each
+isolated in its own git worktree, and takes every open issue to a **draft** PR
+in one session. `/loop` is autonomous — no per-item stops — but PRs are drafts
+only, so nothing merges without you; it surfaces a batch summary at the end. Use
+`/flow` for careful single-item work, `/loop` to clear a backlog. The two share
+the issue tracker + git and de-dupe against each other (`/loop` skips any issue
+that already has a branch or open PR). State lives in `.nirvana-loop.json`; the
+SessionStart banner shows the swarm dashboard.
+
 ## Project Overview
 
 Native desktop investment-research workspace with live market data and an AI agent that runs analytics, edits app state, and pins artifacts. The agent is the primary interface; pages (Watchlists, Portfolio, ETF, Discover) are dashboards the agent can read from and write to.
