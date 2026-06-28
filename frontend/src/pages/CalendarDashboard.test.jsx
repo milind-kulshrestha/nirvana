@@ -108,4 +108,41 @@ describe('CalendarDashboard', () => {
     expect(container.innerHTML).toContain('text-warning'); // stale visual cue
     await unmount();
   });
+
+  it('flags a never-loaded calendar distinctly from an event-free range', async () => {
+    // Empty events AND no last_refreshed marker → the cache has never
+    // successfully loaded, which must NOT read as "no events in this range".
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: async () => ({ events: [], meta: { last_refreshed: null } }),
+        }),
+      ),
+    );
+    const { container, unmount } = await mount();
+    expect(container.textContent).toMatch(/hasn.t loaded|never/i);
+    await unmount();
+  });
+
+  it('does not show the never-loaded notice once a refresh marker exists', async () => {
+    // Empty range but the cache HAS loaded (marker present) → genuinely no
+    // events in this window, not a never-loaded state.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: async () => ({
+            events: [],
+            meta: { last_refreshed: '2026-06-12T08:00:00Z' },
+          }),
+        }),
+      ),
+    );
+    const { container, unmount } = await mount();
+    expect(container.textContent).not.toMatch(/hasn.t loaded|never loaded/i);
+    await unmount();
+  });
 });

@@ -180,7 +180,7 @@ function FileMenu({ kind, slug, isPinned, onPin, onUnpin, onRename, onDuplicate,
   );
 }
 
-function FileRow({ kind, item, collapsed, onRename, onDuplicate, onDelete }) {
+export function FileRow({ kind, item, collapsed, onRename, onDuplicate, onDelete }) {
   const isPinned = usePinsStore((s) => s.isFilePinned(kind, item.slug));
   const pinFile = usePinsStore((s) => s.pinFile);
   const unpinFile = usePinsStore((s) => s.unpinFile);
@@ -189,7 +189,8 @@ function FileRow({ kind, item, collapsed, onRename, onDuplicate, onDelete }) {
 
   if (collapsed) return null;
 
-  const active = location.pathname === `/files/${kind}/${item.slug}`;
+  const target = kind === 'views' ? `/views/${item.slug}` : `/files/${kind}/${item.slug}`;
+  const active = location.pathname === target;
 
   return (
     <FileMenu
@@ -203,7 +204,7 @@ function FileRow({ kind, item, collapsed, onRename, onDuplicate, onDelete }) {
       onDelete={onDelete}
     >
       <button
-        onClick={() => navigate(`/files/${kind}/${item.slug}`)}
+        onClick={() => navigate(target)}
         className={`
           pl-9 pr-3 py-1 text-sm w-full text-left truncate rounded-md transition-colors duration-fast
           ${active
