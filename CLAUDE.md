@@ -155,8 +155,8 @@ For the full file/component/library inventory, see `.codesight/CODESIGHT.md`.
 - **Contributing guides:** `docs/contributing/` — `code-style.md`,
   `testing.md`, `pull-requests.md`, and `_TEMPLATE.md` (layout for per-layer
   guides). Per-layer guides land here as the standards epic builds out:
-  backend/API (#51), DB/migrations (#52), UI (#53), agent tools (#54),
-  storage (#55).
+  [`backend-and-api.md`](docs/contributing/backend-and-api.md) (#51),
+  DB/migrations (#52), UI (#53), agent tools (#54), storage (#55).
 - **Agent harness:** `docs/Harness/index.md` — read before touching `app/lib/agent/`
 - **Active plans:** `docs/plans/`
 - **Design guide:** `docs/design/DESIGN_GUIDE.md`
