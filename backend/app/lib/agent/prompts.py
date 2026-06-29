@@ -70,7 +70,9 @@ TOOL_PROSE: dict[str, str] = {
         "crosses a threshold (above or below a price). "
         "Use this when the user asks to be alerted about a price level or says "
         "'watch X for me' with a specific condition. "
-        "Monitors persist across sessions and are checked periodically by the scheduler. "
+        "Monitors persist across sessions and are evaluated periodically by the scheduler. "
+        "Delivery of triggered alerts (desktop notification) is not yet wired, so tell the "
+        "user the monitor is recorded and will be evaluated — do not promise a pop-up alert. "
         "Do not create monitors without a clear threshold — ask the user for a price level first."
     ),
     "export_report": (
