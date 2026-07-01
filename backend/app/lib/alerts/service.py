@@ -9,6 +9,11 @@ silently sitting un-evaluable.
 
 from app.lib.alerts.registry import EvaluatorRegistry, build_alert_registry
 
+
+class AlertNotFoundError(LookupError):
+    """Raised when an alert id does not exist or is not owned by the caller."""
+
+
 # Agent-facing shorthand → registry condition_type.
 _CONDITION_ALIASES = {
     "above": "price_above",
@@ -79,3 +84,75 @@ def create_alert(
     db.commit()
     db.refresh(alert)
     return alert
+
+
+def list_alerts(db, *, user_id: int):
+    """Return the caller's alerts, newest first. Never leaks other users' rows."""
+    from app.models.alert import Alert
+
+    return (
+        db.query(Alert)
+        .filter(Alert.user_id == user_id)
+        .order_by(Alert.created_at.desc(), Alert.id.desc())
+        .all()
+    )
+
+
+def _owned_alert(db, *, user_id: int, alert_id: int):
+    """Fetch an alert scoped to ``user_id`` or raise ``AlertNotFoundError``."""
+    from app.models.alert import Alert
+
+    alert = (
+        db.query(Alert).filter(Alert.id == alert_id, Alert.user_id == user_id).first()
+    )
+    if alert is None:
+        raise AlertNotFoundError(alert_id)
+    return alert
+
+
+# Sentinel so ``None`` can be a real update value distinct from "leave untouched".
+_UNSET = object()
+
+
+def update_alert(
+    db,
+    *,
+    user_id: int,
+    alert_id: int,
+    params=_UNSET,
+    message=_UNSET,
+    repeat=_UNSET,
+    rearm: bool = False,
+    registry: EvaluatorRegistry | None = None,
+):
+    """Edit an owned alert's ``params``/``message``/``repeat`` and/or re-arm it.
+
+    Only the fields passed are touched (``_UNSET`` sentinel). New ``params`` are
+    re-validated against the row's evaluator before persisting. ``rearm=True``
+    resets a ``triggered`` alert back to ``armed``. Raises ``AlertNotFoundError``
+    if the alert is missing or owned by another user, ``ValueError`` on bad params.
+    """
+    alert = _owned_alert(db, user_id=user_id, alert_id=alert_id)
+
+    if params is not _UNSET:
+        registry = registry or build_alert_registry()
+        evaluator = registry.resolve(alert.condition_type)
+        evaluator.validate(params)
+        alert.params = params
+    if message is not _UNSET:
+        alert.message = message
+    if repeat is not _UNSET:
+        alert.repeat = bool(repeat)
+    if rearm:
+        alert.status = "armed"
+
+    db.commit()
+    db.refresh(alert)
+    return alert
+
+
+def delete_alert(db, *, user_id: int, alert_id: int) -> None:
+    """Delete an owned alert. Raises ``AlertNotFoundError`` if not found/owned."""
+    alert = _owned_alert(db, user_id=user_id, alert_id=alert_id)
+    db.delete(alert)
+    db.commit()

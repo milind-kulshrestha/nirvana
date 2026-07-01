@@ -19,10 +19,17 @@ def _threshold(params: dict) -> float:
         raise ValueError(f"threshold must be numeric: {params['threshold']!r}") from e
 
 
+#: Shared param descriptor for the threshold price conditions.
+_THRESHOLD_SCHEMA = {
+    "threshold": {"type": "number", "required": True, "label": "Threshold price"}
+}
+
+
 class PriceAboveEvaluator(Evaluator):
     """Trip when the latest price rises above ``threshold``."""
 
     condition_type = "price_above"
+    label = "Price above"
 
     def validate(self, params: dict) -> None:
         _threshold(params)
@@ -30,14 +37,21 @@ class PriceAboveEvaluator(Evaluator):
     def evaluate(self, params: dict, snapshot: dict) -> bool:
         return float(snapshot["price"]) > _threshold(params)
 
+    def param_schema(self) -> dict:
+        return dict(_THRESHOLD_SCHEMA)
+
 
 class PriceBelowEvaluator(Evaluator):
     """Trip when the latest price falls below ``threshold``."""
 
     condition_type = "price_below"
+    label = "Price below"
 
     def validate(self, params: dict) -> None:
         _threshold(params)
 
     def evaluate(self, params: dict, snapshot: dict) -> bool:
         return float(snapshot["price"]) < _threshold(params)
+
+    def param_schema(self) -> dict:
+        return dict(_THRESHOLD_SCHEMA)

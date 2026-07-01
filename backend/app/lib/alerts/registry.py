@@ -27,6 +27,8 @@ class Evaluator(ABC):
 
     #: Unique key matching ``Alert.condition_type``; set by each subclass.
     condition_type: str = ""
+    #: Human-readable name for the create-alert dropdown; defaults to the key.
+    label: str = ""
 
     @abstractmethod
     def validate(self, params: dict) -> None:
@@ -35,6 +37,16 @@ class Evaluator(ABC):
     @abstractmethod
     def evaluate(self, params: dict, snapshot: dict) -> bool:
         """Return True if ``snapshot`` trips the condition given ``params``."""
+
+    def param_schema(self) -> dict:
+        """Describe this condition's ``params`` for the create-alert UI.
+
+        Returns a ``{name: {"type", "required", "label", ...}}`` descriptor the
+        dashboard renders into form inputs. Evaluators with no params keep the
+        default empty schema; the schema is advisory for the UI — ``validate``
+        remains the source of truth on write.
+        """
+        return {}
 
 
 class EvaluatorRegistry:
@@ -62,6 +74,22 @@ class EvaluatorRegistry:
 
     def condition_types(self) -> list[str]:
         return list(self._evaluators)
+
+    def describe(self) -> list[dict]:
+        """List registered conditions with labels + param schemas for the UI.
+
+        Feeds ``GET /api/alerts/conditions``: one entry per evaluator giving the
+        ``condition_type``, a display ``label``, and its ``param_schema()`` so the
+        dashboard can build a registry-driven dropdown + param inputs.
+        """
+        return [
+            {
+                "condition_type": ev.condition_type,
+                "label": ev.label or ev.condition_type,
+                "param_schema": ev.param_schema(),
+            }
+            for ev in self._evaluators.values()
+        ]
 
 
 def build_alert_registry() -> EvaluatorRegistry:
