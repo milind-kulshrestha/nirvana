@@ -12,6 +12,7 @@ from app.models.etf_custom_symbol import EtfCustomSymbol
 from app.models.portfolio_position import PortfolioPosition
 from app.models.state_log import StateLog
 from app.models.calendar_event import CalendarEvent
+from app.models.alert import Alert
 
 __all__ = [
     "User",
@@ -26,4 +27,5 @@ __all__ = [
     "PortfolioPosition",
     "StateLog",
     "CalendarEvent",
+    "Alert",
 ]

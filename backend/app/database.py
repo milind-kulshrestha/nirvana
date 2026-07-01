@@ -52,6 +52,7 @@ def init_db():
         PortfolioPosition,
         StateLog,
         CalendarEvent,
+        Alert,
     )
 
     Base.metadata.create_all(bind=engine)
