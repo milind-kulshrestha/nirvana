@@ -130,6 +130,26 @@ def refresh_calendar() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Job 4: Alert evaluation (every 15 min during market hours)
+# ---------------------------------------------------------------------------
+
+
+def evaluate_alerts_job() -> None:
+    """Evaluate armed price alerts against live market data.
+
+    Thin scheduler shim around ``alerts.evaluation.run_alert_evaluation`` (which
+    owns the DB session + envelope fetching and swallows its own errors). Wrapped
+    again here so a registry-import failure can't crash the scheduler thread.
+    """
+    try:
+        from app.lib.alerts import evaluation
+
+        evaluation.run_alert_evaluation()
+    except Exception:
+        logger.exception("Scheduler: evaluate_alerts_job failed")
+
+
+# ---------------------------------------------------------------------------
 # Scheduler instance
 # ---------------------------------------------------------------------------
 
@@ -174,5 +194,20 @@ scheduler.add_job(
     ),
     id="refresh_calendar",
     name="Refresh macro/earnings/corporate-events calendar",
+    replace_existing=True,
+)
+
+# Job 4: every 15 minutes, Mon-Fri during market hours — evaluate price alerts.
+# Aligned with refresh_quotes so alerts read freshly-cached prices each tick.
+scheduler.add_job(
+    evaluate_alerts_job,
+    CronTrigger(
+        day_of_week="mon-fri",
+        hour="9-15",
+        minute="0,15,30,45",
+        timezone=ET,
+    ),
+    id="evaluate_alerts",
+    name="Evaluate armed price alerts",
     replace_existing=True,
 )
