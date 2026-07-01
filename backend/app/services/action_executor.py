@@ -177,8 +177,21 @@ class ActionExecutor:
         return {"message": f"Removed {symbol} from watchlist"}
 
     def _execute_create_alert(self, payload: dict) -> dict:
-        """Create an alert -- placeholder for Phase 4."""
-        return {"message": "Alert creation will be available in a future update"}
+        """Persist a real Alert row from an approved ``create_alert`` action."""
+        from app.lib.alerts.service import create_alert, normalize_alert_payload
+
+        fields = normalize_alert_payload(payload)
+        alert = create_alert(self.db, user_id=self.user_id, **fields)
+        return {
+            "alert_id": alert.id,
+            "symbol": alert.symbol,
+            "condition_type": alert.condition_type,
+            "params": alert.params,
+            "repeat": alert.repeat,
+            "status": alert.status,
+            "message": f"Alert armed: {alert.symbol} {alert.condition_type} "
+            f"{alert.params.get('threshold')}",
+        }
 
     async def _execute_tool_action(self, action: PendingAction) -> dict:
         """Execute a tool-based pending action after user confirmation."""

@@ -4,7 +4,6 @@ Each handler is a standalone async function registered into a ToolRegistry
 via build_builtin_registry().
 """
 
-import json
 import logging
 import re
 from datetime import datetime, timezone
@@ -204,45 +203,39 @@ async def handle_get_user_memory(input: dict, ctx: ToolContext) -> ToolResult:
 
 
 async def handle_create_monitor(input: dict, ctx: ToolContext) -> ToolResult:
-    """Create a background price monitor and persist to monitors.json."""
+    """Create a background price monitor by persisting an armed Alert row.
+
+    Backed by the alerts harness (#76): the row is evaluated each scheduler tick
+    via the evaluator registry. Replaces the former monitors.json sidecar so a
+    created monitor actually fires.
+    """
     try:
+        from app.lib.alerts.service import create_alert, normalize_alert_payload
+
         symbol = input["symbol"].upper()
         condition = input["condition"]
         threshold = input["threshold"]
         message = input.get("message", f"{symbol} is {condition} {threshold}")
 
-        monitors_path = _NIRVANA_DIR / "monitors.json"
-        _NIRVANA_DIR.mkdir(parents=True, exist_ok=True)
-
-        # Load existing monitors
-        monitors = []
-        if monitors_path.exists():
-            try:
-                monitors = json.loads(monitors_path.read_text())
-            except (json.JSONDecodeError, OSError):
-                monitors = []
-
-        monitor = {
-            "id": len(monitors) + 1,
-            "user_id": ctx.user_id,
-            "symbol": symbol,
-            "condition": condition,
-            "threshold": threshold,
-            "message": message,
-            "active": True,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
-        monitors.append(monitor)
-        monitors_path.write_text(json.dumps(monitors, indent=2))
-
-        return ToolResult(
-            output={
-                "monitor_id": monitor["id"],
+        fields = normalize_alert_payload(
+            {
                 "symbol": symbol,
                 "condition": condition,
                 "threshold": threshold,
                 "message": message,
-                "status": "created",
+                "repeat": input.get("repeat", False),
+            }
+        )
+        alert = create_alert(ctx.db, user_id=ctx.user_id, **fields)
+
+        return ToolResult(
+            output={
+                "alert_id": alert.id,
+                "symbol": alert.symbol,
+                "condition": condition,
+                "threshold": threshold,
+                "message": alert.message,
+                "status": alert.status,
             }
         )
     except Exception as e:
