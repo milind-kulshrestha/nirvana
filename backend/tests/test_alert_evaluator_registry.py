@@ -89,6 +89,47 @@ def test_registering_new_evaluator_needs_no_schema_change():
     assert reg.resolve("price_above") is not None
 
 
+# --- param schema: drives the create-alert dropdown ----------------------------
+
+
+def test_price_above_declares_threshold_param_schema(registry):
+    ev = registry.resolve("price_above")
+    schema = ev.param_schema()
+    assert schema["threshold"]["type"] == "number"
+    assert schema["threshold"]["required"] is True
+
+
+def test_price_below_declares_threshold_param_schema(registry):
+    ev = registry.resolve("price_below")
+    schema = ev.param_schema()
+    assert schema["threshold"]["type"] == "number"
+    assert schema["threshold"]["required"] is True
+
+
+def test_base_evaluator_param_schema_defaults_empty():
+    """An evaluator that declares no params opts out with an empty schema."""
+
+    class NoParams(Evaluator):
+        condition_type = "no_params"
+
+        def validate(self, params):
+            pass
+
+        def evaluate(self, params, snapshot):
+            return False
+
+    assert NoParams().param_schema() == {}
+
+
+def test_registry_describe_lists_conditions_with_schemas(registry):
+    described = registry.describe()
+    by_type = {d["condition_type"]: d for d in described}
+    assert set(by_type) == {"price_above", "price_below"}
+    for d in described:
+        assert isinstance(d["label"], str) and d["label"]
+        assert "threshold" in d["param_schema"]
+
+
 def test_duplicate_registration_rejected():
     reg = build_alert_registry()
     with pytest.raises(ValueError):

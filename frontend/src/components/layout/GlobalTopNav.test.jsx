@@ -39,6 +39,15 @@ describe('GlobalTopNav', () => {
     await unmount();
   });
 
+  it('exposes a single Alerts entry that navigates to /alerts', async () => {
+    const { container, unmount } = await mount();
+    const links = [...container.querySelectorAll('a')];
+    const alertsLinks = links.filter((a) => a.textContent.includes('Alerts'));
+    expect(alertsLinks).toHaveLength(1);
+    expect(alertsLinks[0].getAttribute('href')).toBe('/alerts');
+    await unmount();
+  });
+
   it('exposes a single Research entry that navigates to /research', async () => {
     const { container, unmount } = await mount();
     const links = [...container.querySelectorAll('a')];
