@@ -1,10 +1,15 @@
 import { Outlet } from 'react-router-dom';
+import { Toaster } from 'sonner';
 import LeftSidebar from '../components/layout/LeftSidebar';
 import GlobalTopNav from '../components/layout/GlobalTopNav';
 import CommandPalette from '../components/CommandPalette';
 import ErrorBoundary from '../components/ErrorBoundary';
+import useAlertNotifications from '../hooks/useAlertNotifications';
 
 export default function Workspace() {
+  // Poll fired alerts and surface them (native OS notification / toast) — #80.
+  useAlertNotifications();
+
   return (
     <div className="flex h-screen w-screen overflow-hidden">
       <LeftSidebar />
@@ -17,6 +22,7 @@ export default function Workspace() {
         </main>
       </div>
       <CommandPalette />
+      <Toaster richColors closeButton position="bottom-right" />
     </div>
   );
 }
