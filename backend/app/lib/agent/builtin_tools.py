@@ -870,6 +870,31 @@ async def handle_save_research(input: dict, ctx: ToolContext) -> ToolResult:
         for key in ("name", "conviction", "tags", "metrics"):
             if input.get(key) is not None:
                 meta[key] = input[key]
+
+        # Pin execute_python artifacts from this conversation into the doc: copy
+        # each named file out of its ephemeral exec workspace into durable
+        # research storage, then record the surviving manifest (issue #92).
+        names = input.get("artifacts") or []
+        if names:
+            from app.lib.agent.code_execution import (
+                _render_hint_for,
+                resolve_exec_artifact,
+            )
+
+            conv = getattr(ctx, "conversation_id", None)
+            conv = str(conv) if conv is not None else "adhoc"
+            sources = []
+            for name in names:
+                try:
+                    src = resolve_exec_artifact(conv, str(name))
+                except ValueError:
+                    continue  # traversal attempt — skip
+                if src is not None:
+                    sources.append((src.name, src, _render_hint_for(src.name)))
+            attached = research_lib.attach_assets(slug, sources)
+            if attached:
+                meta["artifacts"] = attached
+
         doc = research_lib.save_research(slug, meta, input["body"])
         return ToolResult(
             output={

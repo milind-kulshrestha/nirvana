@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import useChatStore from '../../stores/chatStore';
 import AttachmentChip from '../canvas/AttachmentChip';
 import ToolResultArtifact from '../canvas/blocks/artifacts/ToolResultArtifact';
+import ExecArtifacts from '../canvas/blocks/artifacts/ExecArtifacts';
 
 export default function ChatMessageList() {
   const { messages, isStreaming, error, clearError } =
@@ -61,6 +62,12 @@ export default function ChatMessageList() {
                   ))}
               </div>
             )}
+
+            {/* execute_python artifacts (chart / table / report files) */}
+            {msg.toolCalls &&
+              msg.toolCalls
+                .filter((tc) => tc.tool === 'execute_python' && tc.status === 'done')
+                .map((tc, j) => <ExecArtifacts key={`exec-${j}`} toolCall={tc} />)}
 
             {/* Content */}
             <div className={`prose prose-sm max-w-none dark:prose-invert ${

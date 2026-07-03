@@ -75,7 +75,9 @@ class TestRunner:
         assert "hello world" in result.stdout
 
     def test_captures_stderr_and_nonzero_exit(self, tmp_path):
-        result = run_python("import sys; sys.stderr.write('boom'); sys.exit(3)", workspace=tmp_path)
+        result = run_python(
+            "import sys; sys.stderr.write('boom'); sys.exit(3)", workspace=tmp_path
+        )
         assert result.exit_code == 3
         assert "boom" in result.stderr
         assert result.timed_out is False
@@ -130,6 +132,7 @@ class TestRunner:
 class TestDataBridge:
     def _seed_db(self, path):
         import duckdb
+
         con = duckdb.connect(str(path))
         con.execute(
             "CREATE TABLE daily_prices (symbol VARCHAR, date DATE, open DOUBLE, "
@@ -233,9 +236,7 @@ class TestDynamicPermission:
     def test_tier_b_import_resolves_to_ask(self):
         from app.lib.agent.permissions import resolve, Ask
 
-        assert isinstance(
-            resolve(self._tool(), {"code": "import requests"}), Ask
-        )
+        assert isinstance(resolve(self._tool(), {"code": "import requests"}), Ask)
 
     def test_declared_capability_resolves_to_ask(self):
         from app.lib.agent.permissions import resolve, Ask
@@ -269,9 +270,7 @@ class TestExecutePythonHandler:
         import asyncio
 
         result = asyncio.run(
-            ce.handle_execute_python(
-                {"code": "print('hi from agent')"}, self._ctx()
-            )
+            ce.handle_execute_python({"code": "print('hi from agent')"}, self._ctx())
         )
         assert result.is_error is False
         assert "hi from agent" in result.output["stdout"]
@@ -313,6 +312,132 @@ class TestExecutePythonHandler:
 
         asyncio.run(ce.handle_execute_python({"code": "print(1)"}, self._ctx()))
         assert (tmp_path / "conv_42").is_dir()
+
+
+class TestEnrichArtifacts:
+    """Artifact manifest gets a fetch URL + inline text content (issue #92)."""
+
+    def test_adds_url_keyed_on_conversation(self, tmp_path):
+        from app.lib.agent.code_execution import enrich_artifacts
+
+        p = tmp_path / "chart.png"
+        p.write_bytes(b"\x89PNG")
+        art = {
+            "name": "chart.png",
+            "path": str(p),
+            "size_bytes": 4,
+            "render_hint": "image",
+        }
+        [out] = enrich_artifacts([art], conv="42")
+        assert out["url"] == "/api/artifacts/exec/42/chart.png"
+
+    def test_image_has_no_inline_content(self, tmp_path):
+        from app.lib.agent.code_execution import enrich_artifacts
+
+        p = tmp_path / "chart.png"
+        p.write_bytes(b"\x89PNG\x00binary")
+        art = {
+            "name": "chart.png",
+            "path": str(p),
+            "size_bytes": 10,
+            "render_hint": "image",
+        }
+        [out] = enrich_artifacts([art], conv="42")
+        assert "content" not in out
+
+    def test_inlines_text_content_for_csv_table(self, tmp_path):
+        from app.lib.agent.code_execution import enrich_artifacts
+
+        p = tmp_path / "out.csv"
+        p.write_text("a,b\n1,2\n")
+        art = {
+            "name": "out.csv",
+            "path": str(p),
+            "size_bytes": p.stat().st_size,
+            "render_hint": "table",
+        }
+        [out] = enrich_artifacts([art], conv="42")
+        assert out["content"] == "a,b\n1,2\n"
+        assert out["content_truncated"] is False
+
+    def test_inlines_markdown_json_text(self, tmp_path):
+        from app.lib.agent.code_execution import enrich_artifacts
+
+        for name, hint, body in [
+            ("note.md", "markdown", "# Title\n"),
+            ("data.json", "json", '{"x": 1}'),
+            ("log.txt", "text", "hello\n"),
+        ]:
+            p = tmp_path / name
+            p.write_text(body)
+            art = {
+                "name": name,
+                "path": str(p),
+                "size_bytes": p.stat().st_size,
+                "render_hint": hint,
+            }
+            [out] = enrich_artifacts([art], conv="7")
+            assert out["content"] == body
+
+    def test_large_text_is_truncated(self, tmp_path):
+        from app.lib.agent.code_execution import enrich_artifacts, _ARTIFACT_CONTENT_CAP
+
+        p = tmp_path / "big.txt"
+        p.write_text("x" * (_ARTIFACT_CONTENT_CAP + 5000))
+        art = {
+            "name": "big.txt",
+            "path": str(p),
+            "size_bytes": p.stat().st_size,
+            "render_hint": "text",
+        }
+        [out] = enrich_artifacts([art], conv="7")
+        assert out["content_truncated"] is True
+        assert len(out["content"]) <= _ARTIFACT_CONTENT_CAP
+
+    def test_binary_table_parquet_has_no_content(self, tmp_path):
+        from app.lib.agent.code_execution import enrich_artifacts
+
+        p = tmp_path / "data.parquet"
+        p.write_bytes(b"PAR1\x00\xff\xfe binary")
+        art = {
+            "name": "data.parquet",
+            "path": str(p),
+            "size_bytes": 12,
+            "render_hint": "table",
+        }
+        [out] = enrich_artifacts([art], conv="7")
+        assert "content" not in out
+        assert out["url"] == "/api/artifacts/exec/7/data.parquet"
+
+
+class TestHandlerSurfacesEnrichedArtifacts:
+    def _ctx(self):
+        from app.lib.agent.tool_protocol import ToolContext
+
+        return ToolContext(db=None, user_id=1, conversation_id=7)
+
+    def test_handle_execute_python_enriches_artifacts(self, tmp_path, monkeypatch):
+        import app.lib.agent.code_execution as ce
+        import asyncio
+
+        monkeypatch.setattr(ce, "_EXEC_ROOT", tmp_path)
+        code = "open('out.csv', 'w').write('sym,px\\nAAPL,191\\n')"
+        result = asyncio.run(ce.handle_execute_python({"code": code}, self._ctx()))
+        [art] = result.output["artifacts"]
+        assert art["url"] == "/api/artifacts/exec/7/out.csv"
+        assert art["content"].startswith("sym,px")
+
+    def test_adhoc_conversation_uses_adhoc_segment(self, tmp_path, monkeypatch):
+        import app.lib.agent.code_execution as ce
+        from app.lib.agent.tool_protocol import ToolContext
+        import asyncio
+
+        monkeypatch.setattr(ce, "_EXEC_ROOT", tmp_path)
+        ctx = ToolContext(db=None, user_id=1, conversation_id=None)
+        code = "open('out.txt', 'w').write('hi')"
+        result = asyncio.run(ce.handle_execute_python({"code": code}, ctx))
+        [art] = result.output["artifacts"]
+        assert art["url"] == "/api/artifacts/exec/adhoc/out.txt"
 
 
 def test_execute_python_registered_in_builtin_registry():

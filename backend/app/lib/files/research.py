@@ -28,8 +28,9 @@ views kind's ``metric_grid`` block.
 from __future__ import annotations
 
 import logging
+import shutil
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,11 @@ _KIND = "research"
 
 CONVICTIONS = ("high", "medium", "low", "none")
 TRENDS = ("up", "down", "flat")
+
+# Durable home for artifacts attached to a research doc (charts/tables an
+# execute_python run produced). Lives beside the .md files under a reserved dir
+# ``_scan_disk`` ignores (it only picks up ``*.md`` files). Issue #92.
+_ASSETS_DIRNAME = "_assets"
 
 
 def symbol_to_slug(symbol: str) -> str:
@@ -111,6 +117,7 @@ class Research:
     body: str
     path: Path
     raw_frontmatter: dict[str, Any]
+    artifacts: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -121,6 +128,10 @@ class Research:
             "last_updated": self.last_updated,
             "tags": list(self.tags),
             "metrics": [dict(m) for m in self.metrics],
+            "artifacts": [
+                {**a, "url": f"/api/artifacts/research/{self.slug}/{a['name']}"}
+                for a in self.artifacts
+            ],
             "body": self.body,
         }
 
@@ -171,6 +182,14 @@ def _build(slug: str, path: Path, text: str) -> Research:
     for i, item in enumerate(metrics):
         validate_metric_item(item, f"research '{slug}' metrics[{i}]")
 
+    artifacts = meta.get("artifacts", []) or []
+    if not isinstance(artifacts, list) or not all(
+        isinstance(a, dict) and isinstance(a.get("name"), str) for a in artifacts
+    ):
+        raise FrontmatterError(
+            f"research '{slug}': artifacts must be a list of {{name, render_hint}}"
+        )
+
     name = meta.get("name")
     last_updated = meta.get("last_updated")
     return Research(
@@ -184,6 +203,7 @@ def _build(slug: str, path: Path, text: str) -> Research:
         body=doc.body,
         path=path,
         raw_frontmatter=dict(meta),
+        artifacts=[dict(a) for a in artifacts],
     )
 
 
@@ -312,6 +332,50 @@ def read_text(slug: str) -> str:
     if not path.exists():
         raise FileNotFoundError(f"research '{slug}' not found at {path}")
     return path.read_text()
+
+
+def _assets_dir(slug: str) -> Path:
+    """Return the durable assets dir for a research slug (created on demand)."""
+    validate_slug(slug)
+    return kind_root(_KIND) / _ASSETS_DIRNAME / slug
+
+
+def attach_assets(
+    slug: str, sources: list[tuple[str, Path, str]]
+) -> list[dict[str, Any]]:
+    """Copy artifact files into the doc's durable assets dir.
+
+    ``sources`` is a list of ``(name, source_path, render_hint)``. Missing
+    sources are skipped (best-effort — a stale exec workspace must not fail a
+    save). Returns the frontmatter manifest ``[{name, render_hint}]`` for the
+    copied files, so ``save_research`` can record what actually persisted.
+    """
+    dest_dir = _assets_dir(slug)
+    manifest: list[dict[str, Any]] = []
+    for name, source, render_hint in sources:
+        source = Path(source)
+        if not source.is_file():
+            logger.warning("attach_assets: source missing, skipping: %s", source)
+            continue
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, dest_dir / Path(name).name)
+        manifest.append({"name": Path(name).name, "render_hint": render_hint})
+    return manifest
+
+
+def resolve_research_asset(slug: str, name: str) -> Path | None:
+    """Resolve an attached asset to its on-disk path, guarding traversal.
+
+    Returns the file Path if present in the slug's assets dir, ``None`` if
+    absent, and raises ``ValueError`` if ``name`` escapes the dir.
+    """
+    assets = _assets_dir(slug).resolve()
+    target = (assets / name).resolve()
+    if assets not in target.parents:
+        raise ValueError("asset path escapes assets dir")
+    if not target.is_file():
+        return None
+    return target
 
 
 def delete_research(slug: str) -> bool:

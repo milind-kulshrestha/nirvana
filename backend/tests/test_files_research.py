@@ -310,3 +310,68 @@ def test_save_research_refreshes_only_the_changed_slug():
 
     assert research.get_research("msft").name == "Microsoft"
     assert research.get_research("aapl").symbol == "AAPL"
+
+
+# ---------------------------------------------------------------------------
+# Attached artifacts (issue #92 — persist exec artifacts with a research doc)
+# ---------------------------------------------------------------------------
+
+
+def test_attach_assets_copies_bytes_and_returns_manifest(tmp_path):
+    from app.lib.files import research
+
+    src = tmp_path / "chart.png"
+    src.write_bytes(b"\x89PNGdata")
+    manifest = research.attach_assets("aapl", [("chart.png", src, "image")])
+
+    assert manifest == [{"name": "chart.png", "render_hint": "image"}]
+    copied = research._assets_dir("aapl") / "chart.png"
+    assert copied.read_bytes() == b"\x89PNGdata"
+
+
+def test_attach_assets_skips_missing_sources(tmp_path):
+    from app.lib.files import research
+
+    manifest = research.attach_assets("aapl", [("gone.png", tmp_path / "gone.png", "image")])
+    assert manifest == []
+
+
+def test_resolve_research_asset_returns_copied_path(tmp_path):
+    from app.lib.files import research
+
+    src = tmp_path / "out.csv"
+    src.write_text("a,b\n1,2\n")
+    research.attach_assets("aapl", [("out.csv", src, "table")])
+
+    p = research.resolve_research_asset("aapl", "out.csv")
+    assert p is not None and p.read_text() == "a,b\n1,2\n"
+
+
+def test_resolve_missing_research_asset_is_none():
+    from app.lib.files import research
+
+    assert research.resolve_research_asset("aapl", "nope.png") is None
+
+
+def test_resolve_research_asset_traversal_raises():
+    from app.lib.files import research
+
+    with pytest.raises(ValueError):
+        research.resolve_research_asset("aapl", "..")
+
+
+def test_save_research_records_and_exposes_artifacts():
+    from app.lib.files import research
+
+    doc = research.save_research(
+        "aapl",
+        {"symbol": "AAPL", "artifacts": [{"name": "c.png", "render_hint": "image"}]},
+        "## Thesis\n",
+    )
+    assert doc.artifacts == [{"name": "c.png", "render_hint": "image"}]
+
+    reloaded = research.get_research("aapl")
+    assert reloaded.artifacts[0]["name"] == "c.png"
+    # to_dict carries a fetch url for the frontend.
+    d = reloaded.to_dict()
+    assert d["artifacts"][0]["url"] == "/api/artifacts/research/aapl/c.png"
