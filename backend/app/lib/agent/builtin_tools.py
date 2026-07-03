@@ -1204,4 +1204,26 @@ def build_builtin_registry() -> ToolRegistry:
             )
         )
 
+    # execute_python carries a per-invocation classification hook (Tier A auto-
+    # runs, Tier B escalates to Ask), so it is registered outside the static-
+    # classification loop above (GH #90).
+    from app.lib.agent.code_execution import (
+        classify_tool_input,
+        handle_execute_python,
+    )
+
+    exec_defn = defs["execute_python"]
+    registry.register(
+        Tool(
+            name="execute_python",
+            description=exec_defn["description"],
+            input_schema=exec_defn["input_schema"],
+            classification=ToolClassification.WRITE,
+            handler=handle_execute_python,
+            display_name="Run Python",
+            activity_template="Running Python analysis",
+            dynamic_classification=classify_tool_input,
+        )
+    )
+
     return registry

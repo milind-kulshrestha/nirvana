@@ -91,8 +91,17 @@ def resolve(
     if tool.name == "propose_action":
         return Allow(source="propose_action")
 
-    # 4. Classification default
-    if tool.classification == ToolClassification.READ:
+    # 4. Effective classification. A tool may provide a per-invocation hook
+    #    (e.g. execute_python's Tier A/B split by script content); it overrides
+    #    the static classification and fails closed to WRITE on any error.
+    classification = tool.classification
+    if getattr(tool, "dynamic_classification", None) is not None:
+        try:
+            classification = tool.dynamic_classification(tool_input)
+        except Exception:
+            classification = ToolClassification.WRITE
+
+    if classification == ToolClassification.READ:
         return Allow(source="classification")
 
     return Ask(source="classification")
