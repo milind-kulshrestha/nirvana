@@ -38,6 +38,7 @@ from app.lib.agent.models import (
 )
 from app.lib.agent.skills import SkillManager
 from app.lib.agent.turn_logger import TurnLogger
+from app.lib.mcp.bridge import assemble_mcp_tools
 from app.models.memory_fact import MemoryFact
 from app.models.user import User
 
@@ -251,13 +252,21 @@ class InvestmentAgent:
         return extra
 
     async def _assemble_tool_pool(self) -> None:
-        """Freeze the tool registry (IP5 invariant).
+        """Assemble and freeze the tool registry (IP5 invariant).
 
-        Called once per stream_response invocation. The MCP subsystem (Phase 3)
-        will rejoin the registry merge here; for now only built-in tools are wired.
+        Called once per stream_response invocation. Built-in tools are joined by
+        the enabled MCP servers' tools (Phase 3a, #99) before the freeze. The
+        MCP merge is best-effort: a failure in the subsystem is logged and the
+        pool still freezes with the built-ins so the turn always proceeds.
         """
         if self.registry.is_frozen:
             return
+        try:
+            self.registry.merge(await assemble_mcp_tools())
+        except Exception:  # noqa: BLE001 — MCP must never break turn assembly
+            logger.warning(
+                "MCP tool assembly failed; continuing with built-ins", exc_info=True
+            )
         self.registry.freeze()
 
     def _get_memory_facts(self) -> list[dict]:
