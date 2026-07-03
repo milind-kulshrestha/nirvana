@@ -150,6 +150,28 @@ def evaluate_alerts_job() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Job 5: Scheduled script runs (issue #91)
+# ---------------------------------------------------------------------------
+
+
+def run_scheduled_scripts_job() -> None:
+    """Run every persistent script whose interval schedule is due.
+
+    Thin scheduler shim around ``scripts.run_due_scripts`` (which stamps each
+    run's freshness marker and swallows per-script errors). Wrapped again here
+    so an import failure can't crash the scheduler thread.
+    """
+    try:
+        from app.lib.agent import scripts
+
+        ran = scripts.run_due_scripts()
+        if ran:
+            logger.info("Scheduler: ran %d scheduled script(s): %s", len(ran), ran)
+    except Exception:
+        logger.exception("Scheduler: run_scheduled_scripts_job failed")
+
+
+# ---------------------------------------------------------------------------
 # Scheduler instance
 # ---------------------------------------------------------------------------
 
@@ -209,5 +231,19 @@ scheduler.add_job(
     ),
     id="evaluate_alerts",
     name="Evaluate armed price alerts",
+    replace_existing=True,
+)
+
+# Job 5: every 5 minutes — run any persistent script whose interval is due.
+# The job is cheap when nothing is due (a manifest scan), and each script's
+# own interval gates whether it actually runs.
+scheduler.add_job(
+    run_scheduled_scripts_job,
+    CronTrigger(
+        minute="*/5",
+        timezone=ET,
+    ),
+    id="run_scheduled_scripts",
+    name="Run due persistent scripts",
     replace_existing=True,
 )

@@ -47,6 +47,75 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "save_script",
+        "description": (
+            "Persist a reusable Python script so it can be re-run on demand or "
+            "on a schedule — turn a one-off execute_python analysis (a momentum "
+            "screen, a factor model) into a named tool. The script's tier is "
+            "derived from its imports (pure-compute is auto-run; network/process/"
+            "native requires approval on each run). Optionally attach a schedule "
+            "to refresh its output automatically."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "slug": {
+                    "type": "string",
+                    "description": "Lowercase-hyphen id, e.g. 'momentum-screen'.",
+                },
+                "code": {
+                    "type": "string",
+                    "description": (
+                        "Python source. A `params` dict is available at runtime, "
+                        "populated from run_script's params. Write artifacts as "
+                        "relative paths, same as execute_python."
+                    ),
+                },
+                "description": {
+                    "type": "string",
+                    "description": "One-line summary of what the script does.",
+                },
+                "params_schema": {
+                    "type": "object",
+                    "description": "Optional JSON-schema-like description of params.",
+                },
+                "schedule": {
+                    "type": "object",
+                    "description": (
+                        'Optional auto-run schedule, e.g. {"interval_minutes": '
+                        "60}. Omit for on-demand only."
+                    ),
+                },
+            },
+            "required": ["slug", "code"],
+        },
+    },
+    {
+        "name": "list_scripts",
+        "description": "List saved scripts with their tier, schedule, and last-run stamp.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "run_script",
+        "description": (
+            "Re-run a saved script by slug, optionally with params. Returns the "
+            "same shape as execute_python (stdout + artifact manifest). The tier "
+            "is re-checked against the current source, so an edited script that "
+            "gained a risky import will require approval."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "slug": {"type": "string", "description": "The saved script's id."},
+                "params": {
+                    "type": "object",
+                    "description": "Values exposed to the script as its `params` dict.",
+                },
+            },
+            "required": ["slug"],
+        },
+    },
+    {
         "name": "get_quote",
         "description": "Get real-time quote for a stock symbol including price, change, volume",
         "input_schema": {

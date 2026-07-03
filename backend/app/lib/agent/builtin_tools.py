@@ -947,6 +947,75 @@ async def handle_get_view(input: dict, ctx: ToolContext) -> ToolResult:
 
 
 # ---------------------------------------------------------------------------
+# Persistent scripts (issue #91)
+# ---------------------------------------------------------------------------
+
+
+async def handle_save_script(input: dict, ctx: ToolContext) -> ToolResult:
+    """Persist a reusable script; records the AST-derived tier (issue #91)."""
+    from app.lib.agent import scripts
+    from app.lib.files.base import SlugError
+
+    try:
+        m = scripts.save_script(
+            input["slug"],
+            input["code"],
+            description=input.get("description", ""),
+            params_schema=input.get("params_schema"),
+            schedule=input.get("schedule"),
+        )
+        return ToolResult(
+            output={
+                "slug": m.slug,
+                "tier": m.tier,
+                "capabilities": m.capabilities,
+                "schedule": m.schedule,
+                "status": "saved",
+            }
+        )
+    except KeyError as e:
+        return ToolResult(error=f"missing required field: {e}")
+    except SlugError as e:
+        return ToolResult(error=str(e))
+    except Exception as e:
+        logger.error(f"save_script failed: {e}")
+        return ToolResult(error=f"save_script failed: {e}")
+
+
+async def handle_list_scripts(input: dict, ctx: ToolContext) -> ToolResult:
+    """List saved scripts (manifest summaries, no source)."""
+    from app.lib.agent import scripts
+
+    return ToolResult(output={"scripts": [s.summary() for s in scripts.list_scripts()]})
+
+
+async def handle_run_script(input: dict, ctx: ToolContext) -> ToolResult:
+    """Re-run a saved script; mirrors execute_python's output shape (issue #91)."""
+    from app.lib.agent import scripts
+
+    try:
+        result = scripts.run_script(input["slug"], params=input.get("params"))
+    except KeyError as e:
+        return ToolResult(error=f"missing required field: {e}")
+    except FileNotFoundError as e:
+        return ToolResult(error=str(e))
+
+    return ToolResult(
+        output={
+            "slug": input["slug"],
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+            "exit_code": result.exit_code,
+            "timed_out": result.timed_out,
+            "stdout_truncated": result.stdout_truncated,
+            "stderr_truncated": result.stderr_truncated,
+            "artifacts": result.artifacts,
+            "duration_ms": result.duration_ms,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
 # Registry builder
 # ---------------------------------------------------------------------------
 
@@ -1173,6 +1242,20 @@ def build_builtin_registry() -> ToolRegistry:
             None,
         ),
         (
+            "save_script",
+            handle_save_script,
+            ToolClassification.WRITE,
+            "Save Script",
+            "Saving script: {slug}",
+        ),
+        (
+            "list_scripts",
+            handle_list_scripts,
+            ToolClassification.READ,
+            "List Scripts",
+            None,
+        ),
+        (
             "save_view",
             handle_save_view,
             ToolClassification.WRITE,
@@ -1223,6 +1306,25 @@ def build_builtin_registry() -> ToolRegistry:
             display_name="Run Python",
             activity_template="Running Python analysis",
             dynamic_classification=classify_tool_input,
+        )
+    )
+
+    # run_script inherits the saved script's tier at call time (a script edited
+    # to add a risky import re-escalates to Ask), so it too registers with a
+    # per-invocation classification hook (GH #91).
+    from app.lib.agent.scripts import classify_run_script_input
+
+    run_defn = defs["run_script"]
+    registry.register(
+        Tool(
+            name="run_script",
+            description=run_defn["description"],
+            input_schema=run_defn["input_schema"],
+            classification=ToolClassification.WRITE,
+            handler=handle_run_script,
+            display_name="Run Script",
+            activity_template="Running script: {slug}",
+            dynamic_classification=classify_run_script_input,
         )
     )
 
