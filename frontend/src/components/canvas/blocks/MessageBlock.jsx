@@ -3,6 +3,7 @@ import remarkGfm from 'remark-gfm';
 import useChatStore from '../../../stores/chatStore';
 import AttachmentChip from '../AttachmentChip';
 import ToolResultArtifact from './artifacts/ToolResultArtifact';
+import ExecArtifacts from './artifacts/ExecArtifacts';
 
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
@@ -46,6 +47,12 @@ export default function MessageBlock({ block }) {
             ))}
         </div>
       )}
+
+      {/* execute_python artifacts (chart / table / report files) */}
+      {toolCalls &&
+        toolCalls
+          .filter((tc) => tc.tool === 'execute_python' && tc.status === 'done')
+          .map((tc, j) => <ExecArtifacts key={`exec-${j}`} toolCall={tc} />)}
 
       {/* Content */}
       <div className="text-sm text-foreground leading-relaxed">

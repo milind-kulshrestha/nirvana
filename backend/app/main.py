@@ -11,6 +11,7 @@ from app.routes import portfolio as portfolio_routes
 from app.routes import bindings as bindings_routes
 from app.routes import calendar as calendar_routes
 from app.routes import alerts as alert_routes
+from app.routes import artifacts as artifact_routes
 
 # Create FastAPI app
 app = FastAPI(
@@ -46,6 +47,7 @@ app.include_router(portfolio_routes.router, prefix="/api/portfolio", tags=["Port
 app.include_router(logs.router, prefix="/api/logs", tags=["Logs"])
 app.include_router(calendar_routes.router, prefix="/api/calendar", tags=["Calendar"])
 app.include_router(alert_routes.router, prefix="/api/alerts", tags=["Alerts"])
+app.include_router(artifact_routes.router, prefix="/api/artifacts", tags=["Artifacts"])
 
 
 @app.on_event("startup")

@@ -342,6 +342,34 @@ async def test_save_research_writes_doc_and_sets_last_updated(ctx, nirvana_home)
 
 
 @pytest.mark.asyncio
+async def test_save_research_attaches_exec_artifacts(ctx, nirvana_home, monkeypatch):
+    """artifacts=[filename] pins exec-workspace files into the doc (issue #92)."""
+    import app.lib.agent.code_execution as ce
+    from app.lib.files import research as research_lib
+
+    exec_root = nirvana_home / "exec"
+    monkeypatch.setattr(ce, "_EXEC_ROOT", exec_root)
+    ws = exec_root / "conv_1"  # ctx.conversation_id == 1
+    ws.mkdir(parents=True)
+    (ws / "chart.png").write_bytes(b"\x89PNGchart")
+
+    reg = build_builtin_registry()
+    result = await reg.get("save_research").handler(
+        {"symbol": "AAPL", "body": "## Thesis\n", "artifacts": ["chart.png"]},
+        ctx,
+    )
+
+    assert not result.is_error
+    doc = research_lib.get_research_by_symbol("AAPL")
+    assert doc.artifacts == [{"name": "chart.png", "render_hint": "image"}]
+    # Bytes persisted durably, independent of the ephemeral exec workspace.
+    assert (
+        research_lib.resolve_research_asset("aapl", "chart.png").read_bytes()
+        == b"\x89PNGchart"
+    )
+
+
+@pytest.mark.asyncio
 async def test_save_research_validation_error_reaches_model(ctx, nirvana_home):
     reg = build_builtin_registry()
     result = await reg.get("save_research").handler(

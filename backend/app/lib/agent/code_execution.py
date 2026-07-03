@@ -177,6 +177,60 @@ def _render_hint_for(name: str) -> str | None:
     return _RENDER_HINTS.get(Path(name).suffix.lower())
 
 
+# Render hints whose files are text and worth inlining into the manifest so the
+# canvas can render them without a second round-trip (and so the LLM sees the
+# result). Binary tables (``.parquet``) decode-fail and fall back to url-only.
+_INLINE_HINTS = {"table", "markdown", "json", "text", "html"}
+_ARTIFACT_CONTENT_CAP = 64_000  # bytes of inline text per artifact
+
+
+def resolve_exec_artifact(conv: str, name: str) -> Path | None:
+    """Resolve a manifest artifact to its on-disk path inside its workspace.
+
+    Returns the file Path if it exists within the ``conv`` exec workspace, or
+    ``None`` if absent. Raises ``ValueError`` if ``name`` would escape the
+    workspace (path-traversal guard for the read-only serving endpoint).
+    """
+    workspace = (_EXEC_ROOT / f"conv_{conv}").resolve()
+    target = (workspace / name).resolve()
+    if workspace not in target.parents:
+        raise ValueError("artifact path escapes workspace")
+    if not target.is_file():
+        return None
+    return target
+
+
+def enrich_artifacts(artifacts: list[dict], conv: str) -> list[dict]:
+    """Add a fetch ``url`` and, for small text artifacts, inline ``content``.
+
+    The url is the read-only artifact endpoint keyed on the conversation's exec
+    workspace (``/api/artifacts/exec/{conv}/{name}``); binary artifacts (images,
+    parquet) are fetched from it. Text artifacts under the cap are inlined so the
+    canvas renders synchronously and the model can reason over the output.
+    """
+    enriched: list[dict] = []
+    for art in artifacts:
+        out = dict(art)
+        out["url"] = f"/api/artifacts/exec/{conv}/{art['name']}"
+        if art.get("render_hint") in _INLINE_HINTS:
+            try:
+                raw = Path(art["path"]).read_bytes()
+            except OSError:
+                enriched.append(out)
+                continue
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                # Binary file with a text-ish hint (e.g. .parquet) — url only.
+                enriched.append(out)
+                continue
+            truncated = len(text) > _ARTIFACT_CONTENT_CAP
+            out["content"] = text[:_ARTIFACT_CONTENT_CAP]
+            out["content_truncated"] = truncated
+        enriched.append(out)
+    return enriched
+
+
 def _truncate(text: str, max_bytes: int) -> tuple[str, bool]:
     """Truncate *text* to roughly *max_bytes* UTF-8 bytes, flagging if cut."""
     encoded = text.encode("utf-8", errors="replace")
@@ -462,6 +516,10 @@ async def handle_execute_python(input: dict, ctx: ToolContext) -> ToolResult:
 
     result = run_python(code, workspace=workspace, timeout=timeout)
 
+    conv = getattr(ctx, "conversation_id", None)
+    conv = str(conv) if conv is not None else "adhoc"
+    artifacts = enrich_artifacts(result.artifacts, conv=conv)
+
     return ToolResult(
         output={
             "tier": classification.tier,
@@ -472,7 +530,7 @@ async def handle_execute_python(input: dict, ctx: ToolContext) -> ToolResult:
             "timed_out": result.timed_out,
             "stdout_truncated": result.stdout_truncated,
             "stderr_truncated": result.stderr_truncated,
-            "artifacts": result.artifacts,
+            "artifacts": artifacts,
             "duration_ms": result.duration_ms,
         }
     )

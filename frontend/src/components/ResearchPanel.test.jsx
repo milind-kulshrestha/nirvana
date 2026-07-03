@@ -74,6 +74,36 @@ describe('ResearchPanel', () => {
     await unmount();
   });
 
+  it('renders attached artifacts so a pinned chart survives reload (issue #92)', async () => {
+    const withArt = {
+      ...DOC,
+      slug: 'nvda',
+      symbol: 'NVDA',
+      name: 'Nvidia',
+      metrics: [],
+      artifacts: [
+        {
+          name: 'momentum.png',
+          render_hint: 'image',
+          url: '/api/artifacts/research/nvda/momentum.png',
+        },
+      ],
+    };
+    fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/bindings/resolve')) {
+        return Promise.resolve(jsonResponse({ results: [] }));
+      }
+      return Promise.resolve(jsonResponse(withArt));
+    });
+
+    const { container, unmount } = await mount('NVDA');
+    const html = container.innerHTML;
+    expect(html).toContain('<img');
+    expect(html).toContain('/api/artifacts/research/nvda/momentum.png');
+    expect(html).toContain('momentum.png');
+    await unmount();
+  });
+
   it('shows the empty-state prompt on 404', async () => {
     fetch.mockResolvedValue(jsonResponse({ detail: 'not found' }, 404));
 

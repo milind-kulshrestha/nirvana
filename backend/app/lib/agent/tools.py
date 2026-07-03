@@ -560,6 +560,16 @@ TOOL_DEFINITIONS = [
                         "{label, value? | binding?, trend?: up|down|flat}"
                     ),
                 },
+                "artifacts": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "Filenames of artifacts from an execute_python run in "
+                        "this conversation (e.g. chart.png, screen.csv) to pin "
+                        "into the doc. They are copied to durable storage and "
+                        "rendered with the research doc."
+                    ),
+                },
             },
             "required": ["symbol", "body"],
         },

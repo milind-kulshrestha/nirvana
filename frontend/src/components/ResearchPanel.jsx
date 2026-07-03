@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from '../config';
 import MarkdownBlock from './blocks/MarkdownBlock';
 import MetricGridBlock from './blocks/MetricGridBlock';
+import ExecArtifact from './canvas/blocks/artifacts/ExecArtifact';
 import useBindings from '../hooks/useBindings';
 import { collectBlockBindings, alignResolved } from './blocks/viewBindings';
 import { STATE_CHANGED_EVENT } from '../stores/chatStore';
@@ -156,6 +157,12 @@ export default function ResearchPanel({ symbol }) {
       )}
 
       <MarkdownBlock block={{ kind: 'markdown', content: doc.body || '' }} />
+
+      {/* Pinned artifacts from an execute_python run (charts / tables), served
+          from durable storage so they persist with the doc (issue #92). */}
+      {(doc.artifacts ?? []).map((artifact, i) => (
+        <ExecArtifact key={`${artifact.name}-${i}`} artifact={artifact} />
+      ))}
     </div>
   );
 }
