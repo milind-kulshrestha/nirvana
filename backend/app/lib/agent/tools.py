@@ -7,6 +7,46 @@ compatible input_schema + description metadata to each tool."""
 # Tool definitions for the Anthropic API
 TOOL_DEFINITIONS = [
     {
+        "name": "execute_python",
+        "description": (
+            "Execute Python in a per-conversation sandbox workspace for ad-hoc "
+            "analytics the builtin tools can't express — backtests, factor "
+            "screens, custom transforms, and charts. pandas/numpy/matplotlib are "
+            "available. A read-only `nirvana_data` module is auto-injected: "
+            "`nirvana_data.history(symbol)` returns a daily-OHLCV DataFrame and "
+            "`nirvana_data.quotes([symbols])` returns cached quote dicts. Write "
+            "output files (PNG/CSV/MD/JSON) into the current directory — they are "
+            "returned as artifacts and rendered on the canvas. Pure-compute and "
+            "data-bridge scripts run immediately; anything needing network, "
+            "filesystem-outside-workspace, subprocess, or native code must be "
+            "declared in `capabilities` and will require user approval."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": (
+                        "Python source to run. stdout/stderr are captured. Write "
+                        "artifacts as relative paths in the working directory."
+                    ),
+                },
+                "capabilities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["network", "filesystem", "process", "native"],
+                    },
+                    "description": (
+                        "Elevated capabilities the script needs. Declaring any "
+                        "capability routes the run through the approval gate."
+                    ),
+                },
+            },
+            "required": ["code"],
+        },
+    },
+    {
         "name": "get_quote",
         "description": "Get real-time quote for a stock symbol including price, change, volume",
         "input_schema": {

@@ -62,6 +62,12 @@ class Tool:
     display_name: str | None = None
     activity_template: str | None = None
     render_hint: str | None = None  # "table" | "chart" | "quote_card" | "metric" | None
+    # Optional per-invocation classification hook. When set, the permission
+    # pipeline calls it with the tool_input to derive an *effective*
+    # classification, overriding the static `classification` above. Used by
+    # execute_python, whose Tier A (READ→auto-run) vs Tier B (WRITE→Ask) split
+    # depends on the script content, not the tool identity (GH #90).
+    dynamic_classification: Callable[[dict], "ToolClassification"] | None = None
     # View resource(s) this tool mutates, e.g. ("watchlists",). The confirm-
     # resume path emits these in the action_executed event so the frontend
     # refreshes exactly the right view — no name-based heuristic (GH #22).
