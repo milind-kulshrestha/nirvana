@@ -70,6 +70,7 @@ reports/
 # /flow + /loop personal working-state (per-user, not shared)
 .nirvana-flow.json
 .nirvana-loop.json
+.flow-passes/
 
 # Stray root-level node_modules (e.g. vitest cache when run from repo root)
 node_modules/
