@@ -90,9 +90,13 @@ async def _connect_default(server: MCPServer) -> MCPConnection:
         if not server.module:
             raise ValueError(f"in-process MCP '{server.slug}' has no module")
         return importlib.import_module(server.module)  # type: ignore[return-value]
-    raise NotImplementedError(
-        f"transport {server.transport!r} not supported in Phase 3a (stdio → 3b)"
-    )
+    if server.transport == "stdio":
+        # Lazy import: only stdio needs the `mcp` SDK, so the in-process path
+        # keeps working in environments without it installed (Phase 3b, #101).
+        from app.lib.mcp.stdio import StdioMCPConnection
+
+        return StdioMCPConnection(server)
+    raise NotImplementedError(f"transport {server.transport!r} not supported")
 
 
 def _bind_invoke(conn: MCPConnection) -> InvokeFn:
