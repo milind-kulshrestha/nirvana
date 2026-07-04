@@ -17,6 +17,10 @@ checks (acceptance criteria, debug-artifacts/secrets, scope) as already done —
 do not re-derive them from scratch in the steps below. If it's empty or null,
 note that `/flow review` was skipped and proceed anyway (soft gate).
 
+If its `passes` map has no `quiz` entry with `result:"passed"`, warn once —
+"no passed quiz for this change; run /pass quiz to verify you understand it,
+or proceed" — then continue (soft gate, same as the others).
+
 ## Step 1 — Pre-flight validation
 - Run the test suite. If tests fail, STOP and report failures. (Green tests are
   the one precondition worth holding the line on.)

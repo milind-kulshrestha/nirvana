@@ -49,9 +49,17 @@ personal working state). You own that file; `/flow` reads and writes it.
   "branch":  "fix/...",      // working branch, or null
   "next":    "one imperative sentence — the single next action",
   "reviewed": "criteria 1-3 met; no debug artifacts; scope matches #N", // review outcome, or null
+  "passes":  {                // de-risking passes run on this item (see /pass)
+    "blindspot": {"at": "2026-07-04T18:20:00Z", "artifact": null},
+    "plan":      {"at": "…", "artifact": "docs/plans/2026-07-04-x.md"},
+    "quiz":      {"at": "…", "artifact": ".flow-passes/108/quiz.html", "result": "passed"}
+  },
   "updated": "2026-06-19T10:24:00Z"
 }
 ```
+
+`passes` is written by `/pass` (see `.claude/commands/pass.md`), read here.
+Passes never advance `stage`; they de-risk the current one.
 
 ## Dispatch by argument
 
@@ -63,7 +71,9 @@ personal working state). You own that file; `/flow` reads and writes it.
    - if `issue` is set: `gh issue view <n> --repo milind-kulshrestha/nirvana --json number,title,state`
 3. Print a terse panel: stage (with the loop rail, current stage bracketed),
    item title, issue/epic/branch, and **NEXT** — the one action to take now,
-   with the exact command to run. Nothing else.
+   with the exact command to run. When `passes` is non-empty, add one ledger
+   line, e.g. `passes: blindspot [done] · plan [done] (docs/plans/…) · quiz —`.
+   Nothing else.
 
 ### `/flow start` — begin a new cycle (intake)
 Kick off intake. Ask the user which source to pull from, then **invoke the
@@ -78,14 +88,21 @@ one-liner.** Invoke `Skill(analyzing-human-logs)` in focused mode on the chosen
 item — it carries the grilling discipline (restate, ground every behavior claim
 in `path:line`, repro/acceptance criteria, split cramped items). Stay here until
 you could write the issue with no guessing. Set `stage:"grill"`, `title:` the item.
+Design unknowns bigger than the grill covers? `/pass interview`; "know it when
+I see it" criteria? `/pass prototype`.
 
 ### `/flow file` — file the grounded issue
 Only reachable once grilling is done. The skill drafts → checks for duplicates
 (`gh issue list`) → **stops for explicit approval** → files. Capture the number.
 If the work is multi-part, file under / create an epic and record `epic:`.
 Set `stage:"filed"`, `issue:` the new number, then advance to **building**.
+Before building on unfamiliar ground: `/pass blindspot`; for anything
+multi-file: `/pass plan`.
 
 ### `/flow build` — implement under TDD
+0. Soft gate: if `passes` has neither `blindspot` nor `plan`, warn once —
+   "no de-risking pass ran on #N; /pass blindspot if this area is unfamiliar" —
+   then proceed. While building, `/pass notes` keeps the deviation log.
 1. Create the branch if needed (`fix/<slug>` or `feat/<slug>`); record `branch:`.
 2. `Skill(superpowers:test-driven-development)`. For a bug, the first move is a
    **failing regression test that reproduces it** (RED) — so this class of bug
@@ -100,9 +117,13 @@ secrets, scope matches the issue. WRITE the outcome to the `reviewed` field of
 `.nirvana-flow.json` — one terse line: which criteria are met, the
 artifacts/secrets check, and scope confirmation. That line is the durable
 handoff `/ship` reads instead of re-deriving the checks. Set `stage:"review"`,
-then **ship**.
+then **ship**. Long build session? `/pass quiz` — merge only what you can
+explain.
 
 ### `/flow ship` — open the PR
+Soft gate: if `passes` has no `quiz` with `result:"passed"`, warn once —
+"no passed quiz for #N; /pass quiz to verify you understand the change, or
+proceed" — then proceed. `/pass pitch` if this PR needs buy-in.
 Run the `/ship` command. It re-runs tests, verifies the issue link and clean
 diff, and generates the PR description. When you create the PR, request review
 from the repo owner: `gh pr create … --reviewer milind-kulshrestha` (or
@@ -122,9 +143,11 @@ After merge:
      (skip silently if GitHub already auto-deleted it on merge).
    Never delete a branch whose PR isn't merged.
 2. Clear the item from `.nirvana-flow.json` (reset to
-   `{"stage":"idle","branch":null,"issue":null,"next":"Run /flow start to pull the next item."}`).
-   If you came from an epic with open children, keep `epic:` and set `next:` to
-   grill the next child.
+   `{"stage":"idle","branch":null,"issue":null,"next":"Run /flow start to pull the next item."}`,
+   dropping `passes` with the rest). If you came from an epic with open
+   children, keep `epic:` and set `next:` to grill the next child.
+3. If `.flow-passes/<issue>/` exists, **offer** to delete it (scratch from
+   this item's passes) — wait for a yes; never delete unprompted.
 
 ### `/flow next` — infer and advance
 Look at git + issue + state and move to the next sensible stage, updating `next:`.
@@ -147,6 +170,7 @@ and the SessionStart banner read.
   step; deviating is allowed but visible.
 - **Reuse the skills, don't reimplement them.** Intake and grilling live in
   `analyzing-human-logs` / `analyzing-agent-logs`; TDD in the superpowers skill;
-  PR prep in `/ship`. `/flow` is the conductor, not the orchestra.
+  PR prep in `/ship`; de-risking passes in `/pass`. `/flow` is the conductor,
+  not the orchestra.
 - **One next action.** End every `/flow` run with exactly one NEXT line. No menus.
 - Voice: terse analyst register, no emoji, cite `path:line`. Match `/now-what`.
