@@ -9,6 +9,7 @@ import {
   TableCell,
 } from '@/components/ui/table';
 import { Download } from 'lucide-react';
+import HtmlArtifact from './HtmlArtifact';
 
 // Renders a single execute_python artifact (issue #92). The backend manifest
 // gives each file a `render_hint` (image | table | markdown | json | html |
@@ -145,6 +146,18 @@ export default function ExecArtifact({ artifact }) {
     );
   }
 
+  // HTML artifacts route to a dedicated interactive frame (issue #96). It owns
+  // the src-vs-srcDoc decision, so it must run before the content==null
+  // fallback below: truncated or absent inline content is fetched whole via
+  // `src` rather than degrading to a download link.
+  if (hint === 'html') {
+    return (
+      <ArtifactFrame artifact={artifact}>
+        <HtmlArtifact artifact={artifact} />
+      </ArtifactFrame>
+    );
+  }
+
   // Everything else needs inline text content; without it (binary parquet,
   // oversized files) fall back to a download link.
   if (content == null) {
@@ -163,15 +176,6 @@ export default function ExecArtifact({ artifact }) {
       <div className="prose prose-sm max-w-none prose-headings:text-foreground prose-p:text-foreground prose-strong:text-foreground prose-li:text-foreground prose-code:text-primary prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
       </div>
-    );
-  } else if (hint === 'html') {
-    inner = (
-      <iframe
-        title={artifact.name}
-        sandbox=""
-        srcDoc={content}
-        className="w-full min-h-[12rem] rounded border border-border bg-white"
-      />
     );
   } else {
     // json + text: verbatim monospace.
