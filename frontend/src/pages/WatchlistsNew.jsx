@@ -764,8 +764,14 @@ export default function WatchlistsNew() {
                     </span>
                   </div>
 
-                  {/* Expanded zone */}
-                  {isExpanded && expStock && renderStockZone(wl.id, expStock)}
+                  {/* Expanded zone — P3 (#114): ease it open (180ms) instead of
+                      snapping the row taller. Heavy chart/tab content stays
+                      unmounted until expanded, so animate the entry only. */}
+                  {isExpanded && expStock && (
+                    <div className="overflow-hidden animate-in fade-in slide-in-from-top-2 duration-[180ms] ease-[cubic-bezier(0.4,0,0.2,1)]">
+                      {renderStockZone(wl.id, expStock)}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -883,7 +889,9 @@ export default function WatchlistsNew() {
           {/* Refresh */}
           <button
             onClick={async () => {
-              setStocksMap({});
+              // P3 (#114): don't clear the map — that unmounts every row and
+              // flashes an empty table. Refetch in place; fetchStocksForWatchlist
+              // swaps each list's rows only once its fresh data arrives.
               watchlists.forEach(wl => fetchStocksForWatchlist(wl.id));
               showToast('Refreshing quotes…');
             }}

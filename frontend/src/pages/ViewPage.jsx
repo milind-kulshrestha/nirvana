@@ -12,12 +12,15 @@ import useBindings from '../hooks/useBindings';
 export default function ViewPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
-  const [view, setView] = useState(undefined); // undefined=loading, null=404
+  const [view, setView] = useState(undefined); // undefined=first load, null=404
   const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    setView(undefined);
+    // P3 (#114): don't blank the view on slug change — keep the previous one
+    // mounted (dimmed) so the tab switch never flashes a spinner/empty frame.
+    setLoading(true);
     setError(null);
     (async () => {
       try {
@@ -33,6 +36,8 @@ export default function ViewPage() {
         if (!cancelled) setView(data);
       } catch (err) {
         if (!cancelled) setError(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
@@ -74,7 +79,7 @@ export default function ViewPage() {
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-background">
+    <div className={`h-full overflow-y-auto bg-background transition-opacity duration-250 ${loading ? 'opacity-60' : 'opacity-100'}`}>
       <div className="max-w-3xl mx-auto px-6 py-6 space-y-4">
         {/* Header */}
         <div className="flex items-start gap-2">

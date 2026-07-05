@@ -312,12 +312,17 @@ export default function AlertsDashboard() {
       </header>
 
       <div className="flex-1 overflow-auto p-6">
+        {/* P3 (#114): ease the form open (180ms) instead of popping it in and
+            shoving the list down. Mounted on demand so its condition schema
+            initializes from loaded data. */}
         {creating && (
-          <CreateForm
-            conditions={conditions}
-            onCancel={() => setCreating(false)}
-            onSubmit={createAlert}
-          />
+          <div className="animate-in fade-in slide-in-from-top-2 duration-[180ms] ease-[cubic-bezier(0.4,0,0.2,1)]">
+            <CreateForm
+              conditions={conditions}
+              onCancel={() => setCreating(false)}
+              onSubmit={createAlert}
+            />
+          </div>
         )}
 
         {alerts.length === 0 && !loading && (
