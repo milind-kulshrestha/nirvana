@@ -17,6 +17,7 @@ import InsiderTrades from '../components/InsiderTrades';
 import ResearchPanel from '../components/ResearchPanel';
 import { API_BASE } from '../config';
 import { STATE_CHANGED_EVENT } from '../stores/chatStore';
+import { selectedClasses } from '../lib/selectedState';
 
 // ---------------------------------------------------------------------------
 // Pure helpers (outside component so they don't re-create on render)
@@ -539,7 +540,7 @@ export default function WatchlistsNew() {
                 }}
                 className={`h-[26px] px-3 rounded-md text-[11.5px] font-medium capitalize transition-colors ${
                   activeTab === t
-                    ? 'bg-primary/15 text-primary font-semibold'
+                    ? `${selectedClasses} font-semibold`
                     : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                 }`}
               >
@@ -859,7 +860,7 @@ export default function WatchlistsNew() {
               onClick={() => setView('boards')}
               className={`h-7 px-3 rounded-md text-[11.5px] font-medium flex items-center gap-1.5 transition-colors ${
                 view === 'boards'
-                  ? 'bg-primary/15 text-primary font-semibold'
+                  ? `${selectedClasses} font-semibold`
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -869,7 +870,7 @@ export default function WatchlistsNew() {
               onClick={() => setView('compact')}
               className={`h-7 px-3 rounded-md text-[11.5px] font-medium flex items-center gap-1.5 transition-colors ${
                 view === 'compact'
-                  ? 'bg-primary/15 text-primary font-semibold'
+                  ? `${selectedClasses} font-semibold`
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >

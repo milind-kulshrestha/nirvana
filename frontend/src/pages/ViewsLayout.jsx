@@ -2,13 +2,14 @@ import { useEffect } from 'react';
 import { NavLink, Navigate, Outlet } from 'react-router-dom';
 import { LayoutDashboard } from 'lucide-react';
 import useFilesStore from '../stores/filesStore';
+import { selectedClasses } from '../lib/selectedState';
 
 function tabClasses(active) {
   const base = `inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium
     transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`;
   return active
-    ? `${base} bg-primary/15 text-primary border border-primary/40`
-    : `${base} border border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/60`;
+    ? `${base} ${selectedClasses}`
+    : `${base} text-muted-foreground hover:text-foreground hover:bg-muted/60`;
 }
 
 // Tabbed shell for the rendered Views surface. The tab strip lists every saved

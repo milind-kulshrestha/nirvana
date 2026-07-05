@@ -14,6 +14,7 @@ import {
   monthMatrix,
   weekDays,
 } from './calendarUtils';
+import { selectedClasses } from '../lib/selectedState';
 
 const VIEWS = ['month', 'week', 'day'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -223,7 +224,7 @@ export default function CalendarDashboard() {
                   onClick={() => setView(v)}
                   className={`px-3 py-1 text-sm capitalize transition-colors ${
                     view === v
-                      ? 'bg-primary/10 text-primary font-medium'
+                      ? `${selectedClasses} font-medium`
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                   }`}
                 >
@@ -297,7 +298,7 @@ export default function CalendarDashboard() {
                   aria-pressed={on}
                   className={`px-2.5 py-1 text-xs rounded-full border transition-colors ${
                     on
-                      ? 'bg-primary/10 text-primary border-primary/30 font-medium'
+                      ? `${selectedClasses} border-transparent font-medium`
                       : 'bg-transparent text-muted-foreground border-border hover:text-foreground'
                   }`}
                 >

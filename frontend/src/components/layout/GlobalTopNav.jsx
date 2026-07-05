@@ -11,6 +11,7 @@ import {
   BookOpen,
   Bell,
 } from 'lucide-react';
+import { selectedClasses } from '../../lib/selectedState';
 
 const NAV_ITEMS = [
   { label: 'Agent', path: '/', icon: Bot, exact: true },
@@ -29,8 +30,7 @@ function navItemClasses(active) {
   const base = `group inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors
     text-muted-foreground hover:text-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2
     focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background`;
-  const activeClasses = 'bg-primary/15 text-primary shadow-[inset_0_-1px_0_rgba(255,255,255,0.08)] border border-primary/40';
-  return `${base} ${active ? activeClasses : 'border border-transparent'}`;
+  return `${base} ${active ? selectedClasses : ''}`;
 }
 
 export default function GlobalTopNav() {
