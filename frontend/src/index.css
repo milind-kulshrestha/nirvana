@@ -14,9 +14,9 @@
     --popover: 0 0% 100%;
     --popover-foreground: 0 0% 8.6%;
 
-    /* Primary — Apple Blue #0071e3 */
-    --primary: 211 100% 45%;
-    --primary-foreground: 0 0% 100%;
+    /* Primary — Bloomberg Amber #f59e0b (dark ink on top, white vibrates) */
+    --primary: 38 92% 50%;
+    --primary-foreground: 26 80% 8%;
 
     /* Secondary — neutral-200 */
     --secondary: 0 0% 91%;          /* #e8e8e8 */
@@ -37,7 +37,7 @@
     /* Borders & Inputs */
     --border: 0 0% 91%;             /* #e8e8e8 — neutral-200 */
     --input: 0 0% 85%;              /* #d9d9d9 — neutral-300 */
-    --ring: 211 100% 45%;           /* matches primary blue */
+    --ring: 38 92% 50%;             /* matches primary amber */
 
     /* Semantic colors */
     --success: 142 71% 45%;         /* #34c759 */
@@ -46,7 +46,7 @@
     --warning-foreground: 0 0% 100%;
 
     /* Chart palette */
-    --chart-1: 211 100% 45%;        /* blue — primary */
+    --chart-1: 38 92% 50%;          /* amber — primary */
     --chart-2: 142 71% 45%;         /* green — success */
     --chart-3: 4 100% 59%;          /* red — destructive */
     --chart-4: 32 100% 50%;         /* orange — warning */
@@ -66,9 +66,9 @@
     --popover: 0 0% 10%;
     --popover-foreground: 0 0% 96.1%;
 
-    /* Primary — slightly brighter blue for dark */
-    --primary: 214 100% 52%;        /* #0b84ff */
-    --primary-foreground: 0 0% 100%;
+    /* Primary — amber, lifted for dark contrast */
+    --primary: 38 92% 55%;
+    --primary-foreground: 26 80% 8%;
 
     /* Secondary */
     --secondary: 0 0% 15%;          /* #262626 */
@@ -89,7 +89,7 @@
     /* Borders — more visible on dark */
     --border: 0 0% 23%;             /* #3a3a3a */
     --input: 0 0% 23%;
-    --ring: 214 100% 52%;
+    --ring: 38 92% 55%;
 
     /* Semantic */
     --success: 142 71% 45%;
@@ -98,7 +98,7 @@
     --warning-foreground: 0 0% 100%;
 
     /* Chart — brighter on dark */
-    --chart-1: 214 100% 52%;
+    --chart-1: 38 92% 55%;
     --chart-2: 142 71% 50%;
     --chart-3: 4 100% 64%;
     --chart-4: 32 100% 55%;

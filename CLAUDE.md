@@ -196,4 +196,4 @@ For the full file/component/library inventory, see `.codesight/CODESIGHT.md`.
 ### Hard rules
 
 - **Never drop features without asking.** Restyle = change look, not capability. If a redesign would remove/degrade something, STOP and list what would be lost.
-- **Honor the theme system.** Use shadcn semantic tokens (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `text-primary`, `text-success`, `text-destructive`). No hardcoded hex/gray values. For canvas/SVG libs needing concrete colors, resolve from CSS vars at render time. App accent is Apple-blue `primary`, not amber.
+- **Honor the theme system.** Use shadcn semantic tokens (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `text-primary`, `text-success`, `text-destructive`). No hardcoded hex/gray values. For canvas/SVG libs needing concrete colors, resolve from CSS vars at render time. App accent is Bloomberg-amber `primary` (`#f59e0b`), with dark ink on top (white text vibrates on amber).

@@ -69,7 +69,7 @@ Our palette is **restrained and refined**. We use neutral tones as the foundatio
 
 #### Accent Colors
 ```css
---accent-primary:    #0071e3;  /* Apple Blue - refined, tech-forward */
+--accent-primary:    #f59e0b;  /* Bloomberg Amber - terminal-grade, dark ink on top */
 --accent-secondary:  #34c759;  /* System Green - for positive/growth */
 --accent-danger:     #ff3b30;  /* System Red - for alerts/decline */
 --accent-warning:    #ff9500;  /* System Orange - for caution */

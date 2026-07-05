@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { Upload, Loader2, ArrowUpDown, ChevronDown } from 'lucide-react';
+import { fmtCurrency, fmtCompact, fmtPct, fmtDelta } from '../lib/format';
 
 // Canonical account-type labels (mirror backend derive_account_type)
 const ACCOUNT_TYPES = [
@@ -38,20 +39,6 @@ function SummaryCard({ label, value, subValue, positive }) {
       )}
     </div>
   );
-}
-
-function formatDollar(v) {
-  if (v == null) return '$0';
-  const abs = Math.abs(v);
-  const sign = v >= 0 ? '+' : '-';
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
-  if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(1)}k`;
-  return `${sign}$${abs.toFixed(2)}`;
-}
-
-function formatPct(v) {
-  if (v == null) return '';
-  return `(${v >= 0 ? '+' : ''}${v.toFixed(2)}%)`;
 }
 
 export default function Portfolio() {
@@ -253,18 +240,18 @@ export default function Portfolio() {
           <div className="grid grid-cols-3 gap-3">
             <SummaryCard
               label="Total Value"
-              value={`$${summary.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}
+              value={fmtCurrency(summary.totalValue)}
             />
             <SummaryCard
               label="Day P&L"
-              value={formatDollar(summary.totalDayDollar)}
-              subValue={formatPct(summary.dayPct)}
+              value={fmtDelta(summary.totalDayDollar, fmtCompact)}
+              subValue={fmtPct(summary.dayPct, { signed: true })}
               positive={summary.totalDayDollar >= 0}
             />
             <SummaryCard
               label="Total P&L"
-              value={formatDollar(summary.totalPnl)}
-              subValue={formatPct(summary.totalPnlPct)}
+              value={fmtDelta(summary.totalPnl, fmtCompact)}
+              subValue={fmtPct(summary.totalPnlPct, { signed: true })}
               positive={summary.totalPnl >= 0}
             />
           </div>
