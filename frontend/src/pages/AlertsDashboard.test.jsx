@@ -197,11 +197,24 @@ describe('AlertsDashboard', () => {
     await unmount();
   });
 
-  it('deletes an alert (DELETE)', async () => {
+  it('deletes an alert (DELETE) only after confirming', async () => {
     const { container, unmount } = await mount();
     const del = buttonByText(container, 'Delete');
     expect(del).toBeTruthy();
     await act(async () => del.click());
+
+    // Clicking delete must NOT fire the request — it opens a confirm dialog.
+    expect(
+      fetch.mock.calls.find((c) => (c[1]?.method || '').toUpperCase() === 'DELETE'),
+    ).toBeFalsy();
+
+    // Confirm in the (portaled) dialog.
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).toBeTruthy();
+    const confirmBtn = [...dialog.querySelectorAll('button')].find(
+      (b) => b.textContent.trim().toLowerCase() === 'delete',
+    );
+    await act(async () => confirmBtn.click());
 
     const delCall = fetch.mock.calls.find(
       (c) => (c[1]?.method || '').toUpperCase() === 'DELETE',

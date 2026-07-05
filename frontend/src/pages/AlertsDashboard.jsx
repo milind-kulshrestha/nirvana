@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { API_BASE } from '../config';
@@ -232,6 +233,7 @@ export default function AlertsDashboard() {
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null); // alert awaiting delete confirm (#116)
 
   const fetchAlerts = useCallback(async () => {
     setLoading(true);
@@ -364,7 +366,7 @@ export default function AlertsDashboard() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => deleteAlert(alert.id)}
+                  onClick={() => setPendingDelete(alert)}
                   className="text-destructive hover:text-destructive"
                 >
                   <Trash2 className="h-4 w-4" strokeWidth={1.75} />
@@ -389,6 +391,14 @@ export default function AlertsDashboard() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(o) => !o && setPendingDelete(null)}
+        title="Delete alert?"
+        description={pendingDelete ? `This removes the ${pendingDelete.symbol} alert. This can't be undone.` : ''}
+        onConfirm={() => deleteAlert(pendingDelete.id)}
+      />
     </div>
   );
 }

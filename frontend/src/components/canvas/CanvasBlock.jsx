@@ -83,15 +83,9 @@ export default function CanvasBlock({ block }) {
       )}
 
       {/* Block content */}
-      <div
-        className={`relative rounded-xl border border-border/80 bg-card/80 backdrop-blur supports-[backdrop-filter]:bg-card/70 shadow-sm transition-colors duration-fast ${
-          block.role === 'assistant'
-            ? 'border-primary/20'
-            : block.role === 'user'
-              ? 'border-muted'
-              : 'border-border/70'
-        }`}
-      >
+      {/* P5 (#116, finding 6): flat card — no backdrop blur, no tinted border.
+          The role badge alone signals who spoke. */}
+      <div className="relative rounded-xl border border-border bg-card shadow-sm">
         {block.role && (
           <span
             className={`absolute -left-5 top-3 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide shadow-sm ${

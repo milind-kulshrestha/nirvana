@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useAIContextStore from '../../stores/aiContextStore';
 import { ArrowUp, Loader2, X } from 'lucide-react';
@@ -8,6 +8,7 @@ export default function ComposeBar() {
   const { isStreaming, sendMessage } = useChatStore();
   const { attachedContexts, clearContexts, detachContext } = useAIContextStore();
   const [input, setInput] = useState('');
+  const [focused, setFocused] = useState(false); // P5 (#116): shortcut hints on focus only
   const textareaRef = useRef(null);
 
   // Auto-resize textarea
@@ -44,16 +45,9 @@ export default function ComposeBar() {
     }
   };
 
-  const placeholder = useMemo(() => {
-    if (isStreaming) return 'Analyzing…';
-    if (attachedContexts.length === 0) {
-      return 'Ask anything about your portfolio…';
-    }
-    if (attachedContexts.length === 1) {
-      return `Ask a follow-up about ${attachedContexts[0].label}…`;
-    }
-    return `Ask a follow-up about ${attachedContexts.length} attached items…`;
-  }, [isStreaming, attachedContexts]);
+  // P5 (#116, finding 7): one stable placeholder (plus a streaming status),
+  // not a string that rotates with attachment count.
+  const placeholder = isStreaming ? 'Analyzing…' : 'Ask anything about your portfolio…';
 
   return (
     <div className="shrink-0 border-t border-border bg-card/50 px-5 py-3">
@@ -102,6 +96,8 @@ export default function ComposeBar() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             placeholder={placeholder}
             disabled={isStreaming}
             rows={1}
@@ -121,8 +117,9 @@ export default function ComposeBar() {
           </button>
         </form>
 
-        <div className="flex flex-wrap items-center justify-between text-[10px] text-muted-foreground/60">
-          <span>Shift+Enter for new line · Esc clears input & attachments</span>
+        <div className="flex flex-wrap items-center justify-between text-xs text-muted-foreground/70 min-h-[1rem]">
+          {/* P5 (#116, finding 7): 12px helper; shortcut hints only while typing. */}
+          <span>{focused ? 'Shift+Enter for new line · Esc clears input & attachments' : ''}</span>
           <span>{attachedContexts.length > 0 ? `${attachedContexts.length} attachment${attachedContexts.length > 1 ? 's' : ''} ready` : 'No attachments'}</span>
         </div>
       </div>

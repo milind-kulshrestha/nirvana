@@ -30,14 +30,20 @@ function cellsFor(view, anchor) {
   return [{ date: anchor, iso: isoDate(anchor), inMonth: true }];
 }
 
+// P5 (#116, finding 25): a 1-letter type prefix so event type survives without
+// relying on color (E)arnings / (D)ividend / (S)plit, ▸ for anything else.
+const TYPE_PREFIX = { earnings: 'E', dividend: 'D', split: 'S' };
+const typePrefix = (type) => TYPE_PREFIX[type] || '▸';
+
 // One event pill — color resolved from semantic tokens via eventColorClass.
 function EventPill({ event, onClick }) {
   return (
     <button
       onClick={onClick}
       title={`${event.title}${event.time ? ` · ${event.time}` : ''}`}
-      className={`block w-full truncate text-left text-[11px] leading-tight px-1.5 py-0.5 rounded border ${eventColorClass(event)}`}
+      className={`block w-full truncate text-left text-xs leading-tight px-1.5 py-0.5 rounded border ${eventColorClass(event)}`}
     >
+      <span className="font-semibold mr-1 opacity-70">{typePrefix(event.type)}</span>
       {event.ticker || event.title}
     </button>
   );
