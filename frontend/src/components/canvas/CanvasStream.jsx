@@ -39,14 +39,8 @@ export default function CanvasStream() {
   return (
     <div ref={scrollRef} onScroll={onScroll} className="relative flex-1 overflow-y-auto bg-background">
       <div className="max-w-[860px] mx-auto px-4 sm:px-8 py-8">
+        {/* P5 (#116, finding 6): no timeline rail — blocks stand on their own. */}
         <div className="relative pl-6 sm:pl-10 space-y-6">
-          {hasBlocks && (
-            <div
-              className="absolute left-2 sm:left-4 top-2 bottom-8 w-px bg-border/60 pointer-events-none"
-              aria-hidden="true"
-            />
-          )}
-
           {blocks.map((block) => (
             <ErrorBoundary key={block.id}>
               <CanvasBlock block={block} />
