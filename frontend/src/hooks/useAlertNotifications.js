@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { API_BASE } from '../config';
 import { isTauri } from '../lib/isTauri';
 import { runAlertPoll } from '../lib/alertNotifications';
+import { getLastNotificationRoute, setLastNotificationRoute } from '../lib/notificationRouter';
 import { notifyFiredAlert } from '../lib/notifyFiredAlert';
 import { sendNativeNotification } from '../lib/sendNativeNotification';
 
@@ -28,11 +29,13 @@ export default function useAlertNotifications({ intervalMs = POLL_INTERVAL_MS } 
       return res.json();
     };
 
-    const notify = (alert) =>
-      notifyFiredAlert(alert, {
+    const notify = (alert) => {
+      setLastNotificationRoute('/alerts');
+      return notifyFiredAlert(alert, {
         sendNative: sendNativeNotification,
         showToast: (a) => toast(a.message, { description: 'Alert triggered' }),
       });
+    };
 
     const tick = async () => {
       const next = await runAlertPoll({
@@ -46,14 +49,16 @@ export default function useAlertNotifications({ intervalMs = POLL_INTERVAL_MS } 
     tick();
     const id = setInterval(tick, intervalMs);
 
-    // Desktop only: clicking a notification focuses the window and opens /alerts.
+    // Desktop only: clicking a notification focuses the window and opens the
+    // last-fired sender's route (shared notificationRouter — Tauri has one
+    // global onAction, so this hook registers it for all senders).
     if (isTauri()) {
       import('@tauri-apps/plugin-notification')
         .then(({ onAction }) =>
           onAction(async () => {
             const { getCurrentWindow } = await import('@tauri-apps/api/window');
             await getCurrentWindow().setFocus();
-            navigate('/alerts');
+            navigate(getLastNotificationRoute());
           }),
         )
         .then((u) => {
