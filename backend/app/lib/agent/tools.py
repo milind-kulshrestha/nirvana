@@ -635,4 +635,111 @@ TOOL_DEFINITIONS = [
             },
         },
     },
+    {
+        "name": "get_news_items",
+        "description": (
+            "Get staged news items for the daily briefing (pre-fetched from "
+            "the user's RSS feeds), newest first, within a lookback window."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "lookback_hours": {
+                    "type": "integer",
+                    "description": "How far back to look (default 36 hours)",
+                },
+            },
+        },
+    },
+    {
+        "name": "get_signal_history",
+        "description": (
+            "Get past briefing signals for a subject (symbol or theme) so the "
+            "briefing can say what happened the last time this fired. Returns "
+            "newest-first signals with inclusion and outcome notes."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "subject": {
+                    "type": "string",
+                    "description": "Symbol (e.g. 'NVDA') or theme slug (e.g. 'ai-capex')",
+                },
+                "signal_type": {
+                    "type": "string",
+                    "description": "Optional filter, e.g. 'earnings' or 'guidance'",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Max signals to return (default 5)",
+                },
+            },
+            "required": ["subject"],
+        },
+    },
+    {
+        "name": "record_signals",
+        "description": (
+            "Record every scored signal from today's briefing run into the "
+            "persistent signal memory. Call once with the full batch BEFORE "
+            "saving the briefing view. Each signal needs a named source and "
+            "concrete, dated evidence — vague items are rejected."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "signals": {
+                    "type": "array",
+                    "description": "All scored signals from this run (not just the shortlist)",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "subject": {
+                                "type": "string",
+                                "description": "Symbol or theme slug",
+                            },
+                            "subject_type": {
+                                "type": "string",
+                                "enum": ["symbol", "theme"],
+                            },
+                            "signal_type": {
+                                "type": "string",
+                                "description": "earnings|guidance|macro|m&a|regulatory|other",
+                            },
+                            "evidence": {
+                                "type": "string",
+                                "description": "The concrete, dated fact backing the signal",
+                            },
+                            "source_name": {"type": "string"},
+                            "source_url": {"type": "string"},
+                            "confidence": {
+                                "type": "number",
+                                "description": "0-1",
+                            },
+                            "score": {
+                                "type": "integer",
+                                "description": "0-100 relevance to this user",
+                            },
+                            "why_now": {
+                                "type": "string",
+                                "description": "One sentence naming what changed today",
+                            },
+                            "recommended_move": {
+                                "type": "string",
+                                "enum": [
+                                    "watch",
+                                    "dig-deeper",
+                                    "review-position",
+                                    "none",
+                                ],
+                            },
+                            "included_in_briefing": {"type": "boolean"},
+                        },
+                        "required": ["subject", "signal_type", "evidence"],
+                    },
+                },
+            },
+            "required": ["signals"],
+        },
+    },
 ]
