@@ -13,6 +13,7 @@ from app.models.portfolio_position import PortfolioPosition
 from app.models.state_log import StateLog
 from app.models.calendar_event import CalendarEvent
 from app.models.alert import Alert
+from app.models.briefing import BriefingRun, NewsItem, Signal
 
 __all__ = [
     "User",
@@ -28,4 +29,7 @@ __all__ = [
     "StateLog",
     "CalendarEvent",
     "Alert",
+    "BriefingRun",
+    "Signal",
+    "NewsItem",
 ]
