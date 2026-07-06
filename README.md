@@ -2,90 +2,85 @@
 
 # Nirvana
 
-### Your AI-powered financial research assistant — local, private, programmable.
+### An agentic harness for market research.
 
-Local AI that understands your portfolio, fetches live market data, and can take actions you approve—no cloud dependency.
+Tools, skills, MCP servers, and sandboxed code execution, wrapped around any frontier model — pointed at any market you can get data for. Local, private, programmable.
 
-[Get Started](#quick-start) · [Features](#features) · [Architecture](#architecture)
+[The Stack](#the-stack) · [Quick Start](#quick-start) · [Architecture](#architecture)
 
 </div>
 
 ---
 
-## Why Nirvana?
+## The Stack
 
-Nirvana is a local-first AI research assistant for people who want control over their stack:
+Nirvana is three layers, told as one stack.
 
-- **Local & private** — Runs on your machine; data, cache, and workspace live under `~/.nirvana`. Outbound calls only when a tool needs market data or an LLM.
-- **Transparent tools** — Canvas shows each step (quotes, fundamentals, ETF snapshots, portfolio summaries). Writes/deletes always ask before executing.
-- **Programmable workspace** — Agents, skills, and instructions are markdown in `~/.nirvana/`. Edit a file and the next message reflects it—no redeploys.
-- **Multi-model choice** — Pick Claude, GPT-4o, Gemini, or Llama per thread; defaults tuned for research vs. extraction.
-- **Resilient** — SQLite for state, DuckDB for cached market data, background scheduler with sane TTLs; keeps working offline on cached data.
-- **Desktop-first** — Tauri shell with fast startup and low overhead; backend stays local without cloud services.
+**Runs agents.** A purpose-built harness, not a chatbot with plugins: a tool registry with Allow/Ask/Deny permissions per tool, tiered compaction that keeps long sessions fast, a scratchpad the agent uses as working memory, and multi-provider models via LiteLLM — Claude, GPT, Gemini, Llama, switched per conversation. Agents, skills, and instructions are markdown files under `~/.nirvana/`; edit them with any text editor and the next message reflects it.
+
+**Runs code.** Analysis is computed, not recalled. The agent writes and executes Python in a sandboxed subprocess against cached market data — screens, backtests, bespoke metrics, one-off studies. Useful runs graduate into saved scripts it can call again. This is what makes it an analyst rather than a chat window.
+
+**Keeps state — and learns from it.** You and the agent work on the same state: watchlists, portfolio, pinned artifacts, views, research notes. Results live in a workspace instead of dying in a transcript. And because markets provide ground truth, that shared state is designed to become the agent's experience buffer — memory, evaluation of past calls against actual outcomes, an agent that gets better at research the longer you use it.
+
+<!-- TODO: screenshot/GIF — canvas mid-research: agent running a tool, artifact rendering -->
 
 ---
 
-## Features
+## What the harness gives you
 
-### AI Agent with Real Tools
+### The agent runtime
 
-The agent isn't just a chatbot — it has **20+ tools** that interact with live market data and your personal workspace:
+- **Real tools, 20+ of them** — live quotes, fundamentals, earnings, analyst coverage, insider trades, valuations, web search, plus full read/write access to watchlists, portfolio, and ETF tracking. The agent is a first-class user of every feature.
+- **Permissions and circuit breakers** — every tool is Allow, Ask, or Deny. Writes and deletes surface a pending-action bar and wait for your confirmation. Misbehaving tools trip a breaker instead of looping.
+- **Tiered compaction** — long conversations stay fast: oldest tool results clear first, aggressive summarization only when needed.
+- **Memory** — facts persist across conversations; the scratchpad holds working state within one.
+- **MCP** — wire in external capability over stdio: broker data, alternative datasets, anything with an MCP server.
+- **Multi-model** — Anthropic, OpenAI, Google, Groq via LiteLLM. Pick per conversation; defaults tuned for research vs. extraction.
 
-| Category | Tools |
-|----------|-------|
-| **Market Data** | Real-time quotes, fundamentals, earnings, analyst coverage, insider trades, valuations, web search |
-| **Watchlists** | Create, add/remove symbols, scan for setups |
-| **Portfolio** | Position summaries, sector exposure, gain/loss analysis |
-| **ETFs** | Snapshot comparisons, holdings drilldown, add/remove tracking |
-| **System** | Export reports, create monitors, propose actions with confirmation |
+### Code execution
 
-### Multi-Model Support
+- **Sandboxed subprocess** — timeout, memory, and environment limits on every run.
+- **DuckDB cache underneath** — the agent queries cached market data analytically instead of re-fetching.
+- **Scripts** — recurring analysis is saved to `~/.nirvana/scripts/` and re-run by name.
 
-Switch between frontier models on the fly — use the best model for the task:
+### The workspace
 
-- **Claude Sonnet 4.6 / Opus 4.6 / Haiku 4.5** (Anthropic)
-- **GPT-4o / GPT-4o Mini** (OpenAI)
-- **Gemini 2.0 Flash / 1.5 Pro** (Google)
-- **Llama 3.3 70B** (Groq)
-
-### Programmable Workspace
-
-Nirvana reads from `~/.nirvana/` — a file-based workspace you fully control:
+Everything lives in files you control:
 
 ```
 ~/.nirvana/
-├── agents/          # Custom agent personas (markdown + YAML frontmatter)
-├── skills/          # Reusable skill definitions injected into prompts
-├── instructions/    # Custom instructions applied per-conversation
-└── nirvana.db       # Local SQLite database
+├── agents/               # Named personas (markdown + YAML frontmatter)
+├── skills/               # Reusable skills injected into prompts
+├── custom-instructions/  # Per-conversation instructions
+├── mcp-servers/          # MCP server configs
+├── scripts/              # Saved analysis code
+├── research/             # Research notes and artifacts
+├── views/                # Pinned, refreshing dashboard views
+├── scratchpad/           # Agent working memory per conversation
+├── nirvana.db            # App state (SQLite)
+└── market_data.duckdb    # Analytical cache
 ```
 
-Edit these files in-app or with any text editor. Changes apply on the next message — no restart needed.
+Built-in surfaces — Watchlists, Portfolio, ETF, Discover — are dashboards the agent reads from and writes to. Portfolio import takes a CSV from any broker; the ETF dashboard compares holdings and performance; candlestick charts render OHLCV with technical overlays; an earnings calendar tracks your watchlist. A background scheduler keeps market data fresh, and cached data keeps the app working offline.
 
-### Canvas UI
+### The interface
 
-A modern streaming interface that shows the AI's work in real-time:
+- **Canvas** — streamed agent output as typed blocks (charts, tables, analysis), not a chat transcript. A tool activity feed shows each step as it runs.
+- **Command palette** (Cmd+K) — quick actions, conversation switching, navigation.
+- **Desktop-native** — Tauri v2, not Electron: fast startup, low memory, native feel. Runs on your machine; state lives in `~/.nirvana`. Outbound calls happen only when a tool needs market data or an LLM.
 
-- **Tool activity feed** — see what the agent is doing as it works
-- **Structured blocks** — charts, tables, and analysis rendered inline
-- **Pending actions bar** — confirm or reject write operations before they execute
-- **Command palette** (⌘K) — quick actions, conversation switching, navigation
+---
 
-### Desktop-Native
+## Beyond equities
 
-Built with **Tauri v2** — a lightweight native wrapper (not Electron). Fast startup, low memory, native feel on macOS.
+Equities and ETFs are the built-in reference implementation, not the ceiling. The harness is domain-agnostic: wire the data, and the same agent, permissions, code execution, and workspace apply.
 
-### More
+- **Backtesting and systematic research** — the agent already writes and runs Python over cached OHLCV; strategy studies are a prompt away.
+- **Crypto** — point an MCP server at an exchange; order books, candles, and trades flow through the same tool pipeline.
+- **Prediction markets** — any market with an API is a data source; skills teach the agent the domain.
+- **Order execution** — not built, and not fenced off: a broker MCP server would put trades behind the same Ask-permission gate as every other destructive action.
 
-- **Portfolio import** — drag-and-drop CSV from any broker
-- **ETF dashboard** — track and compare ETF holdings & performance
-- **Candlestick charts** — interactive OHLCV with technical overlays
-- **Earnings calendar** — upcoming reports for your watchlist
-- **Memory system** — AI remembers facts across conversations
-- **Session compaction** — long conversations stay fast via automatic summarization
-- **Background scheduler** — market data refreshes automatically
-- **DuckDB cache** — fast analytical queries over cached market data
-- **Permissions & circuit breakers** — safety rails on destructive actions
+None of these are shipped features. They are what a harness makes possible that a stock tracker does not.
 
 ---
 
@@ -143,7 +138,7 @@ cd frontend
 npm run dev
 ```
 
-Open **http://localhost:5173** — that's it. No database to provision, no Docker required.
+Open **http://localhost:5173** — no database to provision, no Docker required.
 
 ### Desktop Mode (Optional)
 
@@ -170,7 +165,7 @@ npx tauri dev    # Opens native Nirvana.app window
 │  ┌────────────┐  ┌────────────┐  ┌──────────────┐  │
 │  │ Agent      │  │ Market     │  │ Workspace    │  │
 │  │ Harness    │  │ Data Layer │  │ (files API)  │  │
-│  │ (LiteLLM)  │  │ (FMP+cache)│  │              │  │
+│  │ (LiteLLM)  │  │ (env+cache)│  │              │  │
 │  └────────────┘  └────────────┘  └──────────────┘  │
 │  ┌────────────┐  ┌────────────┐  ┌──────────────┐  │
 │  │ Tool       │  │ Permission │  │ Memory &     │  │
@@ -191,10 +186,10 @@ npx tauri dev    # Opens native Nirvana.app window
 | Layer | Technology |
 |-------|-----------|
 | **Desktop shell** | Tauri v2 (Rust + WebView) |
-| **Frontend** | React 18, Vite, TailwindCSS, shadcn/ui, Zustand, Recharts |
+| **Frontend** | React 19, Vite, TailwindCSS, shadcn/ui, Zustand, Recharts |
 | **Backend** | FastAPI, SQLAlchemy, LiteLLM, APScheduler |
 | **AI** | Multi-provider via LiteLLM (Anthropic, OpenAI, Google, Groq) |
-| **Market data** | Financial Modeling Prep (FMP) with DuckDB analytical cache |
+| **Market data** | FMP, yfinance, SEC EDGAR behind one envelope-wrapped orchestrator, DuckDB analytical cache |
 | **Database** | SQLite (app state) + DuckDB (market data cache) |
 | **Workspace** | Markdown + YAML frontmatter files in `~/.nirvana/` |
 
@@ -206,16 +201,17 @@ npx tauri dev    # Opens native Nirvana.app window
 nirvana/
 ├── backend/
 │   ├── app/
-│   │   ├── lib/agent/       # AI harness, tools, permissions, memory, compaction
-│   │   ├── lib/files/       # Workspace file layer (agents, skills, instructions)
+│   │   ├── lib/agent/       # Harness: tools, permissions, memory, compaction, code execution
+│   │   ├── lib/mcp/         # MCP stdio bridge
+│   │   ├── lib/files/       # Workspace file layer (agents, skills, instructions, MCP configs)
 │   │   ├── lib/             # Market data, caching, scheduling, portfolio
-│   │   ├── models/          # SQLAlchemy models (11 tables)
-│   │   ├── routes/          # FastAPI endpoints (46 routes)
+│   │   ├── models/          # SQLAlchemy models
+│   │   ├── routes/          # FastAPI endpoints
 │   │   └── services/        # Business logic (chat, actions)
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── components/      # 40+ React components
+│   │   ├── components/      # React components (canvas, dashboards, charts)
 │   │   ├── stores/          # Zustand state management
 │   │   ├── pages/           # Route pages (Agent, Portfolio, ETF, Settings, etc.)
 │   │   └── hooks/           # Custom React hooks
