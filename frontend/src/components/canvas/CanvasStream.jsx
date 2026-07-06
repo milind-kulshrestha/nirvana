@@ -1,39 +1,46 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useCanvasStore from '../../stores/canvasStore';
 import CanvasBlock from './CanvasBlock';
 import ErrorBoundary from '../ErrorBoundary';
-import { StickyNote } from 'lucide-react';
+import { StickyNote, ArrowDown } from 'lucide-react';
+import { isPinnedToBottom } from '../../lib/scroll';
 
 export default function CanvasStream() {
   const messages = useChatStore((s) => s.messages);
   const isStreaming = useChatStore((s) => s.isStreaming);
   const { blocks, syncFromMessages, addNote } = useCanvasStore();
-  const endRef = useRef(null);
+  const scrollRef = useRef(null);
+  const [isPinned, setIsPinned] = useState(true); // start pinned so the first stream follows
 
   const hasBlocks = blocks.length > 0;
+  // Offer "Jump to latest" whenever the reader has scrolled away from the end
+  // and there is content below. Derived — no setState in an effect.
+  const showJump = !isPinned && hasBlocks;
 
   // Sync blocks whenever messages change
   useEffect(() => {
     syncFromMessages(messages);
   }, [messages, syncFromMessages]);
 
-  // Auto-scroll on new content
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  // Follow the stream only while the reader is parked at the bottom. If they've
+  // scrolled up mid-read, nothing moves.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [blocks, isStreaming]);
+    if (isPinned) scrollToBottom();
+  }, [blocks, isStreaming, isPinned]);
+
+  const onScroll = () => setIsPinned(isPinnedToBottom(scrollRef.current));
 
   return (
-    <div className="flex-1 overflow-y-auto bg-background">
+    <div ref={scrollRef} onScroll={onScroll} className="relative flex-1 overflow-y-auto bg-background">
       <div className="max-w-[860px] mx-auto px-4 sm:px-8 py-8">
+        {/* P5 (#116, finding 6): no timeline rail — blocks stand on their own. */}
         <div className="relative pl-6 sm:pl-10 space-y-6">
-          {hasBlocks && (
-            <div
-              className="absolute left-2 sm:left-4 top-2 bottom-8 w-px bg-border/60 pointer-events-none"
-              aria-hidden="true"
-            />
-          )}
-
           {blocks.map((block) => (
             <ErrorBoundary key={block.id}>
               <CanvasBlock block={block} />
@@ -53,9 +60,20 @@ export default function CanvasStream() {
             </div>
           )}
 
-          <div ref={endRef} className="h-2" />
+          <div className="h-2" />
         </div>
       </div>
+
+      {/* Jump to latest — only while the reader has scrolled away from a live stream. */}
+      {showJump && (
+        <button
+          onClick={scrollToBottom}
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-md transition-colors duration-fast hover:bg-muted"
+        >
+          <ArrowDown className="h-3.5 w-3.5" />
+          Jump to latest
+        </button>
+      )}
     </div>
   );
 }

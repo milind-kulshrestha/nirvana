@@ -30,14 +30,20 @@ function cellsFor(view, anchor) {
   return [{ date: anchor, iso: isoDate(anchor), inMonth: true }];
 }
 
+// P5 (#116, finding 25): a 1-letter type prefix so event type survives without
+// relying on color (E)arnings / (D)ividend / (S)plit, ▸ for anything else.
+const TYPE_PREFIX = { earnings: 'E', dividend: 'D', split: 'S' };
+const typePrefix = (type) => TYPE_PREFIX[type] || '▸';
+
 // One event pill — color resolved from semantic tokens via eventColorClass.
 function EventPill({ event, onClick }) {
   return (
     <button
       onClick={onClick}
       title={`${event.title}${event.time ? ` · ${event.time}` : ''}`}
-      className={`block w-full truncate text-left text-[11px] leading-tight px-1.5 py-0.5 rounded border ${eventColorClass(event)}`}
+      className={`block w-full truncate text-left text-xs leading-tight px-1.5 py-0.5 rounded border ${eventColorClass(event)}`}
     >
+      <span className="font-semibold mr-1 opacity-70">{typePrefix(event.type)}</span>
       {event.ticker || event.title}
     </button>
   );
@@ -49,7 +55,7 @@ function DayDetail({ iso, events, onClose }) {
     ? new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, DAY_FMT)
     : '';
   return (
-    <aside className="w-80 shrink-0 border-l border-border bg-card flex flex-col">
+    <aside className="absolute right-0 top-0 bottom-0 z-20 w-80 border-l border-border bg-card flex flex-col shadow-xl animate-in slide-in-from-right duration-200">
       <div className="flex items-center justify-between px-4 h-12 border-b border-border">
         <span className="text-sm font-medium text-foreground truncate">{label}</span>
         {onClose && (
@@ -209,7 +215,7 @@ export default function CalendarDashboard() {
   const detailEvents = detailIso ? grouped[detailIso] || [] : [];
 
   return (
-    <div className="flex h-screen bg-background">
+    <div className="relative flex h-screen bg-background">
       <div className="flex-1 flex flex-col min-w-0">
         {/* Toolbar */}
         <header className="border-b border-border px-4 py-3 space-y-3">
@@ -343,14 +349,18 @@ export default function CalendarDashboard() {
           {view === 'day' ? (
             <DayList iso={range.from} events={detailEvents} />
           ) : (
-            <CalendarGrid
-              view={view}
-              cells={cells}
-              anchor={anchor}
-              grouped={grouped}
-              onSelectDay={setSelectedDay}
-              selectedDay={selectedDay}
-            />
+            // P3 (#114): cross-fade month↔week so the row-height change
+            // (112↔256px) doesn't hard-jump. Keyed on view to re-trigger.
+            <div key={view} className="animate-in fade-in duration-[250ms]">
+              <CalendarGrid
+                view={view}
+                cells={cells}
+                anchor={anchor}
+                grouped={grouped}
+                onSelectDay={setSelectedDay}
+                selectedDay={selectedDay}
+              />
+            </div>
           )}
           {loading && (
             <p className="text-xs text-muted-foreground mt-2">Loading events…</p>
