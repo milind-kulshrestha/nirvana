@@ -172,6 +172,58 @@ def run_scheduled_scripts_job() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Job 6: Daily briefing (6:45 AM ET weekdays, issue #98)
+# ---------------------------------------------------------------------------
+
+
+def run_daily_briefing_job() -> None:
+    """Generate the morning briefing via a headless agent run.
+
+    Thin scheduler shim around ``briefing.runner.run_daily_briefing_job`` (which
+    owns the DB session, the double-run guard, and swallows its own errors).
+    Wrapped again here so an import failure can't crash the scheduler thread.
+    """
+    try:
+        from app.lib.briefing import runner
+
+        runner.run_daily_briefing_job()
+    except Exception:
+        logger.exception("Scheduler: run_daily_briefing_job failed")
+
+
+def schedule_briefing_catchup() -> None:
+    """One-shot catch-up for sleeping laptops (issue #98).
+
+    If it's a weekday between 6:45 AM and 4 PM ET and no briefing completed
+    today, schedule a run 30 seconds from now.
+    """
+    try:
+        now = datetime.now(ET)
+        if now.weekday() >= 5:
+            return
+        if now < now.replace(hour=6, minute=45, second=0, microsecond=0):
+            return
+        if now.hour >= 16:
+            return
+
+        from app.lib.briefing import runner
+
+        if runner.has_completed_run_today():
+            return
+        scheduler.add_job(
+            run_daily_briefing_job,
+            "date",
+            run_date=now + timedelta(seconds=30),
+            id="daily_briefing_catchup",
+            name="Daily briefing catch-up",
+            replace_existing=True,
+        )
+        logger.info("Scheduler: daily briefing catch-up scheduled")
+    except Exception:
+        logger.exception("Scheduler: schedule_briefing_catchup failed")
+
+
+# ---------------------------------------------------------------------------
 # Scheduler instance
 # ---------------------------------------------------------------------------
 
@@ -246,4 +298,22 @@ scheduler.add_job(
     id="run_scheduled_scripts",
     name="Run due persistent scripts",
     replace_existing=True,
+)
+
+# Job 6: 6:45 AM ET, Mon-Fri — the daily briefing, after the 5 AM calendar
+# refresh and before the open. Generous misfire grace + coalesce so a laptop
+# waking mid-morning still gets exactly one briefing.
+scheduler.add_job(
+    run_daily_briefing_job,
+    CronTrigger(
+        day_of_week="mon-fri",
+        hour=6,
+        minute=45,
+        timezone=ET,
+    ),
+    id="daily_briefing",
+    name="Daily market intelligence briefing",
+    replace_existing=True,
+    misfire_grace_time=3 * 3600,
+    coalesce=True,
 )
