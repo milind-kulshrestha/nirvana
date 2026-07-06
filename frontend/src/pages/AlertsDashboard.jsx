@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import PageHeader from '../components/PageHeader';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { API_BASE } from '../config';
 
 // status → semantic token classes for the row badge.
 const STATUS_CLASSES = {
-  armed: 'bg-success/10 text-success border-success/30',
-  triggered: 'bg-warning/10 text-warning border-warning/30',
-  disabled: 'bg-muted text-muted-foreground border-border',
+  armed: 'bg-success/10 text-success',
+  triggered: 'bg-warning/10 text-warning',
+  disabled: 'bg-muted text-muted-foreground',
 };
 
 function StatusBadge({ status }) {
   const cls = STATUS_CLASSES[status] || STATUS_CLASSES.disabled;
   return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium capitalize ${cls}`}>
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize ${cls}`}>
       {status}
     </span>
   );
@@ -231,6 +233,7 @@ export default function AlertsDashboard() {
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null); // alert awaiting delete confirm (#116)
 
   const fetchAlerts = useCallback(async () => {
     setLoading(true);
@@ -297,21 +300,23 @@ export default function AlertsDashboard() {
 
   return (
     <div className="flex flex-col h-screen bg-background">
-      <header className="border-b border-border px-6 py-4 flex items-center gap-3">
-        <Bell className="h-5 w-5 text-primary" strokeWidth={1.75} />
-        <h1 className="text-lg font-semibold text-foreground">Alerts</h1>
-        <div className="flex-1" />
-        <Button variant="outline" size="sm" onClick={fetchAlerts} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
-          Refresh
-        </Button>
-        <Button size="sm" onClick={() => setCreating((v) => !v)}>
-          <Plus className="h-4 w-4" strokeWidth={2} />
-          New Alert
-        </Button>
-      </header>
-
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto">
+        <div className="max-w-7xl mx-auto px-6 py-6">
+          <PageHeader
+            title="Alerts"
+            actions={
+              <>
+                <Button variant="outline" size="sm" onClick={fetchAlerts} disabled={loading}>
+                  <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                  Refresh
+                </Button>
+                <Button size="sm" onClick={() => setCreating((v) => !v)}>
+                  <Plus className="h-4 w-4" strokeWidth={2} />
+                  New Alert
+                </Button>
+              </>
+            }
+          />
         {/* P3 (#114): ease the form open (180ms) instead of popping it in and
             shoving the list down. Mounted on demand so its condition schema
             initializes from loaded data. */}
@@ -361,7 +366,7 @@ export default function AlertsDashboard() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => deleteAlert(alert.id)}
+                  onClick={() => setPendingDelete(alert)}
                   className="text-destructive hover:text-destructive"
                 >
                   <Trash2 className="h-4 w-4" strokeWidth={1.75} />
@@ -383,8 +388,17 @@ export default function AlertsDashboard() {
               )}
             </div>
           ))}
+          </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(o) => !o && setPendingDelete(null)}
+        title="Delete alert?"
+        description={pendingDelete ? `This removes the ${pendingDelete.symbol} alert. This can't be undone.` : ''}
+        onConfirm={() => deleteAlert(pendingDelete.id)}
+      />
     </div>
   );
 }
