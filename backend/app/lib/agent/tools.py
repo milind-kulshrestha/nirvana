@@ -185,6 +185,30 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "scan_prediction_arbitrage",
+        "description": (
+            "Scan Polymarket and Kalshi for cross-platform arbitrage: matched "
+            "markets where buying YES on one platform and selling on the other "
+            "locks a spread. Returns scored opportunities (profit %, liquidity, "
+            "match confidence, actionability). Requires Kalshi credentials; "
+            "results also persist to the arbitrage_opportunities DuckDB table."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "min_profit_pct": {
+                    "type": "number",
+                    "description": "Minimum profit percent after fees (default: 0.5)",
+                },
+                "min_liquidity_usd": {
+                    "type": "number",
+                    "description": "Minimum liquidity USD on both legs (default: 100)",
+                },
+            },
+            "required": [],
+        },
+    },
+    {
         "name": "get_watchlists",
         "description": "List the user's watchlists with item counts",
         "input_schema": {

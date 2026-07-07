@@ -84,6 +84,17 @@ async def handle_get_prediction_market(input: dict, ctx: ToolContext) -> ToolRes
     return ToolResult(output=env)
 
 
+async def handle_scan_prediction_arbitrage(input: dict, ctx: ToolContext) -> ToolResult:
+    """Cross-platform arbitrage scan (Polymarket vs Kalshi)."""
+    from app.lib import prediction_arbitrage
+
+    result = prediction_arbitrage.run_arbitrage_scan(
+        min_profit_pct=input.get("min_profit_pct", 0.5),
+        min_liquidity_usd=input.get("min_liquidity_usd", 100.0),
+    )
+    return ToolResult(output=result)
+
+
 async def handle_get_watchlists(input: dict, ctx: ToolContext) -> ToolResult:
     """List user's watchlists with item counts."""
     watchlists = ctx.db.query(Watchlist).filter(Watchlist.user_id == ctx.user_id).all()
@@ -1222,6 +1233,7 @@ RENDER_HINTS = {
     "get_quote": "quote_card",
     "search_prediction_markets": "table",
     "get_prediction_market": "table",
+    "scan_prediction_arbitrage": "table",
 }
 
 # Mutating-tool -> the frontend view resource(s) it invalidates. Single source
@@ -1313,6 +1325,13 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.READ,
             "Prediction Market",
             "Fetching prediction market {market_id}",
+        ),
+        (
+            "scan_prediction_arbitrage",
+            handle_scan_prediction_arbitrage,
+            ToolClassification.READ,
+            "Arbitrage Scan",
+            "Scanning for cross-platform arbitrage",
         ),
         (
             "get_user_memory",
