@@ -110,13 +110,41 @@ def _init_tables(conn: duckdb.DuckDBPyConnection) -> None:
         )
     """)
 
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS prediction_markets_cache (
+            platform    VARCHAR NOT NULL,
+            market_id   VARCHAR NOT NULL,
+            data        JSON NOT NULL,
+            fetched_at  TIMESTAMP NOT NULL,
+            PRIMARY KEY (platform, market_id)
+        )
+    """)
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS prediction_market_snapshots (
+            platform    VARCHAR NOT NULL,
+            market_id   VARCHAR NOT NULL,
+            ts          TIMESTAMP NOT NULL,
+            question    VARCHAR,
+            yes_bid     DOUBLE,
+            yes_ask     DOUBLE,
+            no_bid      DOUBLE,
+            no_ask      DOUBLE,
+            last_price  DOUBLE,
+            volume      DOUBLE,
+            liquidity   DOUBLE
+        )
+    """)
+
     # ----- v2 schema: add `source` column to provider-backed tables. ----------
     # `source` carries provider provenance (e.g. 'yfinance', 'sec_edgar').
     # v1 chains are 1-deep so the column is informational; future multi-provider
     # chains may use it for cache invalidation per provider.
     for table in ("daily_prices", "quotes_cache", "fundamentals"):
         try:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN source VARCHAR DEFAULT 'yfinance'")
+            conn.execute(
+                f"ALTER TABLE {table} ADD COLUMN source VARCHAR DEFAULT 'yfinance'"
+            )
         except Exception:
             pass  # Column already exists
 
@@ -131,7 +159,8 @@ def _init_tables(conn: duckdb.DuckDBPyConnection) -> None:
         )
     """)
     row = conn.execute(
-        "SELECT value FROM cache_meta WHERE key = ?", ["schema_version"],
+        "SELECT value FROM cache_meta WHERE key = ?",
+        ["schema_version"],
     ).fetchone()
     current_version = int(row[0]) if row else 0
     if current_version < 2:
@@ -163,13 +192,18 @@ def get_cached_quote(symbol: str) -> dict[str, Any] | None:
         return None
 
     data_json, fetched_at = result
-    if datetime.now(timezone.utc) - fetched_at.replace(tzinfo=timezone.utc) > _QUOTE_TTL:
+    if (
+        datetime.now(timezone.utc) - fetched_at.replace(tzinfo=timezone.utc)
+        > _QUOTE_TTL
+    ):
         return None
 
     return json.loads(data_json) if isinstance(data_json, str) else data_json
 
 
-def get_cached_quote_with_ttl(symbol: str, ttl_minutes: int = 15) -> dict[str, Any] | None:
+def get_cached_quote_with_ttl(
+    symbol: str, ttl_minutes: int = 15
+) -> dict[str, Any] | None:
     """Return cached quote data if it was fetched less than ttl_minutes ago."""
     conn = _get_connection()
     result = conn.execute(
@@ -181,7 +215,9 @@ def get_cached_quote_with_ttl(symbol: str, ttl_minutes: int = 15) -> dict[str, A
         return None
 
     data_json, fetched_at = result
-    if datetime.now(timezone.utc) - fetched_at.replace(tzinfo=timezone.utc) > timedelta(minutes=ttl_minutes):
+    if datetime.now(timezone.utc) - fetched_at.replace(tzinfo=timezone.utc) > timedelta(
+        minutes=ttl_minutes
+    ):
         return None
 
     return json.loads(data_json) if isinstance(data_json, str) else data_json
@@ -220,6 +256,7 @@ def get_quote_fetched_at(symbol: str) -> datetime | None:
 # Daily price history cache
 # ---------------------------------------------------------------------------
 
+
 def get_cached_history(
     symbol: str,
     start_date: str,
@@ -248,7 +285,10 @@ def get_cached_history(
 
     columns = ["symbol", "date", "open", "high", "low", "close", "volume"]
     return [
-        {col: (val.isoformat() if col == "date" else val) for col, val in zip(columns, row)}
+        {
+            col: (val.isoformat() if col == "date" else val)
+            for col, val in zip(columns, row)
+        }
         for row in rows
     ]
 
@@ -300,7 +340,10 @@ def get_cached_fundamentals(symbol: str) -> dict[str, Any] | None:
         return None
 
     data_json, fetched_at = result
-    if datetime.now(timezone.utc) - fetched_at.replace(tzinfo=timezone.utc) > _FUNDAMENTALS_TTL:
+    if (
+        datetime.now(timezone.utc) - fetched_at.replace(tzinfo=timezone.utc)
+        > _FUNDAMENTALS_TTL
+    ):
         return None
 
     return json.loads(data_json) if isinstance(data_json, str) else data_json
@@ -338,6 +381,7 @@ def get_fundamentals_fetched_at(symbol: str) -> datetime | None:
 # ---------------------------------------------------------------------------
 # ETF snapshot cache
 # ---------------------------------------------------------------------------
+
 
 def save_etf_snapshot(rows: list[dict], built_at) -> None:
     """Replace all ETF snapshot rows with fresh data (atomic via transaction)."""
@@ -398,13 +442,34 @@ def get_etf_snapshot() -> dict | None:
     col_ranges: dict[str, dict] = {}
 
     for row in rows:
-        sym, name, grp, _, daily, intra, d5, d20, atr_pct, dist, rs, abc, longs, shorts, chart = row
+        (
+            sym,
+            name,
+            grp,
+            _,
+            daily,
+            intra,
+            d5,
+            d20,
+            atr_pct,
+            dist,
+            rs,
+            abc,
+            longs,
+            shorts,
+            chart,
+        ) = row
         item = {
             "ticker": sym,
             "name": name,
-            "daily": daily, "intra": intra, "5d": d5, "20d": d20,
-            "atr_pct": atr_pct, "dist_sma50_atr": dist,
-            "rs": rs, "abc": abc,
+            "daily": daily,
+            "intra": intra,
+            "5d": d5,
+            "20d": d20,
+            "atr_pct": atr_pct,
+            "dist_sma50_atr": dist,
+            "rs": rs,
+            "abc": abc,
             "long": json.loads(longs) if longs else [],
             "short": json.loads(shorts) if shorts else [],
             "rrs_chart": json.loads(chart) if chart else [],
@@ -412,16 +477,22 @@ def get_etf_snapshot() -> dict | None:
         groups.setdefault(grp, []).append(item)
 
     for grp, items in groups.items():
+
         def _range(key):
             vals = [i[key] for i in items if i.get(key) is not None]
             return [min(vals), max(vals)] if vals else [-10, 10]
+
         col_ranges[grp] = {
-            "daily": _range("daily"), "intra": _range("intra"),
-            "5d": _range("5d"), "20d": _range("20d"),
+            "daily": _range("daily"),
+            "intra": _range("intra"),
+            "5d": _range("5d"),
+            "20d": _range("20d"),
         }
 
     return {
-        "built_at": built_at.isoformat() if hasattr(built_at, "isoformat") else str(built_at),
+        "built_at": built_at.isoformat()
+        if hasattr(built_at, "isoformat")
+        else str(built_at),
         "groups": groups,
         "column_ranges": col_ranges,
     }
@@ -446,7 +517,10 @@ def get_etf_holdings(symbol: str) -> list[dict] | None:
         return None
 
     data_json, fetched_at = result
-    if datetime.now(timezone.utc) - fetched_at.replace(tzinfo=timezone.utc) > _HOLDINGS_TTL:
+    if (
+        datetime.now(timezone.utc) - fetched_at.replace(tzinfo=timezone.utc)
+        > _HOLDINGS_TTL
+    ):
         return None
 
     return json.loads(data_json) if isinstance(data_json, str) else data_json
@@ -462,4 +536,89 @@ def save_etf_holdings(symbol: str, data: list[dict]) -> None:
         VALUES (?, ?, ?)
         """,
         [symbol.upper(), json.dumps(data), now],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Prediction markets (Polymarket / Kalshi)
+# ---------------------------------------------------------------------------
+
+_PREDICTION_TTL = timedelta(minutes=5)
+
+
+def cache_prediction_market(
+    platform: str, market_id: str, data: dict[str, Any]
+) -> None:
+    """Upsert a normalized prediction-market dict into the cache."""
+    conn = _get_connection()
+    # Store naive UTC: DuckDB converts tz-aware datetimes to the session's
+    # local timezone on insert, which breaks the naive-UTC read-side compare.
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    conn.execute(
+        """
+        INSERT OR REPLACE INTO prediction_markets_cache (platform, market_id, data, fetched_at)
+        VALUES (?, ?, ?::JSON, ?)
+        """,
+        [platform, market_id, json.dumps(data), now],
+    )
+
+
+def get_cached_prediction_market(
+    platform: str, market_id: str
+) -> dict[str, Any] | None:
+    """Return a cached prediction market within TTL, else None."""
+    conn = _get_connection()
+    result = conn.execute(
+        """
+        SELECT data, fetched_at FROM prediction_markets_cache
+        WHERE platform = ? AND market_id = ?
+        """,
+        [platform, market_id],
+    ).fetchone()
+    if result is None:
+        return None
+    data_json, fetched_at = result
+    if (
+        datetime.now(timezone.utc) - fetched_at.replace(tzinfo=timezone.utc)
+        > _PREDICTION_TTL
+    ):
+        return None
+    return json.loads(data_json) if isinstance(data_json, str) else data_json
+
+
+def get_prediction_market_fetched_at(platform: str, market_id: str) -> datetime | None:
+    """Return fetched_at for a cached prediction market, ignoring TTL."""
+    conn = _get_connection()
+    result = conn.execute(
+        "SELECT fetched_at FROM prediction_markets_cache WHERE platform = ? AND market_id = ?",
+        [platform, market_id],
+    ).fetchone()
+    if result is None:
+        return None
+    return result[0].replace(tzinfo=timezone.utc)
+
+
+def append_prediction_snapshot(market: dict[str, Any]) -> None:
+    """Append a time-series row for a normalized prediction-market dict."""
+    conn = _get_connection()
+    conn.execute(
+        """
+        INSERT INTO prediction_market_snapshots
+            (platform, market_id, ts, question, yes_bid, yes_ask, no_bid, no_ask,
+             last_price, volume, liquidity)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            market["platform"],
+            market["market_id"],
+            datetime.now(timezone.utc).replace(tzinfo=None),
+            market.get("question"),
+            market.get("yes_bid"),
+            market.get("yes_ask"),
+            market.get("no_bid"),
+            market.get("no_ask"),
+            market.get("last_price"),
+            market.get("volume"),
+            market.get("liquidity"),
+        ],
     )
