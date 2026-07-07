@@ -5,10 +5,13 @@ import GlobalTopNav from '../components/layout/GlobalTopNav';
 import CommandPalette from '../components/CommandPalette';
 import ErrorBoundary from '../components/ErrorBoundary';
 import useAlertNotifications from '../hooks/useAlertNotifications';
+import useBriefingNotification from '../hooks/useBriefingNotification';
 
 export default function Workspace() {
   // Poll fired alerts and surface them (native OS notification / toast) — #80.
   useAlertNotifications();
+  // Poll the daily briefing and announce a fresh one — #98.
+  useBriefingNotification();
 
   return (
     <div className="flex h-screen w-screen overflow-hidden">

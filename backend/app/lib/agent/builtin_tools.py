@@ -1041,6 +1041,149 @@ async def handle_run_script(input: dict, ctx: ToolContext) -> ToolResult:
 
 
 # ---------------------------------------------------------------------------
+# Briefing tools (issue #98) — the daily-briefing pipeline's SENSE/LOG seams
+# ---------------------------------------------------------------------------
+
+_MIN_EVIDENCE_CHARS = 20
+
+
+async def handle_get_news_items(input: dict, ctx: ToolContext) -> ToolResult:
+    """Staged news items within the lookback window, newest first."""
+    from datetime import timedelta
+
+    from sqlalchemy import func
+
+    from app.models.briefing import NewsItem
+
+    lookback_hours = input.get("lookback_hours") or 36
+    cutoff = datetime.utcnow() - timedelta(hours=lookback_hours)
+    rows = (
+        ctx.db.query(NewsItem)
+        .filter(func.coalesce(NewsItem.published_at, NewsItem.fetched_at) >= cutoff)
+        .order_by(func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc())
+        .limit(200)
+        .all()
+    )
+    return ToolResult(
+        output={
+            "lookback_hours": lookback_hours,
+            "count": len(rows),
+            "items": [
+                {
+                    "title": r.title,
+                    "summary": r.summary,
+                    "link": r.link,
+                    "feed_name": r.feed_name,
+                    "published_at": r.published_at.isoformat()
+                    if r.published_at
+                    else None,
+                }
+                for r in rows
+            ],
+        }
+    )
+
+
+async def handle_get_signal_history(input: dict, ctx: ToolContext) -> ToolResult:
+    """Past signals for a subject — powers 'what happened last time this fired'."""
+    from sqlalchemy import func
+
+    from app.models.briefing import Signal
+
+    subject = input["subject"].strip()
+    limit = input.get("limit") or 5
+    query = ctx.db.query(Signal).filter(
+        Signal.user_id == ctx.user_id,
+        func.upper(Signal.subject) == subject.upper(),
+    )
+    if input.get("signal_type"):
+        query = query.filter(Signal.signal_type == input["signal_type"])
+    rows = query.order_by(Signal.run_date.desc(), Signal.id.desc()).limit(limit).all()
+    return ToolResult(
+        output={
+            "subject": subject,
+            "signals": [
+                {
+                    "run_date": r.run_date.isoformat(),
+                    "subject": r.subject,
+                    "signal_type": r.signal_type,
+                    "evidence": r.evidence,
+                    "score": r.score,
+                    "why_now": r.why_now,
+                    "recommended_move": r.recommended_move,
+                    "included_in_briefing": r.included_in_briefing,
+                    "outcome_note": r.outcome_note,
+                    "outcome_score": r.outcome_score,
+                }
+                for r in rows
+            ],
+        }
+    )
+
+
+def _validate_signal(sig: dict) -> str | None:
+    """Mechanical CHECK backstop — reject vague items. Returns a reason or None."""
+    evidence = (sig.get("evidence") or "").strip()
+    if len(evidence) < _MIN_EVIDENCE_CHARS:
+        return f"evidence too vague (<{_MIN_EVIDENCE_CHARS} chars)"
+    if not (sig.get("source_name") or "").strip():
+        return "missing source_name"
+    return None
+
+
+async def handle_record_signals(input: dict, ctx: ToolContext) -> ToolResult:
+    """Batch-insert today's scored signals, tied to the running BriefingRun."""
+    from app.models.briefing import BriefingRun, Signal
+
+    run = (
+        ctx.db.query(BriefingRun)
+        .filter(
+            BriefingRun.user_id == ctx.user_id,
+            BriefingRun.status == "running",
+        )
+        .order_by(BriefingRun.id.desc())
+        .first()
+    )
+    if not run:
+        return ToolResult(
+            error="No running briefing run — record_signals only works inside a briefing run"
+        )
+
+    recorded = 0
+    rejected: list[dict] = []
+    for sig in input.get("signals", []):
+        reason = _validate_signal(sig)
+        if reason:
+            rejected.append({"subject": sig.get("subject"), "reason": reason})
+            continue
+        published = sig.get("published_at")
+        ctx.db.add(
+            Signal(
+                user_id=ctx.user_id,
+                run_id=run.id,
+                run_date=run.run_date,
+                subject=sig["subject"].strip(),
+                subject_type=sig.get("subject_type") or "symbol",
+                signal_type=sig["signal_type"],
+                evidence=sig["evidence"].strip(),
+                source_name=sig.get("source_name"),
+                source_url=sig.get("source_url"),
+                published_at=datetime.fromisoformat(published)
+                if isinstance(published, str)
+                else None,
+                confidence=sig.get("confidence"),
+                score=sig.get("score"),
+                why_now=sig.get("why_now"),
+                recommended_move=sig.get("recommended_move"),
+                included_in_briefing=bool(sig.get("included_in_briefing")),
+            )
+        )
+        recorded += 1
+    ctx.db.commit()
+    return ToolResult(output={"recorded": recorded, "rejected": rejected})
+
+
+# ---------------------------------------------------------------------------
 # Registry builder
 # ---------------------------------------------------------------------------
 
@@ -1293,6 +1436,27 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.READ,
             "Get View",
             None,
+        ),
+        (
+            "get_news_items",
+            handle_get_news_items,
+            ToolClassification.READ,
+            "Get News",
+            None,
+        ),
+        (
+            "get_signal_history",
+            handle_get_signal_history,
+            ToolClassification.READ,
+            "Signal History",
+            None,
+        ),
+        (
+            "record_signals",
+            handle_record_signals,
+            ToolClassification.WRITE,
+            "Record Signals",
+            "Recording briefing signals",
         ),
     ]
 
