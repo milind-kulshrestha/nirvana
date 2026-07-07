@@ -130,6 +130,61 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "search_prediction_markets",
+        "description": (
+            "Search prediction markets on Polymarket and Kalshi. Returns active "
+            "markets with YES/NO probabilities (0-1 scale), volume, liquidity, and "
+            "close dates. Search is substring-based over market questions."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Substring to match against market questions (e.g., 'fed', 'election')",
+                },
+                "platform": {
+                    "type": "string",
+                    "enum": ["polymarket", "kalshi"],
+                    "description": "Restrict to one platform; omit to search both",
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["active", "closed", "settled"],
+                    "description": "Market status filter (default: active)",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Max markets per platform (default: 20)",
+                },
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "get_prediction_market",
+        "description": (
+            "Get full detail for one prediction market by platform and ID "
+            "(Polymarket numeric ID or Kalshi ticker). Prices are probabilities "
+            "on the 0-1 scale."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "platform": {
+                    "type": "string",
+                    "enum": ["polymarket", "kalshi"],
+                    "description": "Which platform the market lives on",
+                },
+                "market_id": {
+                    "type": "string",
+                    "description": "Polymarket market ID (e.g., '512329') or Kalshi ticker (case-sensitive)",
+                },
+            },
+            "required": ["platform", "market_id"],
+        },
+    },
+    {
         "name": "get_watchlists",
         "description": "List the user's watchlists with item counts",
         "input_schema": {
@@ -285,7 +340,10 @@ TOOL_DEFINITIONS = [
             "Run a SQL query against the local market data cache (DuckDB). "
             "Tables: daily_prices (symbol, date, open, high, low, close, volume), "
             "quotes_cache (symbol, data, fetched_at), "
-            "fundamentals (symbol, data, fetched_at)"
+            "fundamentals (symbol, data, fetched_at), "
+            "prediction_markets_cache (platform, market_id, data, fetched_at), "
+            "prediction_market_snapshots (platform, market_id, ts, question, "
+            "yes_bid, yes_ask, no_bid, no_ask, last_price, volume, liquidity)"
         ),
         "input_schema": {
             "type": "object",
