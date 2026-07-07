@@ -56,7 +56,7 @@ export default function CandlestickChart({ symbol, ohlcv, defaultType = 'candles
     const textColor = cssVar('--muted-foreground', '#7a7a7a');
     const upColor = cssVar('--success', '#34c759');
     const downColor = cssVar('--destructive', '#ff3b30');
-    const accentColor = cssVar('--primary', '#0071e3');
+    const accentColor = cssVar('--primary', '#f59e0b');
     const upFill = cssVar('--success', 'rgba(52, 199, 89, 0.3)', 0.3);
     const downFill = cssVar('--destructive', 'rgba(255, 59, 48, 0.3)', 0.3);
 

@@ -10,6 +10,8 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { Upload, Loader2, ArrowUpDown, ChevronDown } from 'lucide-react';
+import { fmtCurrency, fmtCompact, fmtPct, fmtDelta } from '../lib/format';
+import PageHeader from '../components/PageHeader';
 
 // Canonical account-type labels (mirror backend derive_account_type)
 const ACCOUNT_TYPES = [
@@ -38,20 +40,6 @@ function SummaryCard({ label, value, subValue, positive }) {
       )}
     </div>
   );
-}
-
-function formatDollar(v) {
-  if (v == null) return '$0';
-  const abs = Math.abs(v);
-  const sign = v >= 0 ? '+' : '-';
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
-  if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(1)}k`;
-  return `${sign}$${abs.toFixed(2)}`;
-}
-
-function formatPct(v) {
-  if (v == null) return '';
-  return `(${v >= 0 ? '+' : ''}${v.toFixed(2)}%)`;
 }
 
 export default function Portfolio() {
@@ -191,38 +179,39 @@ export default function Portfolio() {
   const isEmpty = positions.length === 0 && status !== 'loading';
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold text-foreground">Portfolio</h1>
-        <div className="flex items-center gap-2">
-          {quotesLoading && (
-            <span className="text-xs text-muted-foreground flex items-center gap-1">
-              <Loader2 className="h-3 w-3 animate-spin" /> Fetching quotes...
-            </span>
-          )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv"
-            onChange={handleImport}
-            className="hidden"
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={status === 'importing'}
-          >
-            {status === 'importing' ? (
-              <Loader2 className="h-4 w-4 animate-spin mr-1" />
-            ) : (
-              <Upload className="h-4 w-4 mr-1" />
+    <div className="flex-1 overflow-y-auto w-full max-w-7xl mx-auto px-6 py-6 space-y-4">
+      <PageHeader
+        title="Portfolio"
+        actions={
+          <>
+            {quotesLoading && (
+              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <Loader2 className="h-3 w-3 animate-spin" /> Fetching quotes...
+              </span>
             )}
-            Import CSV
-          </Button>
-        </div>
-      </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv"
+              onChange={handleImport}
+              className="hidden"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={status === 'importing'}
+            >
+              {status === 'importing' ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-1" />
+              ) : (
+                <Upload className="h-4 w-4 mr-1" />
+              )}
+              Import CSV
+            </Button>
+          </>
+        }
+      />
 
       {importError && (
         <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded px-3 py-2">
@@ -253,18 +242,18 @@ export default function Portfolio() {
           <div className="grid grid-cols-3 gap-3">
             <SummaryCard
               label="Total Value"
-              value={`$${summary.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}
+              value={fmtCurrency(summary.totalValue)}
             />
             <SummaryCard
               label="Day P&L"
-              value={formatDollar(summary.totalDayDollar)}
-              subValue={formatPct(summary.dayPct)}
+              value={fmtDelta(summary.totalDayDollar, fmtCompact)}
+              subValue={fmtPct(summary.dayPct, { signed: true })}
               positive={summary.totalDayDollar >= 0}
             />
             <SummaryCard
               label="Total P&L"
-              value={formatDollar(summary.totalPnl)}
-              subValue={formatPct(summary.totalPnlPct)}
+              value={fmtDelta(summary.totalPnl, fmtCompact)}
+              subValue={fmtPct(summary.totalPnlPct, { signed: true })}
               positive={summary.totalPnl >= 0}
             />
           </div>

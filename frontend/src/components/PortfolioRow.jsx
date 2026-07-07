@@ -1,9 +1,11 @@
 import StockRow from './StockRow';
+import { fmtCompact, fmtDelta } from '../lib/format';
 
 /**
- * Color-coded value cell with background bar (reused from ETFDashboard pattern).
+ * Color-coded percent-delta cell with background bar (reused from ETFDashboard
+ * pattern). Carries a ▲/▼ arrow so direction survives without color.
  */
-function BarCell({ value, prefix = '', suffix = '', decimals = 2 }) {
+function BarCell({ value, suffix = '', decimals = 2 }) {
   if (value == null) return <span className="text-muted-foreground text-xs">—</span>;
   const positive = value >= 0;
   const pct = Math.min(100, Math.abs(value) / 10 * 100); // normalize to ±10 range
@@ -14,22 +16,18 @@ function BarCell({ value, prefix = '', suffix = '', decimals = 2 }) {
         style={{ width: `${pct}%` }}
       />
       <span className={`relative z-10 font-medium font-mono text-xs ${positive ? 'text-success' : 'text-destructive'}`}>
-        {prefix}{positive ? '+' : ''}{value.toFixed(decimals)}{suffix}
+        {fmtDelta(value, (v) => `${v.toFixed(decimals)}${suffix}`)}
       </span>
     </span>
   );
 }
 
-function DollarBarCell({ value, decimals = 0 }) {
+function DollarBarCell({ value }) {
   if (value == null) return <span className="text-muted-foreground text-xs">—</span>;
   const positive = value >= 0;
-  const absVal = Math.abs(value);
-  const formatted = absVal >= 1000
-    ? `$${(absVal / 1000).toFixed(1)}k`
-    : `$${absVal.toFixed(decimals)}`;
   return (
     <span className={`font-mono text-xs font-medium ${positive ? 'text-success' : 'text-destructive'}`}>
-      {positive ? '+' : '-'}{formatted}
+      {fmtDelta(value, fmtCompact)}
     </span>
   );
 }

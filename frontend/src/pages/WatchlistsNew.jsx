@@ -17,6 +17,8 @@ import InsiderTrades from '../components/InsiderTrades';
 import ResearchPanel from '../components/ResearchPanel';
 import { API_BASE } from '../config';
 import { STATE_CHANGED_EVENT } from '../stores/chatStore';
+import { selectedClasses } from '../lib/selectedState';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 // ---------------------------------------------------------------------------
 // Pure helpers (outside component so they don't re-create on render)
@@ -129,6 +131,8 @@ export default function WatchlistsNew() {
 
   const [toastMsg, setToastMsg] = useState('');
   const toastTimer = useRef(null);
+
+  const [pendingDeleteWl, setPendingDeleteWl] = useState(null); // watchlist awaiting delete confirm (#116)
 
   function showToast(msg) {
     setToastMsg(msg);
@@ -306,8 +310,8 @@ export default function WatchlistsNew() {
     }
   }
 
+  // Delete runs only after the shared confirm dialog resolves (#116, finding 22).
   async function handleDeleteWatchlist(wl) {
-    if (!confirm(`Delete "${wl.name}"?`)) return;
     try {
       const res = await fetch(`${API_BASE}/api/watchlists/${wl.id}`, {
         method: 'DELETE',
@@ -539,7 +543,7 @@ export default function WatchlistsNew() {
                 }}
                 className={`h-[26px] px-3 rounded-md text-[11.5px] font-medium capitalize transition-colors ${
                   activeTab === t
-                    ? 'bg-primary/15 text-primary font-semibold'
+                    ? `${selectedClasses} font-semibold`
                     : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                 }`}
               >
@@ -683,7 +687,7 @@ export default function WatchlistsNew() {
               {focused ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
             </button>
             <button
-              onClick={e => { e.stopPropagation(); handleDeleteWatchlist(wl); }}
+              onClick={e => { e.stopPropagation(); setPendingDeleteWl(wl); }}
               title="Delete"
               className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
             >
@@ -763,8 +767,14 @@ export default function WatchlistsNew() {
                     </span>
                   </div>
 
-                  {/* Expanded zone */}
-                  {isExpanded && expStock && renderStockZone(wl.id, expStock)}
+                  {/* Expanded zone — P3 (#114): ease it open (180ms) instead of
+                      snapping the row taller. Heavy chart/tab content stays
+                      unmounted until expanded, so animate the entry only. */}
+                  {isExpanded && expStock && (
+                    <div className="overflow-hidden animate-in fade-in slide-in-from-top-2 duration-[180ms] ease-[cubic-bezier(0.4,0,0.2,1)]">
+                      {renderStockZone(wl.id, expStock)}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -859,7 +869,7 @@ export default function WatchlistsNew() {
               onClick={() => setView('boards')}
               className={`h-7 px-3 rounded-md text-[11.5px] font-medium flex items-center gap-1.5 transition-colors ${
                 view === 'boards'
-                  ? 'bg-primary/15 text-primary font-semibold'
+                  ? `${selectedClasses} font-semibold`
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -869,7 +879,7 @@ export default function WatchlistsNew() {
               onClick={() => setView('compact')}
               className={`h-7 px-3 rounded-md text-[11.5px] font-medium flex items-center gap-1.5 transition-colors ${
                 view === 'compact'
-                  ? 'bg-primary/15 text-primary font-semibold'
+                  ? `${selectedClasses} font-semibold`
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -882,7 +892,9 @@ export default function WatchlistsNew() {
           {/* Refresh */}
           <button
             onClick={async () => {
-              setStocksMap({});
+              // P3 (#114): don't clear the map — that unmounts every row and
+              // flashes an empty table. Refetch in place; fetchStocksForWatchlist
+              // swaps each list's rows only once its fresh data arrives.
               watchlists.forEach(wl => fetchStocksForWatchlist(wl.id));
               showToast('Refreshing quotes…');
             }}
@@ -1071,6 +1083,14 @@ export default function WatchlistsNew() {
           {toastMsg}
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteWl !== null}
+        onOpenChange={(o) => !o && setPendingDeleteWl(null)}
+        title="Delete watchlist?"
+        description={pendingDeleteWl ? `"${pendingDeleteWl.name}" and its tickers will be removed. This can't be undone.` : ''}
+        onConfirm={() => handleDeleteWatchlist(pendingDeleteWl)}
+      />
     </div>
   );
 }

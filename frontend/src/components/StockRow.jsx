@@ -8,6 +8,7 @@ import InsiderTrades from './InsiderTrades';
 import Fundamentals from './Fundamentals';
 import Earnings from './Earnings';
 import { API_BASE } from '../config';
+import { fmtCurrency, fmtPct, fmtDelta } from '../lib/format';
 
 export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
   const quote = item.quote || {};
@@ -161,7 +162,7 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
                     ? 'bg-success/10 text-success'
                     : 'bg-warning/10 text-warning'
                 }`}
-                title={`200-day MA: $${ma200.toFixed(2)}`}
+                title={`200-day MA: ${fmtCurrency(ma200)}`}
               >
                 {isAboveMA ? '↑ Above' : '↓ Below'} MA200
               </span>
@@ -173,11 +174,10 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
         {/* Price and Change */}
         <div className="text-right mr-4">
           <div className="text-xl font-semibold text-foreground font-mono">
-            ${price.toFixed(2)}
+            {fmtCurrency(price)}
           </div>
           <div className={`text-sm font-medium font-mono ${isPositive ? 'text-success' : 'text-destructive'}`}>
-            {isPositive ? '+' : ''}
-            {change.toFixed(2)} ({(changePercent * 100).toFixed(2)}%)
+            {fmtDelta(change, (v) => v.toFixed(2))} ({fmtPct(Math.abs(changePercent * 100))})
           </div>
         </div>
 

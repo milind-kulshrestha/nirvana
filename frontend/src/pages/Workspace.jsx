@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import LeftSidebar from '../components/layout/LeftSidebar';
 import GlobalTopNav from '../components/layout/GlobalTopNav';
@@ -12,6 +12,7 @@ export default function Workspace() {
   useAlertNotifications();
   // Poll the daily briefing and announce a fresh one — #98.
   useBriefingNotification();
+  const location = useLocation();
 
   return (
     <div className="flex h-screen w-screen overflow-hidden">
@@ -19,8 +20,12 @@ export default function Workspace() {
       <div className="flex-1 min-w-0 flex flex-col bg-background/80">
         <GlobalTopNav />
         <main className="flex-1 min-w-0 overflow-auto">
+          {/* P3 (#114): a soft 120ms fade on route mount so navigation never
+              hard-snaps. Keyed on pathname so each route re-triggers it. */}
           <ErrorBoundary>
-            <Outlet />
+            <div key={location.pathname} className="h-full animate-in fade-in duration-[120ms]">
+              <Outlet />
+            </div>
           </ErrorBoundary>
         </main>
       </div>
