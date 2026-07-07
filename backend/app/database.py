@@ -53,6 +53,9 @@ def init_db():
         StateLog,
         CalendarEvent,
         Alert,
+        BriefingRun,
+        Signal,
+        NewsItem,
     )
 
     Base.metadata.create_all(bind=engine)

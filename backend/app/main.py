@@ -12,6 +12,7 @@ from app.routes import bindings as bindings_routes
 from app.routes import calendar as calendar_routes
 from app.routes import alerts as alert_routes
 from app.routes import artifacts as artifact_routes
+from app.routes import briefing as briefing_routes
 
 # Create FastAPI app
 app = FastAPI(
@@ -48,6 +49,7 @@ app.include_router(logs.router, prefix="/api/logs", tags=["Logs"])
 app.include_router(calendar_routes.router, prefix="/api/calendar", tags=["Calendar"])
 app.include_router(alert_routes.router, prefix="/api/alerts", tags=["Alerts"])
 app.include_router(artifact_routes.router, prefix="/api/artifacts", tags=["Artifacts"])
+app.include_router(briefing_routes.router, prefix="/api/briefing", tags=["Briefing"])
 
 
 @app.on_event("startup")
@@ -102,9 +104,10 @@ async def migrate_legacy_skills():
 async def start_scheduler():
     """Start the background market-data refresh scheduler."""
     try:
-        from app.lib.scheduler import scheduler
+        from app.lib.scheduler import scheduler, schedule_briefing_catchup
 
         scheduler.start()
+        schedule_briefing_catchup()
         print("✓ Background scheduler started")
     except Exception as e:
         print(f"⚠ Scheduler failed to start: {e}")

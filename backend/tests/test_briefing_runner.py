@@ -1,0 +1,151 @@
+"""Tests for the daily briefing runner (issue #98, Phase 3).
+
+The agent turn is driven through a fake InvestmentAgent with a canned async
+stream (no LiteLLM), the view-freshness check is stubbed, and feeds are
+injected — the runner's orchestration (locking, staging, statuses, permission
+merge, force) is what's under test.
+"""
+
+import datetime
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import app.lib.briefing.runner as runner
+from app.database import Base
+from app.models.briefing import BriefingRun, Signal
+from app.models.conversation import Conversation
+from app.models.message import Message
+from app.models.user import User
+
+RUN_DATE = datetime.date(2026, 7, 6)
+
+
+@pytest.fixture
+def db():
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}
+    )
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    session.add(User(id=1, email="local@nirvana.app", password_hash="x"))
+    session.commit()
+    yield session
+    session.close()
+
+
+class FakeAgent:
+    """Stands in for InvestmentAgent: records its config, streams canned events."""
+
+    instances: list = []
+    events: list = [{"type": "done", "content": "Briefing saved.", "usage": {}}]
+
+    def __init__(self, user_id, db, conversation_id=None, model=None, config=None):
+        self.user_id = user_id
+        self.conversation_id = conversation_id
+        self.config = config
+        FakeAgent.instances.append(self)
+
+    async def stream_response(self, messages, resume_context=None):
+        for event in FakeAgent.events:
+            yield event
+
+
+@pytest.fixture
+def patched(monkeypatch, db):
+    FakeAgent.instances = []
+    FakeAgent.events = [{"type": "done", "content": "Briefing saved.", "usage": {}}]
+    monkeypatch.setattr(runner, "InvestmentAgent", FakeAgent)
+    monkeypatch.setattr(runner, "_view_saved_fresh", lambda slug, since: True)
+    return monkeypatch
+
+
+def _run(db, **kw):
+    kw.setdefault("run_date", RUN_DATE)
+    kw.setdefault("fetch", lambda: [])
+    return runner.run_daily_briefing(db=db, **kw)
+
+
+def test_happy_path_completes(db, patched):
+    result = _run(db)
+    assert result["status"] == "completed"
+
+    row = db.query(BriefingRun).one()
+    assert row.status == "completed"
+    assert row.completed_at is not None
+    assert row.view_slug == "daily-briefing"
+
+    conv = db.query(Conversation).one()
+    assert conv.agent_slug == "daily-briefing"
+    assert row.conversation_id == conv.id
+    roles = [m.role for m in db.query(Message).order_by(Message.id).all()]
+    assert roles == ["user", "assistant"]
+
+
+def test_permission_merge_locks_down_headless_run(db, patched):
+    _run(db)
+    config = FakeAgent.instances[0].config
+    perms = config.permissions_config["permissions"]
+    assert "save_view" in perms["allow"]
+    assert "record_signals" in perms["allow"]
+    for denied in ("execute_python", "run_script", "save_script", "propose_action"):
+        assert denied in perms["deny"]
+    assert config.max_tokens_per_reply == 8192
+    assert config.session_memory_enabled is False
+
+
+def test_same_day_rerun_skips(db, patched):
+    _run(db)
+    result = _run(db)
+    assert result["status"] == "skipped"
+    assert db.query(BriefingRun).count() == 1
+    assert len(FakeAgent.instances) == 1
+
+
+def test_force_reruns(db, patched):
+    _run(db)
+    run_id = db.query(BriefingRun).one().id
+    db.add(
+        Signal(
+            user_id=1,
+            run_id=run_id,
+            run_date=RUN_DATE,
+            subject="NVDA",
+            subject_type="symbol",
+            signal_type="guidance",
+            evidence="stale signal from the superseded run",
+        )
+    )
+    db.commit()
+
+    result = _run(db, force=True)
+    assert result["status"] == "completed"
+    assert db.query(BriefingRun).count() == 1  # row reused, unique guard holds
+    assert db.query(Signal).count() == 0  # superseded run's signals replaced
+    assert len(FakeAgent.instances) == 2
+
+
+def test_error_event_marks_failed(db, patched):
+    FakeAgent.events = [{"type": "error", "message": "API error: boom"}]
+    result = _run(db)
+    assert result["status"] == "failed"
+    row = db.query(BriefingRun).one()
+    assert row.status == "failed"
+    assert "boom" in row.error
+
+
+def test_missing_view_marks_failed(db, patched):
+    patched.setattr(runner, "_view_saved_fresh", lambda slug, since: False)
+    result = _run(db)
+    assert result["status"] == "failed"
+    assert "view" in db.query(BriefingRun).one().error.lower()
+
+
+def test_fetch_failure_is_not_fatal(db, patched):
+    def exploding_fetch():
+        raise RuntimeError("network down")
+
+    result = _run(db, fetch=exploding_fetch)
+    assert result["status"] == "completed"  # quiet day, not a failure

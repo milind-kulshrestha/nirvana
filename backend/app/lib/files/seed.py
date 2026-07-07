@@ -7,6 +7,7 @@ Behavior (per Agent Workspace plan, Phase 2):
 * Idempotent: running twice is a no-op on the second pass.
 * Logged so we can audit what got created on first run.
 """
+
 from __future__ import annotations
 
 import logging
@@ -51,11 +52,15 @@ def seed_kind(kind: FileKind) -> list[str]:
     return created
 
 
-def seed_all() -> dict[FileKind, list[str]]:
+# Non-FileKind starter dirs seeded the same way (e.g. briefing feeds config).
+EXTRA_DIRS = ("briefing",)
+
+
+def seed_all() -> dict[str, list[str]]:
     """Seed every kind. Returns ``{kind: [slugs_created]}``."""
     _base.NIRVANA_ROOT.mkdir(parents=True, exist_ok=True)
-    summary: dict[FileKind, list[str]] = {}
-    for kind in KINDS:
+    summary: dict[str, list[str]] = {}
+    for kind in (*KINDS, *EXTRA_DIRS):
         created = seed_kind(kind)
         summary[kind] = created
         if created:

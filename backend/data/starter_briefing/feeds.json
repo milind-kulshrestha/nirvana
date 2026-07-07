@@ -1,0 +1,11 @@
+{
+  "feeds": [
+    { "name": "Reuters Business", "url": "https://feeds.reuters.com/reuters/businessNews", "category": "markets" },
+    { "name": "CNBC Top News", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114", "category": "markets" },
+    { "name": "MarketWatch Top Stories", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories", "category": "markets" },
+    { "name": "Federal Reserve Press Releases", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "category": "macro" },
+    { "name": "Yahoo Finance", "url": "https://finance.yahoo.com/news/rssindex", "category": "markets" }
+  ],
+  "lookback_hours": 36,
+  "max_items_per_feed": 25
+}
