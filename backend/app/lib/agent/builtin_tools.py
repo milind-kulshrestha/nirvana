@@ -21,7 +21,7 @@ from app.models.watchlist import Watchlist
 from app.models.watchlist_item import WatchlistItem
 from app.models.pending_action import PendingAction
 from app.models.memory_fact import MemoryFact
-from app.lib import market_data
+from app.lib import market_data, prediction_markets
 from app.lib.portfolio_match import resolve_accounts
 
 logger = logging.getLogger(__name__)
@@ -59,6 +59,29 @@ async def handle_get_quote(input: dict, ctx: ToolContext) -> ToolResult:
     # Composite envelope: data is the combined dict; meta inherits the
     # quote's provenance (the cardinal field).
     return ToolResult(output={"data": data, "meta": quote_env["meta"]})
+
+
+async def handle_search_prediction_markets(input: dict, ctx: ToolContext) -> ToolResult:
+    """Search Polymarket/Kalshi prediction markets."""
+    env = prediction_markets.get_markets(
+        platform=input.get("platform"),
+        status=input.get("status", "active"),
+        query=input.get("query"),
+        limit=input.get("limit", 20),
+    )
+    if env["data"] is None:
+        return ToolResult(
+            error=env["meta"].get("error") or "Prediction markets unavailable"
+        )
+    return ToolResult(output=env)
+
+
+async def handle_get_prediction_market(input: dict, ctx: ToolContext) -> ToolResult:
+    """Full detail for one prediction market."""
+    env = prediction_markets.get_market(input["platform"], input["market_id"])
+    if env["data"] is None:
+        return ToolResult(error=env["meta"].get("error") or "Market unavailable")
+    return ToolResult(output=env)
 
 
 async def handle_get_watchlists(input: dict, ctx: ToolContext) -> ToolResult:
@@ -1197,6 +1220,8 @@ RENDER_HINTS = {
     "get_watchlist_items": "table",
     "get_price_history": "chart",
     "get_quote": "quote_card",
+    "search_prediction_markets": "table",
+    "get_prediction_market": "table",
 }
 
 # Mutating-tool -> the frontend view resource(s) it invalidates. Single source
@@ -1274,6 +1299,20 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.READ,
             "Symbol Search",
             "Searching for {query}",
+        ),
+        (
+            "search_prediction_markets",
+            handle_search_prediction_markets,
+            ToolClassification.READ,
+            "Prediction Markets",
+            "Searching prediction markets",
+        ),
+        (
+            "get_prediction_market",
+            handle_get_prediction_market,
+            ToolClassification.READ,
+            "Prediction Market",
+            "Fetching prediction market {market_id}",
         ),
         (
             "get_user_memory",
