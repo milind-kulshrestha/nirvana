@@ -249,7 +249,9 @@ def get_cached_quote_with_ttl(
 def cache_quote(symbol: str, data: dict[str, Any]) -> None:
     """Upsert a quote into the cache."""
     conn = _get_connection()
-    now = datetime.now(timezone.utc)
+    # Store naive UTC: DuckDB TIMESTAMP is tz-naive, so an aware value gets
+    # skewed to session-local time and readers reinterpret it as UTC (#144).
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     conn.execute(
         """
         INSERT OR REPLACE INTO quotes_cache (symbol, data, fetched_at)
@@ -375,7 +377,9 @@ def get_cached_fundamentals(symbol: str) -> dict[str, Any] | None:
 def cache_fundamentals(symbol: str, data: dict[str, Any]) -> None:
     """Upsert fundamentals data into the cache."""
     conn = _get_connection()
-    now = datetime.now(timezone.utc)
+    # Store naive UTC: DuckDB TIMESTAMP is tz-naive, so an aware value gets
+    # skewed to session-local time and readers reinterpret it as UTC (#144).
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     conn.execute(
         """
         INSERT OR REPLACE INTO fundamentals (symbol, data, fetched_at)
@@ -552,7 +556,9 @@ def get_etf_holdings(symbol: str) -> list[dict] | None:
 def save_etf_holdings(symbol: str, data: list[dict]) -> None:
     """Upsert ETF holdings into cache."""
     conn = _get_connection()
-    now = datetime.now(timezone.utc)
+    # Store naive UTC: DuckDB TIMESTAMP is tz-naive, so an aware value gets
+    # skewed to session-local time and readers reinterpret it as UTC (#144).
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     conn.execute(
         """
         INSERT OR REPLACE INTO etf_holdings (symbol, data, fetched_at)
