@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import artifactRegistry from './artifactRegistry';
 import RawCollapsible from '@/components/blocks/RawCollapsible';
 import ErrorBoundary from '@/components/blocks/ErrorBoundary';
@@ -24,7 +25,9 @@ export default function ToolResultArtifact({ toolCall }) {
 
   return (
     <ErrorBoundary fallback={<RawCollapsible value={output} />}>
-      <Renderer data={parsed} toolCall={toolCall} />
+      <Suspense fallback={<RawCollapsible value={output} />}>
+        <Renderer data={parsed} toolCall={toolCall} />
+      </Suspense>
     </ErrorBoundary>
   );
 }

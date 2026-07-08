@@ -1,4 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom';
+import { Suspense } from 'react';
 import { Toaster } from 'sonner';
 import LeftSidebar from '../components/layout/LeftSidebar';
 import GlobalTopNav from '../components/layout/GlobalTopNav';
@@ -23,9 +24,11 @@ export default function Workspace() {
           {/* P3 (#114): a soft 120ms fade on route mount so navigation never
               hard-snaps. Keyed on pathname so each route re-triggers it. */}
           <ErrorBoundary>
-            <div key={location.pathname} className="h-full animate-in fade-in duration-[120ms]">
-              <Outlet />
-            </div>
+            <Suspense fallback={null}>
+              <div key={location.pathname} className="h-full animate-in fade-in duration-[120ms]">
+                <Outlet />
+              </div>
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>

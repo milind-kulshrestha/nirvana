@@ -1,9 +1,14 @@
-import MarkdownBlock from './MarkdownBlock';
+import { lazy } from 'react';
 import MetricGridBlock from './MetricGridBlock';
 import TableBlock from './TableBlock';
-import ChartBlock from './ChartBlock';
 import QuoteCardBlock from './QuoteCardBlock';
 import ComputeBlock from './ComputeBlock';
+
+// ponytail: MarkdownBlock pulls react-markdown+unified (~336KB); ChartBlock
+// pulls lightweight-charts (~176KB) via ChartArtifact. Lazy so the initial
+// bundle stays lean. BlockRenderer wraps renders in <Suspense>.
+const MarkdownBlock = lazy(() => import('./MarkdownBlock'));
+const ChartBlock = lazy(() => import('./ChartBlock'));
 
 // Single extension point for view-block rendering — the artifact-substrate
 // mirror of canvas/blocks/artifacts/artifactRegistry.js. Backend validation

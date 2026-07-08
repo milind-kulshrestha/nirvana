@@ -1,33 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import useAuthStore from './stores/authStore';
+import { API_BASE } from './config';
+
+// Eager — needed before auth resolves or tiny enough to not matter
 import LoginNew from './pages/LoginNew';
-import AgentHub from './pages/AgentHub';
-import WatchlistsNew from './pages/WatchlistsNew';
-import WatchlistDetail from './pages/WatchlistDetail';
-import Settings from './pages/Settings';
-import ApiKeysPage from './components/settings/ApiKeysPage';
-import PermissionsPage from './components/settings/PermissionsPage';
-import PrivacyPage from './components/settings/PrivacyPage';
-import DefaultsPage from './components/settings/DefaultsPage';
-import AppearancePage from './components/settings/AppearancePage';
-import AboutPage from './components/settings/AboutPage';
-import Discover from './pages/Discover';
-import ETFDashboard from './pages/ETFDashboard';
-import CalendarDashboard from './pages/CalendarDashboard';
-import AlertsDashboard from './pages/AlertsDashboard';
-import PredictionMarkets from './pages/PredictionMarkets';
-import Portfolio from './pages/Portfolio';
-import Workspace from './pages/Workspace';
-import FileEditor from './components/workspace/FileEditor';
-import ViewPage from './pages/ViewPage';
-import ViewsLayout, { ViewsIndex } from './pages/ViewsLayout';
-import ResearchIndex from './pages/ResearchIndex';
-import ResearchViewer from './pages/ResearchViewer';
-import Logs from './pages/Logs';
 import StartupScreen from './components/StartupScreen';
 import OnboardingWizard from './components/OnboardingWizard';
-import { API_BASE } from './config';
+import Workspace from './pages/Workspace';
+
+// Lazy — each becomes its own chunk, loaded only when the route is visited
+const AgentHub = lazy(() => import('./pages/AgentHub'));
+const WatchlistsNew = lazy(() => import('./pages/WatchlistsNew'));
+const WatchlistDetail = lazy(() => import('./pages/WatchlistDetail'));
+const Settings = lazy(() => import('./pages/Settings'));
+const ApiKeysPage = lazy(() => import('./components/settings/ApiKeysPage'));
+const PermissionsPage = lazy(() => import('./components/settings/PermissionsPage'));
+const PrivacyPage = lazy(() => import('./components/settings/PrivacyPage'));
+const DefaultsPage = lazy(() => import('./components/settings/DefaultsPage'));
+const AppearancePage = lazy(() => import('./components/settings/AppearancePage'));
+const AboutPage = lazy(() => import('./components/settings/AboutPage'));
+const Discover = lazy(() => import('./pages/Discover'));
+const ETFDashboard = lazy(() => import('./pages/ETFDashboard'));
+const CalendarDashboard = lazy(() => import('./pages/CalendarDashboard'));
+const AlertsDashboard = lazy(() => import('./pages/AlertsDashboard'));
+const PredictionMarkets = lazy(() => import('./pages/PredictionMarkets'));
+const Portfolio = lazy(() => import('./pages/Portfolio'));
+const FileEditor = lazy(() => import('./components/workspace/FileEditor'));
+const ViewPage = lazy(() => import('./pages/ViewPage'));
+const ViewsLayout = lazy(() => import('./pages/ViewsLayout'));
+const ViewsIndex = lazy(() => import('./pages/ViewsLayout').then(m => ({ default: m.ViewsIndex })));
+const ResearchIndex = lazy(() => import('./pages/ResearchIndex'));
+const ResearchViewer = lazy(() => import('./pages/ResearchViewer'));
+const Logs = lazy(() => import('./pages/Logs'));
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuthStore();

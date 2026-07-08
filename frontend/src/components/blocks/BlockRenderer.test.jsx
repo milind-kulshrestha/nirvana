@@ -8,6 +8,30 @@ vi.mock('@/components/CandlestickChart', () => ({
   default: ({ symbol }) => <div data-chart={symbol} />,
 }));
 
+// blockRegistry uses React.lazy() for MarkdownBlock and ChartBlock; renderToStaticMarkup
+// is synchronous so Suspense never resolves. Mock the registry with direct (non-lazy)
+// imports so the routing tests stay synchronous.
+vi.mock('./blockRegistry', async () => {
+  const [
+    { default: MarkdownBlock },
+    { default: MetricGridBlock },
+    { default: TableBlock },
+    { default: ChartBlock },
+    { default: QuoteCardBlock },
+    { default: ComputeBlock },
+  ] = await Promise.all([
+    import('./MarkdownBlock'),
+    import('./MetricGridBlock'),
+    import('./TableBlock'),
+    import('./ChartBlock'),
+    import('./QuoteCardBlock'),
+    import('./ComputeBlock'),
+  ]);
+  return {
+    default: { markdown: MarkdownBlock, metric_grid: MetricGridBlock, table: TableBlock, chart: ChartBlock, quote_card: QuoteCardBlock, compute: ComputeBlock },
+  };
+});
+
 import BlockRenderer from './BlockRenderer';
 
 const render = (block, resolved) =>
