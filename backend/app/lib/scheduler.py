@@ -154,6 +154,21 @@ def evaluate_alerts_job() -> None:
 # ---------------------------------------------------------------------------
 
 
+def refresh_prediction_markets_job() -> None:
+    """Snapshot prediction markets + scan for cross-platform arbitrage.
+
+    Thin scheduler shim around ``prediction_arbitrage.run_scheduled_refresh``
+    (which owns per-market error handling and swallows its own errors). Wrapped
+    again here so an import failure can't crash the scheduler thread.
+    """
+    try:
+        from app.lib import prediction_arbitrage
+
+        prediction_arbitrage.run_scheduled_refresh()
+    except Exception:
+        logger.exception("Scheduler: refresh_prediction_markets_job failed")
+
+
 def run_scheduled_scripts_job() -> None:
     """Run every persistent script whose interval schedule is due.
 
@@ -283,6 +298,20 @@ scheduler.add_job(
     ),
     id="evaluate_alerts",
     name="Evaluate armed price alerts",
+    replace_existing=True,
+)
+
+# Job 4b: hourly at :05, 24/7 — prediction markets don't keep NYSE hours.
+# Snapshots the top active markets and runs the cross-platform arbitrage scan
+# whose result the arbitrage_opportunity alert evaluator reads.
+scheduler.add_job(
+    refresh_prediction_markets_job,
+    CronTrigger(
+        minute=5,
+        timezone=ET,
+    ),
+    id="refresh_prediction_markets",
+    name="Refresh prediction markets + arbitrage scan",
     replace_existing=True,
 )
 

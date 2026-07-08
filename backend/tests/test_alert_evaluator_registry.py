@@ -124,10 +124,13 @@ def test_base_evaluator_param_schema_defaults_empty():
 def test_registry_describe_lists_conditions_with_schemas(registry):
     described = registry.describe()
     by_type = {d["condition_type"]: d for d in described}
-    assert set(by_type) == {"price_above", "price_below"}
+    assert set(by_type) == {"price_above", "price_below", "arbitrage_opportunity"}
     for d in described:
         assert isinstance(d["label"], str) and d["label"]
-        assert "threshold" in d["param_schema"]
+        assert d["param_schema"]
+    assert "threshold" in by_type["price_above"]["param_schema"]
+    assert "threshold" in by_type["price_below"]["param_schema"]
+    assert "min_profit_pct" in by_type["arbitrage_opportunity"]["param_schema"]
 
 
 def test_duplicate_registration_rejected():

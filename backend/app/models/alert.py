@@ -37,7 +37,8 @@ class Alert(Base):
         nullable=False,
         index=True,
     )
-    symbol = Column(String(20), nullable=False)
+    # 80 chars: fits prefixed prediction-market symbols (PM:<id> / KX:<ticker>).
+    symbol = Column(String(80), nullable=False)
     condition_type = Column(String(40), nullable=False)  # registry evaluator key
     params = Column(JSON, nullable=False, default=dict)
     repeat = Column(Boolean, nullable=False, default=False)
