@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   BookOpen,
   Bell,
+  TrendingUp,
 } from 'lucide-react';
 import { selectedClasses } from '../../lib/selectedState';
 
@@ -20,6 +21,7 @@ const NAV_ITEMS = [
   { label: 'ETF', path: '/etf', icon: PieChart },
   { label: 'Calendar', path: '/calendar', icon: CalendarDays },
   { label: 'Alerts', path: '/alerts', icon: Bell },
+  { label: 'Predictions', path: '/predictions', icon: TrendingUp },
   { label: 'Views', path: '/views', icon: LayoutDashboard },
   { label: 'Research', path: '/research', icon: BookOpen },
   { label: 'Discover', path: '/discover', icon: Compass },

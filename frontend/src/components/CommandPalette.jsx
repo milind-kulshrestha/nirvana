@@ -4,7 +4,7 @@ import useChatStore from '../stores/chatStore';
 import useCanvasStore from '../stores/canvasStore';
 import useLayoutStore from '../stores/layoutStore';
 import useKeyboardShortcuts from '../hooks/useKeyboardShortcuts';
-import { Search, MessageSquare, BarChart3, Compass, PieChart, Settings, Plus, StickyNote, Bot, ScrollText } from 'lucide-react';
+import { Search, MessageSquare, BarChart3, Compass, PieChart, Settings, Plus, StickyNote, Bot, ScrollText, TrendingUp } from 'lucide-react';
 
 const STATIC_ACTIONS = [
   { id: 'new-analysis', label: 'New Analysis', icon: Plus, category: 'Actions' },
@@ -13,6 +13,7 @@ const STATIC_ACTIONS = [
   { id: 'nav-watchlists', label: 'Go to Watchlists', icon: BarChart3, category: 'Navigate' },
   { id: 'nav-discover', label: 'Go to Discover', icon: Compass, category: 'Navigate' },
   { id: 'nav-etf', label: 'Go to ETF Dashboard', icon: PieChart, category: 'Navigate' },
+  { id: 'nav-predictions', label: 'Go to Prediction Markets', icon: TrendingUp, category: 'Navigate' },
   { id: 'nav-settings', label: 'Go to Settings', icon: Settings, category: 'Navigate' },
   { id: 'nav-logs', label: 'Go to Agent Logs', icon: ScrollText, category: 'Navigate' },
 ];
@@ -95,6 +96,9 @@ export default function CommandPalette() {
         break;
       case 'nav-etf':
         navigate('/etf');
+        break;
+      case 'nav-predictions':
+        navigate('/predictions');
         break;
       case 'nav-settings':
         navigate('/settings');
