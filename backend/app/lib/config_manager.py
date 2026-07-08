@@ -16,6 +16,9 @@ DEFAULT_CONFIG = {
     "tavily_api_key": "",
     "exa_api_key": "",
     "fred_api_key": "",
+    # Kalshi prediction markets — key ID + private key (inline PEM or file path).
+    "kalshi_api_key_id": "",
+    "kalshi_private_key_pem": "",
     "default_model": "anthropic/claude-sonnet-4-6",
     "refresh_interval_minutes": 15,
     "market_hours_only": True,
@@ -37,6 +40,8 @@ SECRET_KEYS = {
     "tavily_api_key",
     "exa_api_key",
     "fred_api_key",
+    "kalshi_api_key_id",
+    "kalshi_private_key_pem",
 }
 
 # Keys the app genuinely cannot function without — used by onboarding to

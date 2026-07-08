@@ -40,3 +40,4 @@ mcp>=1.0.0  # MCP client — stdio transport for external tool servers (#101)
 # Market data
 yfinance>=0.2.40
 scipy>=1.11.0
+cryptography>=42.0

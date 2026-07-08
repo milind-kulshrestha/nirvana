@@ -84,6 +84,18 @@ class Settings:
         )
 
     @property
+    def KALSHI_API_KEY_ID(self) -> str:
+        return os.getenv("KALSHI_API_KEY_ID") or _get_config_manager().get(
+            "kalshi_api_key_id", ""
+        )
+
+    @property
+    def KALSHI_PRIVATE_KEY_PEM(self) -> str:
+        return os.getenv("KALSHI_PRIVATE_KEY_PEM") or _get_config_manager().get(
+            "kalshi_private_key_pem", ""
+        )
+
+    @property
     def DEFAULT_MODEL(self) -> str:
         return os.getenv("DEFAULT_MODEL") or _get_config_manager().get(
             "default_model", "anthropic/claude-sonnet-4-6"
