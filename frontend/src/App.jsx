@@ -16,6 +16,7 @@ import Discover from './pages/Discover';
 import ETFDashboard from './pages/ETFDashboard';
 import CalendarDashboard from './pages/CalendarDashboard';
 import AlertsDashboard from './pages/AlertsDashboard';
+import PredictionMarkets from './pages/PredictionMarkets';
 import Portfolio from './pages/Portfolio';
 import Workspace from './pages/Workspace';
 import FileEditor from './components/workspace/FileEditor';
@@ -118,6 +119,7 @@ function App() {
           <Route path="etf" element={<ETFDashboard />} />
           <Route path="calendar" element={<CalendarDashboard />} />
           <Route path="alerts" element={<AlertsDashboard />} />
+          <Route path="predictions" element={<PredictionMarkets />} />
           <Route path="portfolio" element={<Portfolio />} />
           <Route path="settings" element={<Settings />}>
             <Route index element={<Navigate to="api-keys" replace />} />

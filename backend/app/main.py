@@ -13,6 +13,7 @@ from app.routes import calendar as calendar_routes
 from app.routes import alerts as alert_routes
 from app.routes import artifacts as artifact_routes
 from app.routes import briefing as briefing_routes
+from app.routes import prediction_markets as prediction_market_routes
 
 # Create FastAPI app
 app = FastAPI(
@@ -50,6 +51,11 @@ app.include_router(calendar_routes.router, prefix="/api/calendar", tags=["Calend
 app.include_router(alert_routes.router, prefix="/api/alerts", tags=["Alerts"])
 app.include_router(artifact_routes.router, prefix="/api/artifacts", tags=["Artifacts"])
 app.include_router(briefing_routes.router, prefix="/api/briefing", tags=["Briefing"])
+app.include_router(
+    prediction_market_routes.router,
+    prefix="/api/prediction-markets",
+    tags=["Prediction Markets"],
+)
 
 
 @app.on_event("startup")
