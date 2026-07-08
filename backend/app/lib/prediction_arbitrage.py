@@ -315,9 +315,17 @@ def run_scheduled_refresh(limit_per_platform: int = 100) -> None:
                 market_cache.append_prediction_snapshot(market)
             except Exception:
                 logger.debug(
-                    "Snapshot append failed for %s", market.get("market_id"), exc_info=True
+                    "Snapshot append failed for %s",
+                    market.get("market_id"),
+                    exc_info=True,
                 )
         result = run_arbitrage_scan(limit_per_platform=limit_per_platform)
         logger.info("prediction refresh: %s", result["message"])
+
+        # Prediction alerts evaluate here, 24/7 — the market-hours
+        # evaluate_alerts_job would leave them blind nights and weekends.
+        from app.lib.alerts import evaluation
+
+        evaluation.run_alert_evaluation(only_prediction=True)
     except Exception:
         logger.exception("run_scheduled_refresh failed")

@@ -124,6 +124,34 @@ class TestArbitrageEvaluator:
         assert events == []
 
 
+class TestOnlyPredictionFilter:
+    def test_skips_plain_symbols_evaluates_prediction_ones(self, db):
+        _alert(db, symbol="AAPL", params={"threshold": 100})
+        _alert(db, symbol="PM:512329", params={"threshold": 0.5})
+        _alert(
+            db,
+            symbol="ARBITRAGE",
+            condition_type="arbitrage_opportunity",
+            params={"min_profit_pct": 2.0},
+        )
+        quote_fn = MagicMock(return_value=_env(150.0))
+        prediction_fn = MagicMock(return_value=_env(0.65))
+        snapshot_fn = MagicMock(return_value={"best_profit_pct": 4.2})
+        events = evaluate_alerts(
+            db,
+            quote_fn=quote_fn,
+            prediction_quote_fn=prediction_fn,
+            arbitrage_snapshot_fn=snapshot_fn,
+            only_prediction=True,
+        )
+        assert {e["condition_type"] for e in events} == {
+            "price_above",
+            "arbitrage_opportunity",
+        }
+        assert len(events) == 2
+        quote_fn.assert_not_called()
+
+
 class TestSymbolCasePreservation:
     def test_prefixed_symbol_keeps_id_case(self, db):
         alert = create_alert(
@@ -217,3 +245,20 @@ class TestSchedulerJob:
             prediction_arbitrage.run_scheduled_refresh()
         assert mock_snap.call_count == len(markets)
         mock_scan.assert_called_once()
+
+    def test_job_evaluates_prediction_alerts_after_scan(self):
+        from app.lib import prediction_arbitrage
+
+        with (
+            patch(
+                "app.lib.prediction_arbitrage.prediction_markets.get_markets",
+                return_value={"data": [], "meta": {}},
+            ),
+            patch(
+                "app.lib.prediction_arbitrage.run_arbitrage_scan",
+                return_value={"opportunities": [], "message": "m"},
+            ),
+            patch("app.lib.alerts.evaluation.run_alert_evaluation") as mock_eval,
+        ):
+            prediction_arbitrage.run_scheduled_refresh()
+        mock_eval.assert_called_once_with(only_prediction=True)

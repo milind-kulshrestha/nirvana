@@ -65,6 +65,7 @@ def evaluate_alerts(
     emit=None,
     prediction_quote_fn=None,
     arbitrage_snapshot_fn=None,
+    only_prediction: bool = False,
 ) -> list[dict]:
     """Evaluate every armed alert against the latest price; return trigger events.
 
@@ -82,6 +83,9 @@ def evaluate_alerts(
         arbitrage_snapshot_fn: ``() -> {"best_profit_pct": float | None}`` for
             ``arbitrage_opportunity`` alerts (defaults to the latest persisted
             scan in DuckDB).
+        only_prediction: evaluate only prediction-scoped alerts (PM:/KX:
+            symbols + arbitrage_opportunity) — used by the 24/7 hourly job so
+            stock alerts stay on their market-hours schedule.
     """
     from app.models.alert import Alert
 
@@ -89,6 +93,13 @@ def evaluate_alerts(
     registry = registry or build_alert_registry()
 
     armed = db.query(Alert).filter(Alert.status == "armed").all()
+    if only_prediction:
+        armed = [
+            a
+            for a in armed
+            if a.condition_type == "arbitrage_opportunity"
+            or _is_prediction_symbol(a.symbol)
+        ]
     if not armed:
         return []
 
@@ -163,7 +174,7 @@ def evaluate_alerts(
     return events
 
 
-def run_alert_evaluation() -> None:
+def run_alert_evaluation(only_prediction: bool = False) -> None:
     """Scheduler entrypoint: evaluate alerts against live market data.
 
     Runs in the scheduler's thread pool. All failures are swallowed so a flaky
@@ -175,7 +186,9 @@ def run_alert_evaluation() -> None:
 
         db = SessionLocal()
         try:
-            events = evaluate_alerts(db, quote_fn=market_data.get_quote)
+            events = evaluate_alerts(
+                db, quote_fn=market_data.get_quote, only_prediction=only_prediction
+            )
             if events:
                 logger.info("Alert eval: %d alert(s) triggered", len(events))
         finally:
