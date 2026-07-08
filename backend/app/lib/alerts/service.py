@@ -71,9 +71,17 @@ def create_alert(
     evaluator = registry.resolve(condition_type)  # UnknownConditionError if absent
     evaluator.validate(params)  # ValueError on malformed params
 
+    # Prediction-market symbols (PM:<id> / KX:<ticker>) keep the ID's case —
+    # Polymarket IDs are case-sensitive. Only the prefix is normalized.
+    prefix, sep, rest = symbol.partition(":")
+    if sep and prefix.upper() in ("PM", "KX"):
+        normalized_symbol = f"{prefix.upper()}:{rest}"
+    else:
+        normalized_symbol = symbol.upper()
+
     alert = Alert(
         user_id=user_id,
-        symbol=symbol.upper(),
+        symbol=normalized_symbol,
         condition_type=condition_type,
         params=params,
         repeat=repeat,

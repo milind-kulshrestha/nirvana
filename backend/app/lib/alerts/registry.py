@@ -94,9 +94,14 @@ class EvaluatorRegistry:
 
 def build_alert_registry() -> EvaluatorRegistry:
     """Build the registry with the MVP built-in evaluators registered."""
-    from app.lib.alerts.evaluators import PriceAboveEvaluator, PriceBelowEvaluator
+    from app.lib.alerts.evaluators import (
+        ArbitrageOpportunityEvaluator,
+        PriceAboveEvaluator,
+        PriceBelowEvaluator,
+    )
 
     registry = EvaluatorRegistry()
     registry.register(PriceAboveEvaluator())
     registry.register(PriceBelowEvaluator())
+    registry.register(ArbitrageOpportunityEvaluator())
     return registry

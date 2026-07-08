@@ -40,6 +40,21 @@ def _build_event(alert, price: float, when: datetime) -> dict:
     }
 
 
+def _is_prediction_symbol(symbol: str) -> bool:
+    return symbol[:3].upper() in ("PM:", "KX:")
+
+
+def _default_arbitrage_snapshot() -> dict:
+    """Snapshot from the latest persisted arbitrage scan (None = no scan data)."""
+    from app.lib import market_cache
+
+    rows = market_cache.get_latest_arbitrage_scan()
+    best = max(
+        (r["profit_pct"] for r in rows if r.get("profit_pct") is not None), default=None
+    )
+    return {"best_profit_pct": best}
+
+
 def evaluate_alerts(
     db,
     *,
@@ -48,6 +63,8 @@ def evaluate_alerts(
     cooldown: timedelta = REPEAT_COOLDOWN,
     registry: EvaluatorRegistry | None = None,
     emit=None,
+    prediction_quote_fn=None,
+    arbitrage_snapshot_fn=None,
 ) -> list[dict]:
     """Evaluate every armed alert against the latest price; return trigger events.
 
@@ -58,6 +75,13 @@ def evaluate_alerts(
         cooldown: minimum gap between repeat-alert fires.
         registry: evaluator registry (defaults to the MVP built-in registry).
         emit: optional callback invoked with each trigger event dict.
+        prediction_quote_fn: ``"PM:<id>" | "KX:<ticker>" -> envelope`` for
+            prediction-market symbols (defaults to
+            ``prediction_markets.get_market_price``). Prefixed IDs are
+            case-sensitive and never upper-cased.
+        arbitrage_snapshot_fn: ``() -> {"best_profit_pct": float | None}`` for
+            ``arbitrage_opportunity`` alerts (defaults to the latest persisted
+            scan in DuckDB).
     """
     from app.models.alert import Alert
 
@@ -68,27 +92,48 @@ def evaluate_alerts(
     if not armed:
         return []
 
+    if prediction_quote_fn is None:
+        from app.lib import prediction_markets
+
+        prediction_quote_fn = prediction_markets.get_market_price
+    if arbitrage_snapshot_fn is None:
+        arbitrage_snapshot_fn = _default_arbitrage_snapshot
+
     # Fetch each distinct symbol's price once per run.
     price_cache: dict[str, float | None] = {}
+    arbitrage_snapshot: dict | None = None
 
     def price_for(symbol: str) -> float | None:
-        key = symbol.upper()
+        # Prediction-market IDs are case-sensitive; only stock tickers upper-case.
+        if _is_prediction_symbol(symbol):
+            key = symbol
+            fetch = prediction_quote_fn
+        else:
+            key = symbol.upper()
+            fetch = quote_fn
         if key not in price_cache:
-            env = quote_fn(key)
+            env = fetch(key)
             data = env.get("data") if env else None
             price_cache[key] = data.get("price") if data else None
         return price_cache[key]
 
     events: list[dict] = []
     for alert in armed:
-        price = price_for(alert.symbol)
-        if price is None:
-            logger.warning("Alert eval: no price for %s, skipping", alert.symbol)
-            continue
+        if alert.condition_type == "arbitrage_opportunity":
+            if arbitrage_snapshot is None:
+                arbitrage_snapshot = arbitrage_snapshot_fn()
+            snapshot = arbitrage_snapshot
+            price = snapshot.get("best_profit_pct") or 0.0
+        else:
+            price = price_for(alert.symbol)
+            if price is None:
+                logger.warning("Alert eval: no price for %s, skipping", alert.symbol)
+                continue
+            snapshot = {"price": price}
 
         try:
             tripped = registry.evaluate(
-                alert.condition_type, alert.params or {}, {"price": price}
+                alert.condition_type, alert.params or {}, snapshot
             )
         except Exception:
             logger.warning(

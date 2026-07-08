@@ -298,3 +298,26 @@ def run_arbitrage_scan(
             f"markets; {len(pairs)} matched pairs; {len(opportunities)} opportunities."
         ),
     }
+
+
+def run_scheduled_refresh(limit_per_platform: int = 100) -> None:
+    """Hourly scheduler body: snapshot active markets, then scan for arbitrage.
+
+    Snapshots feed the ``prediction_market_snapshots`` time series (queryable
+    via the agent's query_market_data tool); the scan persists for the
+    frontend and the ``arbitrage_opportunity`` alert evaluator. Owns its own
+    error handling; the scheduler shim wraps import failures only.
+    """
+    try:
+        env = prediction_markets.get_markets(limit=limit_per_platform)
+        for market in env["data"] or []:
+            try:
+                market_cache.append_prediction_snapshot(market)
+            except Exception:
+                logger.debug(
+                    "Snapshot append failed for %s", market.get("market_id"), exc_info=True
+                )
+        result = run_arbitrage_scan(limit_per_platform=limit_per_platform)
+        logger.info("prediction refresh: %s", result["message"])
+    except Exception:
+        logger.exception("run_scheduled_refresh failed")
