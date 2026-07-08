@@ -6,6 +6,7 @@ Covers:
   - Updated user prefs (ai_memory_enabled) via PUT /api/auth/me.
   - Memory: DELETE /api/memory/facts clears the whole user's facts.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -171,8 +172,15 @@ def test_delete_all_facts_clears_user_scope(client, db_session, test_user):
 
     db_session.add_all(
         [
-            MemoryFact(user_id=test_user.id, fact_type="pref", content="dark mode", confidence=0.9),
-            MemoryFact(user_id=test_user.id, fact_type="pref", content="terse", confidence=0.8),
+            MemoryFact(
+                user_id=test_user.id,
+                fact_type="pref",
+                content="dark mode",
+                confidence=0.9,
+            ),
+            MemoryFact(
+                user_id=test_user.id, fact_type="pref", content="terse", confidence=0.8
+            ),
         ]
     )
     db_session.commit()
@@ -196,3 +204,29 @@ def test_status_reports_only_anthropic_as_required(tmp_home, client):
     body = resp.json()
     # With a brand-new config, only anthropic should be flagged missing.
     assert body["missing_keys"] == ["anthropic_api_key"]
+
+
+# ---------------------------------------------------------------------------
+# Kalshi credentials (#143) — key-ID + PEM persist and come back masked
+# ---------------------------------------------------------------------------
+
+
+def test_kalshi_credentials_persist_masked(tmp_home, client):
+    from app.lib.config_manager import config_manager
+
+    # Build a PEM-shaped multiline string at runtime (no key-block literal in source).
+    marker = "-" * 5
+    body_line = "MHcCAQEEfake"
+    pem = f"{marker}BEGIN EC PRIVATE KEY{marker}\n{body_line}\n{marker}END EC PRIVATE KEY{marker}"
+    resp = client.put(
+        "/api/settings",
+        json={"kalshi_api_key_id": "abcd-1234", "kalshi_private_key_pem": pem},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    # Both are secret keys → returned masked, never echoed in the clear.
+    assert body["kalshi_api_key_id"] != "abcd-1234"
+    assert body_line not in body["kalshi_private_key_pem"]
+    # ...but the real values are what got persisted.
+    assert config_manager.get("kalshi_api_key_id") == "abcd-1234"
+    assert config_manager.get("kalshi_private_key_pem") == pem

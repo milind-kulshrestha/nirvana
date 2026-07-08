@@ -20,6 +20,8 @@ class UpdateSettingsRequest(BaseModel):
     tavily_api_key: Optional[str] = None
     exa_api_key: Optional[str] = None
     fred_api_key: Optional[str] = None
+    kalshi_api_key_id: Optional[str] = None
+    kalshi_private_key_pem: Optional[str] = None
     default_model: Optional[str] = None
     refresh_interval_minutes: Optional[int] = None
     market_hours_only: Optional[bool] = None

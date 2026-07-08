@@ -69,6 +69,10 @@ const PROVIDERS = [
   },
 ];
 
+// Kalshi needs two credentials: an API key-ID and an RSA/EC private key (PEM).
+// Both are masked secrets; the PEM is paste-only (multiline text, no file path).
+const KALSHI_FIELDS = ['kalshi_api_key_id', 'kalshi_private_key_pem'];
+
 export default function ApiKeysPage() {
   const [masked, setMasked] = useState({});
   const [drafts, setDrafts] = useState({});
@@ -84,6 +88,7 @@ export default function ApiKeysPage() {
       .then((data) => {
         const m = {};
         for (const p of PROVIDERS) m[p.field] = data[p.field] || '';
+        for (const f of KALSHI_FIELDS) m[f] = data[f] || '';
         setMasked(m);
       })
       .catch(() => {})
@@ -111,6 +116,7 @@ export default function ApiKeysPage() {
         const data = await res.json();
         const m = {};
         for (const p of PROVIDERS) m[p.field] = data[p.field] || '';
+        for (const f of KALSHI_FIELDS) m[f] = data[f] || '';
         setMasked(m);
         setDrafts({});
         setSaved(true);
@@ -221,6 +227,71 @@ export default function ApiKeysPage() {
             </div>
           </div>
         ))}
+
+        <Separator className="mb-6" />
+
+        {/* Kalshi prediction-market credentials (#143): key-ID + PEM private key. */}
+        <div className="space-y-4">
+          <div>
+            <Label className="text-base">Kalshi (prediction markets)</Label>
+            <p className="text-xs text-muted-foreground mt-1">
+              Enables live Kalshi data and cross-platform arbitrage. Create an
+              API key at{' '}
+              <a
+                href="https://kalshi.com/account/api"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline"
+              >
+                kalshi.com/account/api
+              </a>
+              .
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="kalshi_api_key_id">API Key ID</Label>
+            {masked.kalshi_api_key_id && (
+              <p className="text-xs text-muted-foreground">
+                Current: <code className="bg-muted px-1 py-0.5 rounded text-xs">{masked.kalshi_api_key_id}</code>
+              </p>
+            )}
+            <div className="relative">
+              <Input
+                id="kalshi_api_key_id"
+                type={reveal.kalshi_api_key_id ? 'text' : 'password'}
+                placeholder="e.g. 1a2b3c4d-…"
+                value={drafts.kalshi_api_key_id || ''}
+                onChange={(e) => setDraft('kalshi_api_key_id', e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => setReveal((r) => ({ ...r, kalshi_api_key_id: !r.kalshi_api_key_id }))}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label={reveal.kalshi_api_key_id ? 'Hide key' : 'Show key'}
+              >
+                {reveal.kalshi_api_key_id ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="kalshi_private_key_pem">Private Key (PEM)</Label>
+            {masked.kalshi_private_key_pem && (
+              <p className="text-xs text-muted-foreground">
+                Current: <code className="bg-muted px-1 py-0.5 rounded text-xs">configured</code>
+              </p>
+            )}
+            <textarea
+              id="kalshi_private_key_pem"
+              rows={5}
+              placeholder="Paste the full PEM contents, including the BEGIN/END lines"
+              value={drafts.kalshi_private_key_pem || ''}
+              onChange={(e) => setDraft('kalshi_private_key_pem', e.target.value)}
+              className="w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+        </div>
 
         <div className="flex items-center justify-end gap-3 pt-2">
           {saved && (
