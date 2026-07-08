@@ -136,6 +136,29 @@ def _init_tables(conn: duckdb.DuckDBPyConnection) -> None:
         )
     """)
 
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS arbitrage_opportunities (
+            scan_id                VARCHAR NOT NULL,
+            detected_at            TIMESTAMP NOT NULL,
+            buy_platform           VARCHAR NOT NULL,
+            sell_platform          VARCHAR NOT NULL,
+            buy_market_id          VARCHAR NOT NULL,
+            sell_market_id         VARCHAR NOT NULL,
+            buy_question           VARCHAR,
+            sell_question          VARCHAR,
+            buy_price              DOUBLE,
+            sell_price             DOUBLE,
+            profit_pct             DOUBLE,
+            max_size_usd           DOUBLE,
+            liquidity_score        DOUBLE,
+            spread_quality         DOUBLE,
+            match_similarity       DOUBLE,
+            annualized_return_pct  DOUBLE,
+            risk_adjusted_score    DOUBLE,
+            is_actionable          BOOLEAN
+        )
+    """)
+
     # ----- v2 schema: add `source` column to provider-backed tables. ----------
     # `source` carries provider provenance (e.g. 'yfinance', 'sec_edgar').
     # v1 chains are 1-deep so the column is informational; future multi-provider
@@ -622,3 +645,85 @@ def append_prediction_snapshot(market: dict[str, Any]) -> None:
             market.get("liquidity"),
         ],
     )
+
+
+def record_arbitrage_scan(opportunities: list[dict[str, Any]]) -> None:
+    """Append one scan's opportunity rows, tagged with a shared scan_id."""
+    conn = _get_connection()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    scan_id = now.isoformat()
+    # Even an empty scan writes its marker row-set boundary implicitly:
+    # get_latest_arbitrage_scan returns [] when the newest scan had no rows.
+    if not opportunities:
+        conn.execute(
+            """
+            INSERT INTO arbitrage_opportunities (scan_id, detected_at, buy_platform,
+                sell_platform, buy_market_id, sell_market_id, is_actionable)
+            VALUES (?, ?, '', '', '', '', FALSE)
+            """,
+            [scan_id, now],
+        )
+        return
+    for opp in opportunities:
+        conn.execute(
+            """
+            INSERT INTO arbitrage_opportunities (
+                scan_id, detected_at, buy_platform, sell_platform,
+                buy_market_id, sell_market_id, buy_question, sell_question,
+                buy_price, sell_price, profit_pct, max_size_usd,
+                liquidity_score, spread_quality, match_similarity,
+                annualized_return_pct, risk_adjusted_score, is_actionable
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                scan_id,
+                now,
+                opp["buy_platform"],
+                opp["sell_platform"],
+                opp["buy_market_id"],
+                opp["sell_market_id"],
+                opp.get("buy_question"),
+                opp.get("sell_question"),
+                opp.get("buy_price"),
+                opp.get("sell_price"),
+                opp.get("profit_pct"),
+                opp.get("max_size_usd"),
+                opp.get("liquidity_score"),
+                opp.get("spread_quality"),
+                opp.get("match_similarity"),
+                opp.get("annualized_return_pct"),
+                opp.get("risk_adjusted_score"),
+                opp.get("is_actionable", False),
+            ],
+        )
+
+
+def get_latest_arbitrage_scan() -> list[dict[str, Any]]:
+    """Return the most recent scan's opportunity rows (empty scan -> [])."""
+    conn = _get_connection()
+    latest = conn.execute(
+        "SELECT MAX(scan_id) FROM arbitrage_opportunities"
+    ).fetchone()
+    if latest is None or latest[0] is None:
+        return []
+    rows = conn.execute(
+        """
+        SELECT scan_id, detected_at, buy_platform, sell_platform, buy_market_id,
+               sell_market_id, buy_question, sell_question, buy_price, sell_price,
+               profit_pct, max_size_usd, liquidity_score, spread_quality,
+               match_similarity, annualized_return_pct, risk_adjusted_score,
+               is_actionable
+        FROM arbitrage_opportunities
+        WHERE scan_id = ? AND buy_platform != ''
+        ORDER BY profit_pct DESC
+        """,
+        [latest[0]],
+    ).fetchall()
+    columns = [
+        "scan_id", "detected_at", "buy_platform", "sell_platform", "buy_market_id",
+        "sell_market_id", "buy_question", "sell_question", "buy_price", "sell_price",
+        "profit_pct", "max_size_usd", "liquidity_score", "spread_quality",
+        "match_similarity", "annualized_return_pct", "risk_adjusted_score",
+        "is_actionable",
+    ]
+    return [dict(zip(columns, row)) for row in rows]
