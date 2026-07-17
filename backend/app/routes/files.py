@@ -266,6 +266,47 @@ async def read_research_by_symbol(
     return doc.to_dict()
 
 
+@router.post("/views/{slug}/run")
+async def run_view_workflow_endpoint(
+    slug: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Start a view's scheduled workflow as a headless agent run (async).
+
+    404 if the view has no ``workflow``; 409 if a run is already in progress.
+    """
+    from app.lib import views_runner
+
+    try:
+        run = views_runner.start_view_run(slug)
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except views_runner.NoWorkflowError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except views_runner.RunInProgressError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    # The run may already be racing to completion in its thread; the POST
+    # contract is simply that a run was started — poll the status endpoint.
+    return {"status": "started", "run_id": run.run_id}
+
+
+@router.get("/views/{slug}/run/{run_id}")
+async def get_view_run_status(
+    slug: str,
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Poll a view run's status (``started | completed | failed``)."""
+    from app.lib import views_runner
+
+    run = views_runner.get_run(run_id)
+    if run is None or run.slug != slug:
+        raise HTTPException(status_code=404, detail=f"run {run_id!r} not found")
+    return run.to_dict()
+
+
 @router.get("/{kind}")
 async def list_files(
     kind: str,

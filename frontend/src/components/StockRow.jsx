@@ -1,12 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useAISerializable } from '../hooks/useAISerializable';
 import SendToAIButton from './SendToAIButton';
-import CandlestickChart from './CandlestickChart';
 import PerformanceTiles from './PerformanceTiles';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import InsiderTrades from './InsiderTrades';
 import Fundamentals from './Fundamentals';
-import Earnings from './Earnings';
+
+const CandlestickChart = lazy(() => import('./CandlestickChart'));
+const Earnings = lazy(() => import('./Earnings'));
 import { API_BASE } from '../config';
 import { fmtCurrency, fmtPct, fmtDelta } from '../lib/format';
 
@@ -248,10 +249,12 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
                   <div className="text-muted-foreground">Loading chart data...</div>
                 </div>
               ) : (
-                <CandlestickChart
-                  symbol={item.symbol}
-                  ohlcv={expandedData?.ohlcv || []}
-                />
+                <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="text-muted-foreground">Loading chart...</div></div>}>
+                  <CandlestickChart
+                    symbol={item.symbol}
+                    ohlcv={expandedData?.ohlcv || []}
+                  />
+                </Suspense>
               )}
             </TabsContent>
 
@@ -271,7 +274,9 @@ export default function StockRow({ item, onRemove, onToggle, isExpanded }) {
                   <div className="text-muted-foreground">Loading earnings...</div>
                 </div>
               ) : (
-                <Earnings data={tabData.earnings} symbol={item.symbol} />
+                <Suspense fallback={<div className="flex items-center justify-center h-32"><div className="text-muted-foreground">Loading earnings...</div></div>}>
+                  <Earnings data={tabData.earnings} symbol={item.symbol} />
+                </Suspense>
               )}
             </TabsContent>
 

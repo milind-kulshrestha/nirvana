@@ -1,0 +1,141 @@
+"""Tests for the view-workflow runner (epic #86, issue #152).
+
+A view with a ``workflow`` block can be re-run headlessly: the runner rebuilds
+the same agent a user would pick interactively (persona + skills + rules) and
+drives one ``InvestmentAgent`` turn. The agent turn is faked (no LiteLLM); what
+is under test is that the synthetic Conversation carries the workflow's persona
+selectors, and that run statuses transition correctly.
+"""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+
+@pytest.fixture(autouse=True)
+def tmp_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    from app.lib.files import base
+
+    monkeypatch.setattr(base, "NIRVANA_ROOT", tmp_path / ".nirvana")
+    (tmp_path / ".nirvana").mkdir()
+
+    from app.lib.files import views
+
+    views._cache.clear()
+    views._cache_loaded = False
+    views._cache_fingerprint = (0.0, 0)
+    yield tmp_path
+
+
+@pytest.fixture
+def db():
+    from app.database import Base
+    from app.models.user import User
+
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}
+    )
+    Base.metadata.create_all(bind=engine)
+    session = sessionmaker(bind=engine)()
+    session.add(User(id=1, email="local@nirvana.app", password_hash="x"))
+    session.commit()
+    yield session
+    session.close()
+
+
+class FakeAgent:
+    """Stands in for InvestmentAgent; streams one canned 'done' event."""
+
+    instances: list = []
+    events: list = [{"type": "done", "content": "Ran the workflow.", "usage": {}}]
+
+    def __init__(self, user_id, db, conversation_id=None, model=None, config=None):
+        self.conversation_id = conversation_id
+        self.config = config
+        FakeAgent.instances.append(self)
+
+    async def stream_response(self, messages, resume_context=None):
+        for event in FakeAgent.events:
+            yield event
+
+
+@pytest.fixture
+def patched(monkeypatch):
+    import app.lib.views_runner as runner
+
+    FakeAgent.instances = []
+    FakeAgent.events = [{"type": "done", "content": "Ran the workflow.", "usage": {}}]
+    monkeypatch.setattr(runner, "InvestmentAgent", FakeAgent)
+    return runner
+
+
+def _save_view_with_workflow(**wf_overrides):
+    from app.lib.files import views
+
+    workflow = {
+        "prompt": "Weekly macro summary.",
+        "model": "anthropic/claude-sonnet-4-6",
+        "agent_slug": "macro-strategist",
+        "skill_slugs": ["yield-curve-read"],
+        "custom_instruction_slugs": ["no-hype"],
+    }
+    workflow.update(wf_overrides)
+    views.save_view(
+        "macro",
+        {
+            "title": "Macro",
+            "blocks": [{"kind": "markdown", "content": "## Macro"}],
+            "workflow": workflow,
+        },
+    )
+
+
+def test_run_view_workflow_sets_persona_selectors_on_conversation(db, patched):
+    from app.models.conversation import Conversation
+
+    _save_view_with_workflow()
+
+    result = patched.run_view_workflow("macro", db=db)
+
+    assert result.status == "completed"
+    conv = db.query(Conversation).one()
+    assert conv.agent_slug == "macro-strategist"
+    assert conv.skill_slugs == ["yield-curve-read"]
+    assert conv.custom_instruction_slugs == ["no-hype"]
+    assert conv.model == "anthropic/claude-sonnet-4-6"
+
+
+def test_run_view_workflow_uses_prompt_as_user_message(db, patched):
+    from app.models.message import Message
+
+    _save_view_with_workflow(prompt="Do the weekly macro thing.")
+
+    patched.run_view_workflow("macro", db=db)
+
+    user_msg = db.query(Message).filter(Message.role == "user").one()
+    assert user_msg.content == "Do the weekly macro thing."
+
+
+def test_run_view_workflow_marks_failed_on_agent_error(db, patched):
+    _save_view_with_workflow()
+    FakeAgent.events = [{"type": "error", "message": "boom"}]
+
+    result = patched.run_view_workflow("macro", db=db)
+
+    assert result.status == "failed"
+    assert "boom" in result.error
+
+
+def test_run_view_workflow_no_workflow_raises(db, patched):
+    from app.lib.files import views
+
+    views.save_view(
+        "plain", {"title": "Plain", "blocks": [{"kind": "markdown", "content": "hi"}]}
+    )
+
+    with pytest.raises(patched.NoWorkflowError):
+        patched.run_view_workflow("plain", db=db)

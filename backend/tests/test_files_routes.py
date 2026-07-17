@@ -252,3 +252,90 @@ def test_views_invalid_block_returns_422(client):
 def test_views_raw_invalid_json_returns_422(client):
     resp = client.post("/api/files/views/bad/raw", json={"text": "{nope"})
     assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# view workflow run endpoints (epic #86, issue #152)
+# ---------------------------------------------------------------------------
+
+WORKFLOW_VIEW = dict(
+    VIEW_PAYLOAD,
+    workflow={"prompt": "Refresh the semis margin view.", "agent_slug": "general"},
+)
+
+
+@pytest.fixture(autouse=True)
+def _clear_run_registry():
+    import app.lib.views_runner as runner
+
+    runner._runs.clear()
+    yield
+    runner._runs.clear()
+
+
+def test_run_missing_workflow_returns_404(client):
+    client.post("/api/files/views/plain", json={"payload": VIEW_PAYLOAD})
+    resp = client.post("/api/files/views/plain/run")
+    assert resp.status_code == 404
+
+
+def test_run_unknown_view_returns_404(client):
+    resp = client.post("/api/files/views/ghost/run")
+    assert resp.status_code == 404
+
+
+def test_run_starts_and_status_reflects(client, monkeypatch):
+    import time
+    from datetime import datetime
+
+    import app.lib.views_runner as runner
+
+    def fake(slug, *, run_id=None, db=None):
+        return runner.RunResult(
+            run_id=run_id,
+            slug=slug,
+            status="completed",
+            started_at=datetime.utcnow(),
+            completed_at=datetime.utcnow(),
+        )
+
+    monkeypatch.setattr(runner, "run_view_workflow", fake)
+    client.post("/api/files/views/semis", json={"payload": WORKFLOW_VIEW})
+
+    resp = client.post("/api/files/views/semis/run")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "started"
+    run_id = body["run_id"]
+
+    status = None
+    for _ in range(100):
+        status = client.get(f"/api/files/views/semis/run/{run_id}").json()
+        if status["status"] != "started":
+            break
+        time.sleep(0.02)
+    assert status["status"] == "completed"
+    assert status["slug"] == "semis"
+    assert status["completed_at"] is not None
+
+
+def test_run_conflict_returns_409(client):
+    from datetime import datetime
+
+    import app.lib.views_runner as runner
+
+    client.post("/api/files/views/semis", json={"payload": WORKFLOW_VIEW})
+    runner._runs["existing"] = runner.RunResult(
+        run_id="existing",
+        slug="semis",
+        status="started",
+        started_at=datetime.utcnow(),
+    )
+
+    resp = client.post("/api/files/views/semis/run")
+    assert resp.status_code == 409
+
+
+def test_run_status_unknown_run_id_returns_404(client):
+    resp = client.get("/api/files/views/semis/run/nope")
+    assert resp.status_code == 404

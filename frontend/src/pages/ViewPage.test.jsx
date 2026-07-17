@@ -8,6 +8,29 @@ vi.mock('@/components/CandlestickChart', () => ({
   default: ({ symbol }) => <div data-chart={symbol} />,
 }));
 
+// blockRegistry uses React.lazy() for MarkdownBlock and ChartBlock; use
+// synchronous imports here so act()-based rendering resolves without Suspense.
+vi.mock('@/components/blocks/blockRegistry', async () => {
+  const [
+    { default: MarkdownBlock },
+    { default: MetricGridBlock },
+    { default: TableBlock },
+    { default: ChartBlock },
+    { default: QuoteCardBlock },
+    { default: ComputeBlock },
+  ] = await Promise.all([
+    import('@/components/blocks/MarkdownBlock'),
+    import('@/components/blocks/MetricGridBlock'),
+    import('@/components/blocks/TableBlock'),
+    import('@/components/blocks/ChartBlock'),
+    import('@/components/blocks/QuoteCardBlock'),
+    import('@/components/blocks/ComputeBlock'),
+  ]);
+  return {
+    default: { markdown: MarkdownBlock, metric_grid: MetricGridBlock, table: TableBlock, chart: ChartBlock, quote_card: QuoteCardBlock, compute: ComputeBlock },
+  };
+});
+
 import ViewPage from './ViewPage';
 import {
   alignResolved,

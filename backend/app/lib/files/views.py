@@ -86,6 +86,7 @@ class View:
     schema_version: int
     path: Path
     raw: dict[str, Any]
+    workflow: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -97,6 +98,7 @@ class View:
             "subjects": list(self.subjects),
             "blocks": [dict(b) for b in self.blocks],
             "schema_version": self.schema_version,
+            "workflow": dict(self.workflow) if self.workflow else None,
         }
 
     def summary(self) -> dict[str, Any]:
@@ -177,6 +179,43 @@ def _validate_block(slug: str, i: int, block: Any) -> None:
                 raise FrontmatterError(f"{where}: {err}")
 
 
+# A workflow makes a view re-runnable: a headless agent turn that carries the
+# same persona selectors a user would pick interactively (epic #86, #152). The
+# selectors mirror Conversation columns so views_runner can rebuild the agent.
+_WORKFLOW_STR_FIELDS = ("schedule", "model", "agent_slug")
+_WORKFLOW_LIST_FIELDS = ("skill_slugs", "custom_instruction_slugs")
+_WORKFLOW_KEYS = {"prompt", *_WORKFLOW_STR_FIELDS, *_WORKFLOW_LIST_FIELDS}
+
+
+def _validate_workflow(slug: str, wf: Any) -> None:
+    where = f"view '{slug}': 'workflow'"
+    if not isinstance(wf, dict):
+        raise FrontmatterError(f"{where} must be an object")
+
+    unknown = set(wf) - _WORKFLOW_KEYS
+    if unknown:
+        raise FrontmatterError(
+            f"{where}: unknown keys {sorted(unknown)}; "
+            f"valid keys: {', '.join(sorted(_WORKFLOW_KEYS))}"
+        )
+
+    prompt = wf.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise FrontmatterError(f"{where}: 'prompt' is required (non-empty string)")
+
+    for key in _WORKFLOW_STR_FIELDS:
+        value = wf.get(key)
+        if value is not None and not isinstance(value, str):
+            raise FrontmatterError(f"{where}: '{key}' must be a string")
+
+    for key in _WORKFLOW_LIST_FIELDS:
+        value = wf.get(key)
+        if value is not None and (
+            not isinstance(value, list) or not all(isinstance(s, str) for s in value)
+        ):
+            raise FrontmatterError(f"{where}: '{key}' must be a list of strings")
+
+
 def _validate_payload(slug: str, data: Any) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise FrontmatterError(f"view '{slug}' must be a JSON object")
@@ -205,6 +244,10 @@ def _validate_payload(slug: str, data: Any) -> dict[str, Any]:
         raise FrontmatterError(f"view '{slug}': 'blocks' must be a list")
     for i, block in enumerate(blocks):
         _validate_block(slug, i, block)
+
+    workflow = data.get("workflow")
+    if workflow is not None:
+        _validate_workflow(slug, workflow)
 
     return data
 
@@ -238,6 +281,7 @@ def _build(slug: str, path: Path, data: dict[str, Any]) -> View:
         schema_version=int(data.get("schema_version", SCHEMA_VERSION)),
         path=path,
         raw=dict(data),
+        workflow=dict(data["workflow"]) if data.get("workflow") else None,
     )
 
 

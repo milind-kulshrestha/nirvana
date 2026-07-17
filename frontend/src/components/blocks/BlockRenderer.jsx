@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import blockRegistry from './blockRegistry';
 import RawCollapsible from './RawCollapsible';
 import ErrorBoundary from './ErrorBoundary';
@@ -21,7 +22,9 @@ export default function BlockRenderer({ block, resolved }) {
     <ErrorBoundary
       fallback={<RawCollapsible value={block} label="block failed to render" />}
     >
-      <Renderer block={block} resolved={resolved} />
+      <Suspense fallback={null}>
+        <Renderer block={block} resolved={resolved} />
+      </Suspense>
     </ErrorBoundary>
   );
 }

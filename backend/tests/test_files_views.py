@@ -243,6 +243,99 @@ def test_compute_block_accepted_but_inert():
 
 
 # ---------------------------------------------------------------------------
+# workflow field (scheduled agentic runs — epic #86, issue #152)
+# ---------------------------------------------------------------------------
+
+
+def _workflow(**overrides):
+    wf = {
+        "prompt": "Weekly macro summary: Fed speakers, CPI/PCE, Treasury auctions.",
+        "schedule": "0 6 * * 1",
+        "model": "anthropic/claude-sonnet-4-6",
+        "agent_slug": "macro-strategist",
+        "skill_slugs": ["yield-curve-read"],
+        "custom_instruction_slugs": ["no-hype"],
+    }
+    wf.update(overrides)
+    return wf
+
+
+def test_workflow_round_trips_and_exposed_in_to_dict():
+    from app.lib.files import views
+
+    saved = views.save_view("macro", _view(workflow=_workflow()))
+
+    assert saved.workflow == _workflow()
+    assert saved.to_dict()["workflow"] == _workflow()
+
+
+def test_workflow_optional():
+    """A view without a workflow stays valid; to_dict carries workflow=None."""
+    from app.lib.files import views
+
+    saved = views.save_view("v", _view())
+
+    assert saved.workflow is None
+    assert saved.to_dict()["workflow"] is None
+
+
+def test_workflow_prompt_only_is_valid():
+    from app.lib.files import views
+
+    saved = views.save_view("v", _view(workflow={"prompt": "Do the thing."}))
+
+    assert saved.workflow == {"prompt": "Do the thing."}
+
+
+def test_workflow_requires_prompt():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="prompt"):
+        views.save_view("v", _view(workflow={"schedule": "0 6 * * 1"}))
+
+
+def test_workflow_prompt_must_be_nonempty_string():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="prompt"):
+        views.save_view("v", _view(workflow={"prompt": "   "}))
+
+
+def test_workflow_skill_slugs_must_be_string_list():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="skill_slugs"):
+        views.save_view("v", _view(workflow=_workflow(skill_slugs="yield-curve-read")))
+
+
+def test_workflow_model_must_be_string():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="model"):
+        views.save_view("v", _view(workflow=_workflow(model=42)))
+
+
+def test_workflow_rejects_unknown_keys():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="unknown"):
+        views.save_view("v", _view(workflow=_workflow(bogus="nope")))
+
+
+def test_workflow_must_be_object():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="workflow"):
+        views.save_view("v", _view(workflow="just a string"))
+
+
+# ---------------------------------------------------------------------------
 # binding-slot spec
 # ---------------------------------------------------------------------------
 
