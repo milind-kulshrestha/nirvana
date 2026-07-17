@@ -1,0 +1,313 @@
+"""View-workflow runner — a headless agent turn driven by a view's ``workflow``
+block (epic #86, issue #152).
+
+A view (or, later, any prose/briefing target) can declare a ``workflow`` object
+carrying the same persona selectors a user picks interactively — ``agent_slug``,
+``skill_slugs``, ``custom_instruction_slugs``, ``model``. :func:`run_view_workflow`
+rebuilds that agent by writing those selectors onto a synthetic ``Conversation``
+row (which ``compose_system_prompt`` reads to assemble the prompt), then drives
+one ``InvestmentAgent`` turn with ``workflow.prompt`` as the user message — the
+same pattern as ``briefing/runner.py``.
+
+The core (:func:`_run_workflow`) is target-agnostic: it takes an artifact kind +
+slug + workflow dict, not a hard-coded View, so a prose target reuses it later.
+
+Run bookkeeping (start / poll) lives in an in-memory registry keyed by ``run_id``.
+``ponytail:`` in-memory + one daemon thread per run — fine for the single-process
+sidecar; swap for a durable queue if runs must survive a restart.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from app.lib.agent.harness import InvestmentAgent
+
+logger = logging.getLogger(__name__)
+
+TURN_TIMEOUT_SECONDS = 600
+
+# Same lockdown philosophy as the daily briefing: a headless Ask never blocks
+# (it files a PendingAction and the turn moves on), so save_view must be
+# explicitly allowed or the workflow silently never persists. Deny beats allow.
+RUN_ALLOW = ("save_view", "save_research", "record_signals", "get_news_items")
+RUN_DENY = (
+    "execute_python",
+    "run_script",
+    "save_script",
+    "delete_watchlist",
+    "export_report",
+    "propose_action",
+)
+
+
+class NoWorkflowError(Exception):
+    """The target view has no ``workflow`` block (or does not exist)."""
+
+
+class RunInProgressError(Exception):
+    """A run is already in progress for this slug."""
+
+
+@dataclass
+class RunResult:
+    run_id: str
+    slug: str
+    status: str  # started | completed | failed
+    started_at: datetime
+    completed_at: datetime | None = None
+    error: str | None = None
+    content: str = ""
+    conversation_id: int | None = None
+
+    def to_dict(self) -> dict:
+        return {
+            "run_id": self.run_id,
+            "slug": self.slug,
+            "status": self.status,
+            "started_at": self.started_at.isoformat(),
+            "completed_at": (
+                self.completed_at.isoformat() if self.completed_at else None
+            ),
+            "error": self.error,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Harness config (mirrors briefing/runner.py)
+# ---------------------------------------------------------------------------
+
+
+def _merged_permissions() -> dict:
+    try:
+        from app.lib.config_manager import config_manager
+
+        user_perms = (config_manager.get_all() or {}).get("permissions", {})
+    except Exception:
+        user_perms = {}
+    return {
+        "permissions": {
+            "allow": sorted(set(user_perms.get("allow", [])) | set(RUN_ALLOW)),
+            "deny": sorted(set(user_perms.get("deny", [])) | set(RUN_DENY)),
+        }
+    }
+
+
+def _harness_config():
+    from dataclasses import replace
+
+    from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
+
+    return replace(
+        DEFAULT_HARNESS_CONFIG,
+        permissions_config=_merged_permissions(),
+        max_tokens_per_reply=8192,
+        max_iterations=20,
+        session_memory_enabled=False,
+    )
+
+
+def _resolve_local_user(db):
+    """Mirror routes/auth.py single-user resolution (local@nirvana.app)."""
+    from app.models.user import User
+
+    user = db.query(User).filter(User.email == "local@nirvana.app").first()
+    if not user:
+        user = User(email="local@nirvana.app", password_hash="single-user-mode")
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    return user
+
+
+async def _run_agent_turn(db, user_id: int, conversation_id: int, prompt: str) -> dict:
+    """One headless turn. Returns {'content': str, 'error': str | None}."""
+    agent = InvestmentAgent(
+        user_id=user_id,
+        db=db,
+        conversation_id=conversation_id,
+        config=_harness_config(),
+    )
+    final = {"content": "", "error": None}
+    async for event in agent.stream_response([{"role": "user", "content": prompt}]):
+        if event["type"] == "done":
+            final["content"] = event.get("content", "")
+        elif event["type"] == "error":
+            final["error"] = event.get("message", "unknown agent error")
+    return final
+
+
+# ---------------------------------------------------------------------------
+# Core run — target-agnostic
+# ---------------------------------------------------------------------------
+
+
+def _run_workflow(
+    kind: str,
+    slug: str,
+    workflow: dict,
+    *,
+    run_id: str,
+    title: str,
+    db=None,
+) -> RunResult:
+    """Drive one headless agent turn from a ``workflow`` dict.
+
+    Target-agnostic: ``kind`` is recorded but the run path is identical for a
+    view or a future prose/briefing artifact.
+    """
+    from app.models.conversation import Conversation
+    from app.models.message import Message
+
+    owns_session = db is None
+    if owns_session:
+        from app.database import SessionLocal
+
+        db = SessionLocal()
+
+    result = RunResult(
+        run_id=run_id, slug=slug, status="started", started_at=datetime.utcnow()
+    )
+    try:
+        user = _resolve_local_user(db)
+
+        conversation = Conversation(
+            user_id=user.id,
+            title=title,
+            agent_slug=workflow.get("agent_slug"),
+            skill_slugs=workflow.get("skill_slugs") or None,
+            custom_instruction_slugs=workflow.get("custom_instruction_slugs") or None,
+            model=workflow.get("model"),
+        )
+        db.add(conversation)
+        db.commit()
+        db.refresh(conversation)
+        result.conversation_id = conversation.id
+
+        prompt = workflow["prompt"]
+        db.add(Message(conversation_id=conversation.id, role="user", content=prompt))
+        db.commit()
+
+        try:
+            final = asyncio.run(
+                asyncio.wait_for(
+                    _run_agent_turn(db, user.id, conversation.id, prompt),
+                    timeout=TURN_TIMEOUT_SECONDS,
+                )
+            )
+        except Exception as e:  # timeout, crash — the run failed, not the process
+            final = {"content": "", "error": f"agent turn crashed: {e}"}
+
+        if final.get("content"):
+            db.add(
+                Message(
+                    conversation_id=conversation.id,
+                    role="assistant",
+                    content=final["content"],
+                )
+            )
+            db.commit()
+
+        result.content = final.get("content", "")
+        if final.get("error"):
+            result.status = "failed"
+            result.error = final["error"]
+        else:
+            result.status = "completed"
+        result.completed_at = datetime.utcnow()
+        logger.info(
+            "views_runner: %s/%s run %s — %s", kind, slug, run_id, result.status
+        )
+        return result
+    finally:
+        if owns_session:
+            db.close()
+
+
+def run_view_workflow(slug: str, *, run_id: str | None = None, db=None) -> RunResult:
+    """Run the ``workflow`` of view ``slug``. Raises :class:`NoWorkflowError` if
+    the view is missing or has no workflow. Synchronous — owns its own DB
+    session unless one is injected."""
+    from app.lib.files import views as views_lib
+
+    view = views_lib.get_view(slug)
+    if view is None or not view.workflow:
+        raise NoWorkflowError(f"view '{slug}' has no workflow")
+
+    return _run_workflow(
+        "views",
+        slug,
+        view.workflow,
+        run_id=run_id or uuid.uuid4().hex,
+        title=f"{view.title} — scheduled run",
+        db=db,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Run registry (async start + poll for the /run endpoints)
+# ---------------------------------------------------------------------------
+
+_lock = threading.Lock()
+_runs: dict[str, RunResult] = {}
+
+
+def get_run(run_id: str) -> RunResult | None:
+    with _lock:
+        return _runs.get(run_id)
+
+
+def _active_run_for(slug: str) -> RunResult | None:
+    return next(
+        (r for r in _runs.values() if r.slug == slug and r.status == "started"), None
+    )
+
+
+def start_view_run(slug: str) -> RunResult:
+    """Register + launch a background run for view ``slug``; return it immediately
+    with ``status="started"``. Raises :class:`NoWorkflowError` (→404) if the view
+    has no workflow, :class:`RunInProgressError` (→409) if one is already running."""
+    from app.lib.files import views as views_lib
+
+    view = views_lib.get_view(slug)
+    if view is None or not view.workflow:
+        raise NoWorkflowError(f"view '{slug}' has no workflow")
+
+    run_id = uuid.uuid4().hex
+    with _lock:
+        if _active_run_for(slug) is not None:
+            raise RunInProgressError(f"a run is already in progress for '{slug}'")
+        run = RunResult(
+            run_id=run_id, slug=slug, status="started", started_at=datetime.utcnow()
+        )
+        _runs[run_id] = run
+
+    threading.Thread(target=_execute_run, args=(run,), daemon=True).start()
+    return run
+
+
+def _execute_run(run: RunResult) -> None:
+    """Background thread body: run the workflow and copy the outcome onto the
+    registered run record so pollers see the transition."""
+    try:
+        outcome = run_view_workflow(run.slug, run_id=run.run_id)
+        status, error, completed = outcome.status, outcome.error, outcome.completed_at
+        conversation_id = outcome.conversation_id
+    except Exception as e:
+        logger.exception("views_runner: run %s crashed", run.run_id)
+        status, error, completed, conversation_id = (
+            "failed",
+            str(e),
+            datetime.utcnow(),
+            None,
+        )
+    with _lock:
+        run.status = status
+        run.error = error
+        run.completed_at = completed
+        run.conversation_id = conversation_id
