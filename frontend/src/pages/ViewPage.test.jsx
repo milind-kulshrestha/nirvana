@@ -148,4 +148,84 @@ describe('ViewPage', () => {
     expect(container.innerHTML).toContain('No view named');
     await unmount();
   });
+
+  it('renders no Refresh button when the view has no workflow', async () => {
+    fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/bindings/resolve')) {
+        return Promise.resolve({ ok: true, json: async () => ({ results: [] }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => VIEW });
+    });
+    const { container, unmount } = await mount('semis');
+    expect(container.querySelector('[data-testid="view-refresh"]')).toBeNull();
+    await unmount();
+  });
+
+  it('renders a Refresh button when the view has a workflow', async () => {
+    fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/bindings/resolve')) {
+        return Promise.resolve({ ok: true, json: async () => ({ results: [] }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ ...VIEW, workflow: { prompt: 'refresh me' } }),
+      });
+    });
+    const { container, unmount } = await mount('semis');
+    expect(container.querySelector('[data-testid="view-refresh"]')).not.toBeNull();
+    await unmount();
+  });
+
+  it('POSTs a run, polls to completion, and re-fetches the view on click', async () => {
+    let viewFetches = 0;
+    let pollCount = 0;
+    fetch.mockImplementation((url, opts) => {
+      const u = String(url);
+      if (u.includes('/api/bindings/resolve')) {
+        return Promise.resolve({ ok: true, json: async () => ({ results: [] }) });
+      }
+      if (u.endsWith('/run') && opts?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: 'started', run_id: 'r1' }),
+        });
+      }
+      if (u.includes('/run/r1')) {
+        pollCount += 1;
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ status: pollCount >= 2 ? 'completed' : 'started' }),
+        });
+      }
+      // GET view
+      viewFetches += 1;
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ ...VIEW, workflow: { prompt: 'refresh me' } }),
+      });
+    });
+
+    vi.useFakeTimers();
+    const { container, unmount } = await mount('semis');
+    const initialViewFetches = viewFetches;
+    const btn = container.querySelector('[data-testid="view-refresh"]');
+    expect(btn).not.toBeNull();
+
+    await act(async () => {
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    // Advance through the poll interval(s) until the run completes.
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    vi.useRealTimers();
+
+    const posts = fetch.mock.calls.filter(
+      ([u, o]) => String(u).endsWith('/api/files/views/semis/run') && o?.method === 'POST',
+    );
+    expect(posts.length).toBe(1);
+    expect(pollCount).toBeGreaterThanOrEqual(2);
+    expect(viewFetches).toBeGreaterThan(initialViewFetches); // re-fetched after completion
+    await unmount();
+  });
 });
