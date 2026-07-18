@@ -678,10 +678,16 @@ TOOL_DEFINITIONS = [
             "Save a composed dashboard view (~/.nirvana/views/<slug>.json), "
             "rendered for the user at /views/<slug>. Saving OVERWRITES an "
             "existing slug. View shape: {schema_version: 1, title, "
-            "description?, subjects?, blocks: [...]} with block kinds "
+            "description?, subjects?, blocks: [...], workflow?} with block kinds "
             "markdown | metric_grid | table | chart | quote_card; data slots "
-            "take static data or a live binding. Load the 'view-authoring' "
-            "skill for the full schema and binding sources before composing."
+            "take static data or a live binding. Optional workflow makes the "
+            "view re-runnable: {prompt: str, schedule?: cron_string, "
+            "model?: model_id}; the prompt may use {{subject}} (first subject) "
+            "and {{subjects}} (comma-joined) tokens filled from the view's "
+            "subjects at run time. Add a workflow when the user asks for "
+            "recurring or event-triggered research on the view. Load the "
+            "'view-authoring' skill for the full schema, binding sources, and "
+            "cron/token guidance before composing."
         ),
         "input_schema": {
             "type": "object",
@@ -695,7 +701,12 @@ TOOL_DEFINITIONS = [
                 },
                 "view": {
                     "type": "object",
-                    "description": "The full view document (validated on save)",
+                    "description": (
+                        "The full view document (validated on save). An optional "
+                        "'workflow' object is persisted with the view and drives "
+                        "scheduled/on-demand re-runs via "
+                        "POST /api/files/views/{slug}/run."
+                    ),
                 },
             },
             "required": ["slug", "view"],
