@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "title": "Weekly market summary",
+  "description": "A scheduled recap of the week's market action — regenerated every Friday after the close. Edit the workflow prompt to tune what the agent covers.",
+  "subjects": ["SPY", "QQQ"],
+  "blocks": [
+    {
+      "kind": "markdown",
+      "content": "## Weekly market summary\n\nThis view runs itself: every Friday at 4:15 PM ET the scheduled workflow below drives a headless agent turn that summarizes the week. Open the JSON from the **Views** folder to see or edit the prompt."
+    }
+  ],
+  "workflow": {
+    "schedule": "weekly",
+    "prompt": "Write a concise summary of this week's market activity for a research analyst. Cover: (1) overall market performance for the week — major US indices (S&P 500, Nasdaq, Dow) with percentage moves and what drove them; (2) the major macro events of the week (Fed/central-bank actions, economic data releases like CPI/jobs/GDP, notable policy or geopolitical developments); (3) sector rotation — which sectors led and lagged and why; (4) notable earnings reported this week and how the market reacted. Use live market data for the index and sector moves. Be specific with numbers, keep it tight, and end with what to watch next week."
+  }
+}
