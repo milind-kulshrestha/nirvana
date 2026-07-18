@@ -130,6 +130,46 @@ def test_run_view_workflow_marks_failed_on_agent_error(db, patched):
     assert "boom" in result.error
 
 
+def test_run_view_workflow_substitutes_subject_tokens(db, patched):
+    from app.lib.files import views
+    from app.models.message import Message
+
+    _save_view_with_workflow(prompt="Analyze {{subject}} across {{subjects}}.")
+    # add subjects to the saved view
+    view = views.get_view("macro")
+    views.save_view("macro", {**view.to_dict(), "subjects": ["NVDA", "AMD"]})
+
+    patched.run_view_workflow("macro", db=db)
+
+    user_msg = db.query(Message).filter(Message.role == "user").one()
+    assert user_msg.content == "Analyze NVDA across NVDA, AMD."
+
+
+def test_run_view_workflow_empty_subject_when_absent(db, patched):
+    from app.models.message import Message
+
+    _save_view_with_workflow(prompt="Subject is [{{subject}}].")
+
+    patched.run_view_workflow("macro", db=db)
+
+    user_msg = db.query(Message).filter(Message.role == "user").one()
+    assert user_msg.content == "Subject is []."
+
+
+def test_run_view_workflow_passes_through_without_tokens(db, patched):
+    from app.lib.files import views
+    from app.models.message import Message
+
+    _save_view_with_workflow(prompt="No tokens here.")
+    view = views.get_view("macro")
+    views.save_view("macro", {**view.to_dict(), "subjects": ["NVDA"]})
+
+    patched.run_view_workflow("macro", db=db)
+
+    user_msg = db.query(Message).filter(Message.role == "user").one()
+    assert user_msg.content == "No tokens here."
+
+
 def test_run_view_workflow_no_workflow_raises(db, patched):
     from app.lib.files import views
 

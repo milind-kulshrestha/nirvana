@@ -229,6 +229,15 @@ def _run_workflow(
             db.close()
 
 
+def _substitute(prompt: str, subjects: list[str]) -> str:
+    """Expand ``{{subject}}`` → first subject (or '') and ``{{subjects}}`` → a
+    comma-joined list. Plain ``str.replace`` — a no-op when neither token is
+    present."""
+    return prompt.replace("{{subject}}", subjects[0] if subjects else "").replace(
+        "{{subjects}}", ", ".join(subjects)
+    )
+
+
 def run_view_workflow(slug: str, *, run_id: str | None = None, db=None) -> RunResult:
     """Run the ``workflow`` of view ``slug``. Raises :class:`NoWorkflowError` if
     the view is missing or has no workflow. Synchronous — owns its own DB
@@ -239,10 +248,15 @@ def run_view_workflow(slug: str, *, run_id: str | None = None, db=None) -> RunRe
     if view is None or not view.workflow:
         raise NoWorkflowError(f"view '{slug}' has no workflow")
 
+    workflow = {
+        **view.workflow,
+        "prompt": _substitute(view.workflow["prompt"], view.subjects),
+    }
+
     return _run_workflow(
         "views",
         slug,
-        view.workflow,
+        workflow,
         run_id=run_id or uuid.uuid4().hex,
         title=f"{view.title} — scheduled run",
         db=db,
