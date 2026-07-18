@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Loader2, Pencil } from 'lucide-react';
+import { Loader2, Pencil, RefreshCw } from 'lucide-react';
 import { API_BASE } from '../config';
 import BlockRenderer from '../components/blocks/BlockRenderer';
 import {
@@ -15,6 +15,20 @@ export default function ViewPage() {
   const [view, setView] = useState(undefined); // undefined=first load, null=404
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
+
+  const fetchView = useCallback(async () => {
+    const res = await fetch(`${API_BASE}/api/files/views/${slug}`, {
+      credentials: 'include',
+    });
+    if (res.status === 404) {
+      setView(null);
+      return;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    setView(await res.json());
+  }, [slug]);
 
   useEffect(() => {
     let cancelled = false;
@@ -24,16 +38,7 @@ export default function ViewPage() {
     setError(null);
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/files/views/${slug}`, {
-          credentials: 'include',
-        });
-        if (res.status === 404) {
-          if (!cancelled) setView(null);
-          return;
-        }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        if (!cancelled) setView(data);
+        if (!cancelled) await fetchView();
       } catch (err) {
         if (!cancelled) setError(err.message);
       } finally {
@@ -43,7 +48,40 @@ export default function ViewPage() {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, fetchView]);
+
+  // Refresh: kick off the view's workflow run, poll to completion, re-fetch.
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    setRefreshError(false);
+    try {
+      const startRes = await fetch(
+        `${API_BASE}/api/files/views/${slug}/run`,
+        { method: 'POST', credentials: 'include' },
+      );
+      if (!startRes.ok) throw new Error(`HTTP ${startRes.status}`);
+      const { run_id } = await startRes.json();
+
+      // Poll until the run is done. ponytail: fixed 1.5s interval; a
+      // headless workflow run is coarse-grained, backoff isn't worth it.
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const pollRes = await fetch(
+          `${API_BASE}/api/files/views/${slug}/run/${run_id}`,
+          { credentials: 'include' },
+        );
+        if (!pollRes.ok) throw new Error(`HTTP ${pollRes.status}`);
+        const { status } = await pollRes.json();
+        if (status === 'completed') break;
+        if (status === 'failed') throw new Error('run failed');
+      }
+      await fetchView();
+    } catch {
+      setRefreshError(true);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [slug, fetchView]);
 
   const { bindings, slots } = useMemo(
     () => collectBlockBindings(view?.blocks),
@@ -103,6 +141,23 @@ export default function ViewPage() {
               </div>
             )}
           </div>
+          {view.workflow && (
+            <button
+              data-testid="view-refresh"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium
+                transition-colors shrink-0 disabled:opacity-60
+                ${refreshError ? 'text-destructive hover:bg-destructive/10' : 'text-foreground hover:bg-muted'}`}
+              title={refreshError ? 'Refresh failed — retry' : 'Re-run this view’s workflow'}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
+                strokeWidth={2}
+              />
+              {refreshError ? 'Failed' : 'Refresh'}
+            </button>
+          )}
           <button
             onClick={() => navigate(`/files/views/${slug}`)}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium
