@@ -80,6 +80,54 @@ Pairing guidance: `quote` → quote_card; `history`/`ohlcv` → chart;
 `fundamentals`/`performance` + `field` → metric_grid items;
 `insider_trading` → table.
 
+## Workflow (recurring / event-triggered re-runs)
+
+A view may carry an optional `workflow` object that makes it re-runnable: a
+headless agent turn driven by `workflow.prompt`. Add one whenever the user asks
+for **recurring** or **event-triggered** research on the view (e.g. "refresh
+after every earnings call", "summarize this every Monday").
+
+```json
+{
+  "schema_version": 1,
+  "title": "NVDA earnings watch",
+  "subjects": ["NVDA"],
+  "blocks": [ /* ... */ ],
+  "workflow": {
+    "prompt": "Search the web for the most recent {{subject}} earnings call transcript. Summarize revenue vs estimates, EPS, guidance, and top analyst Q&A themes, then update this view and save it.",
+    "schedule": "0 22 * * 1-5"
+  }
+}
+```
+
+- `prompt` (required) — the instruction for the re-run. To persist results the
+  prompt must tell the agent to update and **save** the view.
+- `schedule` (optional) — a cron string that drives scheduled re-runs.
+- `model` (optional) — a model id override for the run.
+- (Advanced) `agent_slug`, `skill_slugs`, `custom_instruction_slugs` — persona
+  selectors that rebuild the same agent a user would pick interactively.
+
+The view is also re-runnable on demand via `POST /api/files/views/{slug}/run`.
+
+### Prompt tokens
+
+Write **one** parameterized prompt instead of hardcoding a ticker, so the same
+view template works per subject:
+
+- `{{subject}}` → the view's first `subjects` entry (empty if none).
+- `{{subjects}}` → all `subjects`, comma-joined.
+
+Tokens are filled from the view's `subjects` at run time. A prompt with no
+tokens passes through unchanged.
+
+### Cron schedule guidance
+
+| Cadence | Cron | When |
+|---|---|---|
+| Weekday market close | `0 16 * * 1-5` | daily end-of-session refresh |
+| Weekday post-earnings | `0 22 * * 1-5` | evening after earnings drop |
+| Weekly | `0 9 * * 1` | Monday-morning digest |
+
 ## Worked example
 
 ```json
