@@ -264,6 +264,50 @@ def run_view_workflow(slug: str, *, run_id: str | None = None, db=None) -> RunRe
 
 
 # ---------------------------------------------------------------------------
+# Post-earnings summary (issue #156)
+# ---------------------------------------------------------------------------
+
+
+def _earnings_summary_workflow(symbol: str, event_date, view_slug: str) -> dict:
+    """Synthetic workflow for one post-earnings summary run.
+
+    Default persona (no agent_slug) with a prompt that pulls the print, searches
+    the web for transcript/commentary/analyst reactions, then saves the result
+    as a view so it lands in the sidebar with no manual indexing step.
+    """
+    return {
+        "prompt": (
+            f"{symbol} reported earnings today ({event_date}). Write a concise "
+            f"post-earnings summary. Steps:\n"
+            f"1. Fetch {symbol}'s latest earnings/financial data.\n"
+            f"2. Web-search for the earnings call transcript, management "
+            f"commentary, and analyst reactions to this print.\n"
+            f"3. Synthesize: headline beat/miss, guidance, key drivers, and the "
+            f"market/analyst reaction.\n"
+            f"Finally, call save_view with slug '{view_slug}' and a view whose "
+            f"title is '{symbol} Earnings — {event_date}' holding your summary "
+            f"as prose blocks."
+        ),
+    }
+
+
+def run_earnings_summary(symbol: str, event_date, *, db=None) -> RunResult:
+    """Run a headless post-earnings summary for ``symbol`` and save it as a view
+    ``earnings-{SYMBOL}-{YYYY-MM-DD}``. Synchronous — owns its own DB session
+    unless one is injected."""
+    symbol = symbol.upper()
+    view_slug = f"earnings-{symbol}-{event_date}"
+    return _run_workflow(
+        "earnings",
+        view_slug,
+        _earnings_summary_workflow(symbol, event_date, view_slug),
+        run_id=uuid.uuid4().hex,
+        title=f"{symbol} Earnings — {event_date}",
+        db=db,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Run registry (async start + poll for the /run endpoints)
 # ---------------------------------------------------------------------------
 

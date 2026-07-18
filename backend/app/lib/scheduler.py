@@ -206,6 +206,65 @@ def run_daily_briefing_job() -> None:
         logger.exception("Scheduler: run_daily_briefing_job failed")
 
 
+# ---------------------------------------------------------------------------
+# Job 7: Post-earnings summaries (10 PM ET weekdays, issue #156)
+# ---------------------------------------------------------------------------
+
+
+def _today_et() -> datetime.date:
+    """Today's date in market (ET) time — wrapped so tests can pin it."""
+    return datetime.now(ET).date()
+
+
+def _earnings_symbols_today() -> list[str]:
+    """Distinct tickers with an ``earnings`` calendar event dated today (ET)."""
+    from app.database import SessionLocal
+    from app.models.calendar_event import CalendarEvent
+
+    today = _today_et()
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(CalendarEvent.ticker)
+            .filter(
+                CalendarEvent.event_type == "earnings",
+                CalendarEvent.event_date == today,
+                CalendarEvent.ticker.isnot(None),
+            )
+            .distinct()
+            .all()
+        )
+        return [row[0].upper() for row in rows if row[0]]
+    finally:
+        db.close()
+
+
+def run_earnings_summaries_job() -> None:
+    """Fire one headless earnings-summary run per symbol that reported today.
+
+    No-op when the calendar returns no earnings. Each run saves a
+    ``earnings-{SYMBOL}-{DATE}`` view (auto-discoverable in the sidebar). Errors
+    are swallowed per-symbol and again around the whole job so one bad run — or
+    an import failure — can't crash the scheduler thread.
+    """
+    try:
+        symbols = _earnings_symbols_today()
+        if not symbols:
+            return
+
+        from app.lib import views_runner
+
+        event_date = _today_et()
+        logger.info("Scheduler: earnings summaries for %d symbol(s)", len(symbols))
+        for symbol in symbols:
+            try:
+                views_runner.run_earnings_summary(symbol, event_date)
+            except Exception:
+                logger.exception("Scheduler: earnings summary failed for %s", symbol)
+    except Exception:
+        logger.exception("Scheduler: run_earnings_summaries_job failed")
+
+
 def schedule_briefing_catchup() -> None:
     """One-shot catch-up for sleeping laptops (issue #98).
 
@@ -453,4 +512,19 @@ scheduler.add_job(
     replace_existing=True,
     misfire_grace_time=3 * 3600,
     coalesce=True,
+)
+
+# Job 9: 10:00 PM ET, Mon-Fri — post-earnings summaries. Runs well after the
+# 4 PM close and the after-hours calls, so transcripts/reactions are available.
+scheduler.add_job(
+    run_earnings_summaries_job,
+    CronTrigger(
+        day_of_week="mon-fri",
+        hour=22,
+        minute=0,
+        timezone=ET,
+    ),
+    id="earnings_summary",
+    name="Post-earnings summaries",
+    replace_existing=True,
 )
