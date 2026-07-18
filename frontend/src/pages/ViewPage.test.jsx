@@ -229,3 +229,100 @@ describe('ViewPage', () => {
     await unmount();
   });
 });
+
+describe('ViewPage — Automation panel (#157)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const WORKFLOW_VIEW = {
+    ...VIEW,
+    slug: 'macro',
+    blocks: [{ kind: 'markdown', content: '## Macro' }],
+    workflow: {
+      prompt: 'Weekly macro summary: Fed speakers, CPI/PCE.',
+      schedule: '0 22 * * 1-5',
+    },
+    last_run: { completed_at: '2026-07-16T22:00:00Z', status: 'completed' },
+  };
+
+  async function mount(view) {
+    fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/bindings/resolve')) {
+        return Promise.resolve({ ok: true, json: async () => ({ results: [] }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => view });
+    });
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={[`/views/${view.slug}`]}>
+          <Routes>
+            <Route path="views/:slug" element={<ViewPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    return { container, unmount: () => act(async () => root.unmount()) };
+  }
+
+  it('renders the Automation panel for a workflow-bearing view', async () => {
+    const { container, unmount } = await mount(WORKFLOW_VIEW);
+    const html = container.innerHTML;
+    expect(html).toContain('Automation');
+    expect(html).toContain('Weekly macro summary'); // prompt
+    expect(html).toContain('Weekdays at 10:00 PM'); // humanized schedule
+    expect(html).toContain('Refresh');
+    await unmount();
+  });
+
+  it('hides the Automation panel when the view has no workflow', async () => {
+    const { container, unmount } = await mount({
+      ...VIEW,
+      blocks: [{ kind: 'markdown', content: '## Plain' }],
+    });
+    expect(container.innerHTML).not.toContain('Automation');
+    await unmount();
+  });
+
+  it('enters edit mode and shows a textarea seeded with the prompt', async () => {
+    const { container, unmount } = await mount(WORKFLOW_VIEW);
+    const editBtn = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Edit prompt',
+    );
+    expect(editBtn).toBeTruthy();
+    await act(async () => editBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    const ta = container.querySelector('textarea');
+    expect(ta).toBeTruthy();
+    expect(ta.value).toContain('Weekly macro summary');
+    await unmount();
+  });
+
+  it('saves via a full-view PUT that preserves blocks (not a bare workflow patch)', async () => {
+    const { container, unmount } = await mount(WORKFLOW_VIEW);
+    const editBtn = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Edit prompt',
+    );
+    await act(async () => editBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+
+    const saveBtn = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Save',
+    );
+    await act(async () => saveBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+
+    const putCall = fetch.mock.calls.find(([, opts]) => opts?.method === 'PUT');
+    expect(putCall).toBeTruthy();
+    expect(String(putCall[0])).toContain('/api/files/views/macro');
+    const body = JSON.parse(putCall[1].body);
+    // full-replace: title + blocks travel with the changed workflow prompt
+    expect(body.title).toBe(WORKFLOW_VIEW.title);
+    expect(body.blocks).toHaveLength(1);
+    expect(body.workflow.prompt).toContain('Weekly macro summary');
+    expect(body.workflow.schedule).toBe('0 22 * * 1-5');
+    await unmount();
+  });
+});
