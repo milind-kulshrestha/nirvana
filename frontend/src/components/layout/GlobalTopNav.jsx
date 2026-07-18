@@ -11,6 +11,7 @@ import {
   BookOpen,
   Bell,
   TrendingUp,
+  CalendarClock,
 } from 'lucide-react';
 import { selectedClasses } from '../../lib/selectedState';
 
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { label: 'Alerts', path: '/alerts', icon: Bell },
   { label: 'Predictions', path: '/predictions', icon: TrendingUp },
   { label: 'Views', path: '/views', icon: LayoutDashboard },
+  { label: 'Workflows', path: '/workflows', icon: CalendarClock },
   { label: 'Research', path: '/research', icon: BookOpen },
   { label: 'Discover', path: '/discover', icon: Compass },
   { label: 'Logs', path: '/logs', icon: ScrollText },
