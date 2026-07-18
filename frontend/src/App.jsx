@@ -25,6 +25,7 @@ const ETFDashboard = lazy(() => import('./pages/ETFDashboard'));
 const CalendarDashboard = lazy(() => import('./pages/CalendarDashboard'));
 const AlertsDashboard = lazy(() => import('./pages/AlertsDashboard'));
 const PredictionMarkets = lazy(() => import('./pages/PredictionMarkets'));
+const WorkflowsDashboard = lazy(() => import('./pages/WorkflowsDashboard'));
 const Portfolio = lazy(() => import('./pages/Portfolio'));
 const FileEditor = lazy(() => import('./components/workspace/FileEditor'));
 const ViewPage = lazy(() => import('./pages/ViewPage'));
@@ -125,6 +126,7 @@ function App() {
           <Route path="calendar" element={<CalendarDashboard />} />
           <Route path="alerts" element={<AlertsDashboard />} />
           <Route path="predictions" element={<PredictionMarkets />} />
+          <Route path="workflows" element={<WorkflowsDashboard />} />
           <Route path="portfolio" element={<Portfolio />} />
           <Route path="settings" element={<Settings />}>
             <Route index element={<Navigate to="api-keys" replace />} />

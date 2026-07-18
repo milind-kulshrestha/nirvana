@@ -1,0 +1,211 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CalendarClock, Play, RefreshCw } from 'lucide-react';
+import PageHeader from '../components/PageHeader';
+import { Button } from '@/components/ui/button';
+import { API_BASE } from '../config';
+import { humanizeCron, nextCronRun } from '../lib/cron';
+
+const RUN_POLL_MS = 1500;
+
+// A workflow currently only ever targets a View (Research/Briefing targets are
+// a separate child, per #160 scope). Kept as a map so adding them later is a
+// one-line change, not a refactor.
+const TARGET_LABEL = { view: 'View' };
+
+// run.status (started|completed|failed) → the word we surface + its token class.
+const RUN_STATUS = {
+  started: { label: 'Running', cls: 'text-primary' },
+  completed: { label: 'Completed', cls: 'text-success' },
+  failed: { label: 'Failed', cls: 'text-destructive' },
+};
+
+function ScheduleStatus({ hasSchedule }) {
+  const cls = hasSchedule ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground';
+  return (
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>
+      {hasSchedule ? 'scheduled' : 'manual'}
+    </span>
+  );
+}
+
+export default function WorkflowsDashboard() {
+  const navigate = useNavigate();
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  // slug → { status, error, runId, lastRunAt } for runs started this session.
+  const [runs, setRuns] = useState({});
+  const pollTimers = useRef({});
+
+  const fetchWorkflows = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/files/views`, { credentials: 'include' });
+      const data = res.ok ? await res.json() : [];
+      setRows((Array.isArray(data) ? data : []).filter((v) => v.workflow));
+    } catch {
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchWorkflows();
+  }, [fetchWorkflows]);
+
+  // Clear any live poll timers on unmount.
+  useEffect(() => {
+    const timers = pollTimers.current;
+    return () => Object.values(timers).forEach(clearTimeout);
+  }, []);
+
+  const pollRun = useCallback((slug, runId) => {
+    (async () => {
+      let run;
+      try {
+        const res = await fetch(`${API_BASE}/api/files/views/${slug}/run/${runId}`, {
+          credentials: 'include',
+        });
+        run = res.ok ? await res.json() : null;
+      } catch {
+        run = null;
+      }
+      if (!run) return;
+      setRuns((prev) => ({
+        ...prev,
+        [slug]: {
+          status: run.status,
+          error: run.error,
+          runId,
+          lastRunAt: run.completed_at || run.started_at || prev[slug]?.lastRunAt,
+        },
+      }));
+      if (run.status === 'started') {
+        pollTimers.current[slug] = setTimeout(() => pollRun(slug, runId), RUN_POLL_MS);
+      }
+    })();
+  }, []);
+
+  const runNow = useCallback(
+    async (slug) => {
+      setRuns((prev) => ({ ...prev, [slug]: { status: 'started', runId: null } }));
+      let started;
+      try {
+        const res = await fetch(`${API_BASE}/api/files/views/${slug}/run`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+        started = res.ok ? await res.json() : null;
+      } catch {
+        started = null;
+      }
+      if (!started?.run_id) {
+        setRuns((prev) => ({ ...prev, [slug]: { status: 'failed', error: 'failed to start' } }));
+        return;
+      }
+      pollTimers.current[slug] = setTimeout(() => pollRun(slug, started.run_id), RUN_POLL_MS);
+    },
+    [pollRun],
+  );
+
+  return (
+    <div className="flex flex-col h-screen bg-background">
+      <div className="flex-1 overflow-auto">
+        <div className="max-w-7xl mx-auto px-6 py-6">
+          <PageHeader
+            title="Workflows"
+            actions={
+              <Button variant="outline" size="sm" onClick={fetchWorkflows} disabled={loading}>
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                Refresh
+              </Button>
+            }
+          />
+
+          {rows.length === 0 && !loading && (
+            <div className="text-center text-muted-foreground py-16">
+              <CalendarClock className="h-8 w-8 mx-auto mb-3 opacity-40" strokeWidth={1.5} />
+              <p className="text-sm">No scheduled workflows yet.</p>
+              <p className="text-sm mt-1">
+                Ask the agent in chat — e.g. “every Monday 6am, refresh my semis view” — and it
+                writes the workflow for you.
+              </p>
+            </div>
+          )}
+
+          {rows.length > 0 && (
+            <div className="overflow-hidden rounded-lg border border-border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <th className="px-4 py-2 font-medium">Name</th>
+                    <th className="px-4 py-2 font-medium">Target</th>
+                    <th className="px-4 py-2 font-medium">Schedule</th>
+                    <th className="px-4 py-2 font-medium">Last run</th>
+                    <th className="px-4 py-2 font-medium">Next run</th>
+                    <th className="px-4 py-2 font-medium">Status</th>
+                    <th className="px-4 py-2 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((v) => {
+                    const wf = v.workflow || {};
+                    const run = runs[v.slug];
+                    const runInfo = run && RUN_STATUS[run.status];
+                    return (
+                      <tr key={v.slug} className="border-b border-border last:border-0">
+                        <td className="px-4 py-3 font-medium text-foreground">{v.name || v.title}</td>
+                        <td className="px-4 py-3">
+                          <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                            {TARGET_LABEL.view}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {humanizeCron(wf.schedule)}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                          {run?.lastRunAt ? new Date(run.lastRunAt).toLocaleString() : '—'}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                          {nextCronRun(wf.schedule)}
+                        </td>
+                        <td className="px-4 py-3">
+                          {runInfo ? (
+                            <span className={`text-xs font-medium ${runInfo.cls}`}>
+                              {runInfo.label}
+                            </span>
+                          ) : (
+                            <ScheduleStatus hasSchedule={Boolean(wf.schedule)} />
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => runNow(v.slug)}
+                            disabled={run?.status === 'started'}
+                          >
+                            <Play className="h-4 w-4" strokeWidth={1.75} />
+                            Run now
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => navigate(`/files/views/${v.slug}`)}
+                          >
+                            Edit
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
