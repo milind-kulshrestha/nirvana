@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Loader2, Pencil, RefreshCw } from 'lucide-react';
+import { ChevronDown, Clock, Loader2, Pencil, RefreshCw } from 'lucide-react';
 import { API_BASE } from '../config';
 import BlockRenderer from '../components/blocks/BlockRenderer';
 import {
@@ -8,6 +8,9 @@ import {
   collectBlockBindings,
 } from '../components/blocks/viewBindings';
 import useBindings from '../hooks/useBindings';
+import { humanizeCron } from '../lib/cronHuman';
+import { Button } from '../components/ui/button';
+import { Textarea } from '../components/ui/textarea';
 
 export default function ViewPage() {
   const { slug } = useParams();
@@ -169,11 +172,156 @@ export default function ViewPage() {
           </button>
         </div>
 
+        {/* Automation (#157) — only when the view carries a workflow */}
+        {view.workflow && (
+          <AutomationPanel
+            slug={slug}
+            view={view}
+            onRefresh={fetchView}
+            onSaved={(next) => setView(next)}
+          />
+        )}
+
         {/* Blocks */}
         {(view.blocks ?? []).map((block, i) => (
           <BlockRenderer key={i} block={block} resolved={resolved[i]} />
         ))}
       </div>
+    </div>
+  );
+}
+
+function fmtRunTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function AutomationPanel({ slug, view, onRefresh, onSaved }) {
+  const { workflow, last_run: lastRun } = view;
+  const [open, setOpen] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(workflow.prompt ?? '');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+
+  const schedule = workflow.schedule ? humanizeCron(workflow.schedule) : null;
+  const lastRunAt = lastRun?.completed_at ? fmtRunTime(lastRun.completed_at) : null;
+
+  async function save() {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      // PUT /api/files/views/{slug} is a full replace, not a patch — send the
+      // whole view with only workflow.prompt changed so nothing else is dropped.
+      const nextView = { ...view, workflow: { ...workflow, prompt: draft } };
+      const res = await fetch(`${API_BASE}/api/files/views/${slug}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextView),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      onSaved?.(await res.json());
+      setEditing(false);
+    } catch (err) {
+      setSaveError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-border bg-card">
+      <div className="flex items-center justify-between px-4 py-2.5">
+        <button
+          onClick={() => setOpen((o) => !o)}
+          className="flex items-center gap-1.5 text-sm font-medium text-foreground"
+          aria-expanded={open}
+        >
+          <ChevronDown
+            className={`h-4 w-4 transition-transform duration-fast ${open ? '' : '-rotate-90'}`}
+            strokeWidth={2}
+          />
+          Automation
+        </button>
+        <Button variant="outline" size="sm" onClick={onRefresh}>
+          <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} />
+          Refresh
+        </Button>
+      </div>
+
+      {open && (
+        <div className="px-4 pb-4 space-y-3 border-t border-border pt-3">
+          {/* Schedule + last run */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {schedule && (
+              <span className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5" strokeWidth={2} />
+                {schedule}
+              </span>
+            )}
+            <span>
+              Last run:{' '}
+              {lastRunAt ? (
+                <span className="text-foreground">
+                  {lastRunAt}
+                  {lastRun?.status ? ` · ${lastRun.status}` : ''}
+                </span>
+              ) : (
+                'never'
+              )}
+            </span>
+          </div>
+
+          {/* Prompt (read-only by default, editable on demand) */}
+          {editing ? (
+            <div className="space-y-2">
+              <Textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                rows={5}
+                aria-label="Workflow prompt"
+              />
+              {saveError && (
+                <p className="text-xs text-destructive">Save failed: {saveError}</p>
+              )}
+              <div className="flex gap-2">
+                <Button size="sm" onClick={save} disabled={saving}>
+                  {saving ? 'Saving…' : 'Save'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setDraft(workflow.prompt ?? '');
+                    setSaveError(null);
+                    setEditing(false);
+                  }}
+                  disabled={saving}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-foreground whitespace-pre-wrap">
+                {workflow.prompt}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+                Edit prompt
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
