@@ -275,6 +275,42 @@ def run_market_close_views_job() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Job 8: Weekly market summary (Fri 4:15 PM ET, issue #155)
+# ---------------------------------------------------------------------------
+
+
+def run_weekly_market_summary_job() -> None:
+    """Run the workflow of every view marked ``workflow.schedule == "weekly"``.
+
+    A no-op when no such view exists. Each run is isolated: a view whose agent
+    turn crashes is logged and skipped, so one failure can't block the rest or
+    crash the scheduler thread.
+    """
+    try:
+        from app.lib import views_runner
+        from app.lib.files import views
+
+        weekly = [
+            v
+            for v in views.list_views()
+            if v.workflow and v.workflow.get("schedule") == "weekly"
+        ]
+        if not weekly:
+            return
+
+        logger.info("Scheduler: running %d weekly view workflow(s)", len(weekly))
+        for view in weekly:
+            try:
+                views_runner.run_view_workflow(view.slug)
+            except Exception:
+                logger.exception(
+                    "Scheduler: weekly view workflow '%s' failed", view.slug
+                )
+    except Exception:
+        logger.exception("Scheduler: run_weekly_market_summary_job failed")
+
+
+# ---------------------------------------------------------------------------
 # Scheduler instance
 # ---------------------------------------------------------------------------
 
@@ -396,6 +432,24 @@ scheduler.add_job(
     ),
     id="run_market_close_views",
     name="Run market-close view workflows",
+    replace_existing=True,
+    misfire_grace_time=3 * 3600,
+    coalesce=True,
+)
+
+# Job 8: Fri 4:15 PM ET — weekly market-summary, just after the close. Runs
+# every view marked ``workflow.schedule == "weekly"``. Coalesce + generous
+# misfire grace so a laptop that missed Friday still gets exactly one run.
+scheduler.add_job(
+    run_weekly_market_summary_job,
+    CronTrigger(
+        day_of_week="fri",
+        hour=16,
+        minute=15,
+        timezone=ET,
+    ),
+    id="weekly_market_summary",
+    name="Weekly market summary",
     replace_existing=True,
     misfire_grace_time=3 * 3600,
     coalesce=True,
