@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "title": "Daily market summary",
+  "description": "A market-wrap narrative refreshed automatically just after the U.S. close each weekday.",
+  "subjects": ["SPY", "QQQ"],
+  "blocks": [
+    {
+      "kind": "markdown",
+      "content": "## Today's market wrap\n\n_This view refreshes itself at the close each weekday. The narrative and metrics below are placeholders until the first scheduled run completes — or ask the agent to run it now._"
+    },
+    {
+      "kind": "metric_grid",
+      "items": [
+        { "label": "S&P 500", "value": "—" },
+        { "label": "Nasdaq 100", "value": "—" },
+        { "label": "Top mover", "value": "—" }
+      ]
+    }
+  ],
+  "workflow": {
+    "schedule": "market_close",
+    "prompt": "Write today's U.S. market wrap. First fetch today's top gainers and losers, then web-search the day's major market-moving headlines (Fed, macro prints, mega-cap earnings, geopolitics). Then rewrite this view in place with save_view: (1) a markdown block with a 2-3 paragraph narrative tying the index moves to the headlines and top movers, and (2) a metric_grid block showing the S&P 500, Nasdaq 100, and the single biggest mover with their percentage change and up/down trend. Keep the title 'Daily market summary'. Be concise and factual; cite the headlines you found in the narrative."
+  }
+}

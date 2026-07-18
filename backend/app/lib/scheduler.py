@@ -239,6 +239,42 @@ def schedule_briefing_catchup() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Job 7: Market-close view workflows (4:05 PM ET weekdays, issue #154)
+# ---------------------------------------------------------------------------
+
+
+def run_market_close_views_job() -> None:
+    """Run every view whose ``workflow.schedule == "market_close"``.
+
+    A no-op when no such view exists. Each view's headless run is isolated so
+    one failing workflow can't abort the rest, and the whole job is wrapped so
+    an import failure can't crash the scheduler thread.
+    """
+    try:
+        from app.lib.files import views as views_lib
+
+        due = [
+            v
+            for v in views_lib.list_views()
+            if (v.workflow or {}).get("schedule") == "market_close"
+        ]
+        if not due:
+            return
+
+        logger.info("Scheduler: running %d market-close view(s)", len(due))
+
+        from app.lib import views_runner
+
+        for view in due:
+            try:
+                views_runner.run_view_workflow(view.slug)
+            except Exception:
+                logger.exception("Scheduler: market-close view '%s' failed", view.slug)
+    except Exception:
+        logger.exception("Scheduler: run_market_close_views_job failed")
+
+
+# ---------------------------------------------------------------------------
 # Scheduler instance
 # ---------------------------------------------------------------------------
 
@@ -342,6 +378,24 @@ scheduler.add_job(
     ),
     id="daily_briefing",
     name="Daily market intelligence briefing",
+    replace_existing=True,
+    misfire_grace_time=3 * 3600,
+    coalesce=True,
+)
+
+# Job 7: 4:05 PM ET, Mon-Fri — run market-close view workflows just after the
+# NYSE close. Coalesce + generous misfire grace so a laptop that missed the
+# exact fire (asleep, closed) still runs exactly one market-close pass on wake.
+scheduler.add_job(
+    run_market_close_views_job,
+    CronTrigger(
+        day_of_week="mon-fri",
+        hour=16,
+        minute=5,
+        timezone=ET,
+    ),
+    id="run_market_close_views",
+    name="Run market-close view workflows",
     replace_existing=True,
     misfire_grace_time=3 * 3600,
     coalesce=True,
