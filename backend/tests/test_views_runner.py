@@ -179,3 +179,64 @@ def test_run_view_workflow_no_workflow_raises(db, patched):
 
     with pytest.raises(patched.NoWorkflowError):
         patched.run_view_workflow("plain", db=db)
+
+
+# ---------------------------------------------------------------------------
+# Tool policy: workflow.tools merges over runner defaults (issue #173)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def no_user_perms(monkeypatch):
+    """config_manager with an empty permissions block."""
+    import app.lib.views_runner as runner
+
+    class _CM:
+        @staticmethod
+        def get_all():
+            return {"permissions": {"allow": [], "deny": []}}
+
+    import app.lib.config_manager as cm
+
+    monkeypatch.setattr(cm, "config_manager", _CM)
+    return runner
+
+
+def test_merged_permissions_defaults(no_user_perms):
+    """With no workflow tools, the runner defaults come through unchanged."""
+    perms = no_user_perms._merged_permissions()["permissions"]
+    assert set(no_user_perms.RUN_ALLOW) <= set(perms["allow"])
+    assert set(no_user_perms.RUN_DENY) <= set(perms["deny"])
+
+
+def test_workflow_allow_lifts_runner_default_deny(no_user_perms):
+    """A workflow speaks with user authority: its allow lifts a runner-default
+    deny so the run can, e.g., run_script."""
+    perms = no_user_perms._merged_permissions({"allow": ["run_script"]})["permissions"]
+    assert "run_script" not in perms["deny"]
+    assert "run_script" in perms["allow"]
+    # untouched runner denies stay denied
+    assert "execute_python" in perms["deny"]
+
+
+def test_user_config_deny_is_absolute(monkeypatch):
+    """A workflow allow can NOT lift a user-config deny — that's absolute."""
+    import app.lib.config_manager as cm
+    import app.lib.views_runner as runner
+
+    class _CM:
+        @staticmethod
+        def get_all():
+            return {"permissions": {"allow": [], "deny": ["run_script"]}}
+
+    monkeypatch.setattr(cm, "config_manager", _CM)
+    perms = runner._merged_permissions({"allow": ["run_script"]})["permissions"]
+    assert "run_script" in perms["deny"]  # user deny wins over workflow allow
+
+
+def test_workflow_deny_added(no_user_perms):
+    """A workflow deny adds to the deny set (deny beats allow downstream)."""
+    perms = no_user_perms._merged_permissions({"deny": ["get_news_items"]})[
+        "permissions"
+    ]
+    assert "get_news_items" in perms["deny"]

@@ -83,29 +83,41 @@ class RunResult:
 # ---------------------------------------------------------------------------
 
 
-def _merged_permissions() -> dict:
+def _merged_permissions(wf_tools: dict | None = None) -> dict:
+    """Merge ``workflow.tools`` over runner defaults + user config (issue #173).
+
+    Precedence: a workflow ``allow`` speaks with user authority — it lifts a
+    runner-default deny (``RUN_DENY``) so a run can, e.g., ``run_script``. But a
+    user-config deny is absolute: a workflow allow can never lift it. Deny beats
+    allow downstream (``permissions.resolve``), so a tool in both lists is denied.
+    """
     try:
         from app.lib.config_manager import config_manager
 
         user_perms = (config_manager.get_all() or {}).get("permissions", {})
     except Exception:
         user_perms = {}
-    return {
-        "permissions": {
-            "allow": sorted(set(user_perms.get("allow", [])) | set(RUN_ALLOW)),
-            "deny": sorted(set(user_perms.get("deny", [])) | set(RUN_DENY)),
-        }
-    }
+    user_allow = set(user_perms.get("allow", []))
+    user_deny = set(user_perms.get("deny", []))
+
+    wf = wf_tools or {}
+    wf_allow = set(wf.get("allow") or [])
+    wf_deny = set(wf.get("deny") or [])
+
+    allow = set(RUN_ALLOW) | user_allow | wf_allow
+    # wf_allow lifts a runner-default deny, but user_deny stays absolute.
+    deny = (set(RUN_DENY) - wf_allow) | user_deny | wf_deny
+    return {"permissions": {"allow": sorted(allow), "deny": sorted(deny)}}
 
 
-def _harness_config():
+def _harness_config(wf_tools: dict | None = None):
     from dataclasses import replace
 
     from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
 
     return replace(
         DEFAULT_HARNESS_CONFIG,
-        permissions_config=_merged_permissions(),
+        permissions_config=_merged_permissions(wf_tools),
         max_tokens_per_reply=8192,
         max_iterations=20,
         session_memory_enabled=False,
@@ -125,13 +137,15 @@ def _resolve_local_user(db):
     return user
 
 
-async def _run_agent_turn(db, user_id: int, conversation_id: int, prompt: str) -> dict:
+async def _run_agent_turn(
+    db, user_id: int, conversation_id: int, prompt: str, wf_tools: dict | None = None
+) -> dict:
     """One headless turn. Returns {'content': str, 'error': str | None}."""
     agent = InvestmentAgent(
         user_id=user_id,
         db=db,
         conversation_id=conversation_id,
-        config=_harness_config(),
+        config=_harness_config(wf_tools),
     )
     final = {"content": "", "error": None}
     async for event in agent.stream_response([{"role": "user", "content": prompt}]):
@@ -196,7 +210,9 @@ def _run_workflow(
         try:
             final = asyncio.run(
                 asyncio.wait_for(
-                    _run_agent_turn(db, user.id, conversation.id, prompt),
+                    _run_agent_turn(
+                        db, user.id, conversation.id, prompt, workflow.get("tools")
+                    ),
                     timeout=TURN_TIMEOUT_SECONDS,
                 )
             )

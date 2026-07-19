@@ -303,7 +303,7 @@ def schedule_briefing_catchup() -> None:
 
 
 def run_market_close_views_job() -> None:
-    """Run every view whose ``workflow.schedule == "market_close"``.
+    """Run every view whose workflow schedule is the market-close slot.
 
     A no-op when no such view exists. Each view's headless run is isolated so
     one failing workflow can't abort the rest, and the whole job is wrapped so
@@ -311,11 +311,12 @@ def run_market_close_views_job() -> None:
     """
     try:
         from app.lib.files import views as views_lib
+        from app.lib.files.views import SCHEDULE_MARKET_CLOSE
 
         due = [
             v
             for v in views_lib.list_views()
-            if (v.workflow or {}).get("schedule") == "market_close"
+            if (v.workflow or {}).get("schedule") == SCHEDULE_MARKET_CLOSE
         ]
         if not due:
             return
@@ -339,7 +340,7 @@ def run_market_close_views_job() -> None:
 
 
 def run_weekly_market_summary_job() -> None:
-    """Run the workflow of every view marked ``workflow.schedule == "weekly"``.
+    """Run the workflow of every view marked with the weekly schedule slot.
 
     A no-op when no such view exists. Each run is isolated: a view whose agent
     turn crashes is logged and skipped, so one failure can't block the rest or
@@ -348,11 +349,12 @@ def run_weekly_market_summary_job() -> None:
     try:
         from app.lib import views_runner
         from app.lib.files import views
+        from app.lib.files.views import SCHEDULE_WEEKLY
 
         weekly = [
             v
             for v in views.list_views()
-            if v.workflow and v.workflow.get("schedule") == "weekly"
+            if v.workflow and v.workflow.get("schedule") == SCHEDULE_WEEKLY
         ]
         if not weekly:
             return
@@ -497,7 +499,7 @@ scheduler.add_job(
 )
 
 # Job 8: Fri 4:15 PM ET — weekly market-summary, just after the close. Runs
-# every view marked ``workflow.schedule == "weekly"``. Coalesce + generous
+# every view marked with the weekly schedule slot. Coalesce + generous
 # misfire grace so a laptop that missed Friday still gets exactly one run.
 scheduler.add_job(
     run_weekly_market_summary_job,

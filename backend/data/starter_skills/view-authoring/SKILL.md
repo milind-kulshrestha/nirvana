@@ -95,17 +95,24 @@ after every earnings call", "summarize this every Monday").
   "blocks": [ /* ... */ ],
   "workflow": {
     "prompt": "Search the web for the most recent {{subject}} earnings call transcript. Summarize revenue vs estimates, EPS, guidance, and top analyst Q&A themes, then update this view and save it.",
-    "schedule": "0 22 * * 1-5"
+    "schedule": "market_close"
   }
 }
 ```
 
 - `prompt` (required) — the instruction for the re-run. To persist results the
   prompt must tell the agent to update and **save** the view.
-- `schedule` (optional) — a cron string that drives scheduled re-runs.
+- `schedule` (optional) — a **keyword slot**, not a free-form string. Only the
+  values in the table below run; anything else fails save-validation. A workflow with no
+  `schedule` is on-demand only (the `/run` endpoint below).
 - `model` (optional) — a model id override for the run.
-- (Advanced) `agent_slug`, `skill_slugs`, `custom_instruction_slugs` — persona
-  selectors that rebuild the same agent a user would pick interactively.
+- `agent_slug`, `skill_slugs`, `custom_instruction_slugs` (optional) — persona
+  selectors that rebuild the same agent a user would pick interactively. Left
+  unset, they are **snapshotted from the authoring conversation** at save time,
+  so a re-run reproduces the persona the view was composed under.
+- `tools` (optional) — `{"allow": [...], "deny": [...]}` tool-policy overrides
+  for the run. An `allow` lifts a runner-default deny (e.g. to let the run
+  `run_script`); a user-config deny stays absolute; deny beats allow.
 
 The view is also re-runnable on demand via `POST /api/files/views/{slug}/run`.
 
@@ -120,13 +127,15 @@ view template works per subject:
 Tokens are filled from the view's `subjects` at run time. A prompt with no
 tokens passes through unchanged.
 
-### Cron schedule guidance
+### Schedule slots
 
-| Cadence | Cron | When |
-|---|---|---|
-| Weekday market close | `0 16 * * 1-5` | daily end-of-session refresh |
-| Weekday post-earnings | `0 22 * * 1-5` | evening after earnings drop |
-| Weekly | `0 9 * * 1` | Monday-morning digest |
+`schedule` takes one of these keywords — each names a slot the scheduler fires.
+Use the one whose cadence matches; omit `schedule` for on-demand-only.
+
+| `schedule` | When it runs |
+|---|---|
+| `market_close` | weekday market close (4:05 PM ET) |
+| `weekly` | Friday after close (weekly digest) |
 
 ## Worked example
 
