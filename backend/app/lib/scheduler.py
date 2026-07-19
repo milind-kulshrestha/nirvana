@@ -298,77 +298,145 @@ def schedule_briefing_catchup() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Job 7: Market-close view workflows (4:05 PM ET weekdays, issue #154)
+# Job 8: Typed workflow schedules — recurring + event triggers (issue #176)
 # ---------------------------------------------------------------------------
+#
+# Each view carries a typed-union ``schedule`` (see app/lib/files/views.py).
+# Recurring views each get their own ``CronTrigger`` (synced on save/delete);
+# event views fire from a twice-daily calendar sweep (evening + next morning).
+# The schedule vocabulary lives in views.py — no schedule literals here.
+
+_VIEW_JOB_PREFIX = "view_workflow:"
 
 
-def run_market_close_views_job() -> None:
-    """Run every view whose workflow schedule is the market-close slot.
+def _recurring_view_job_id(slug: str) -> str:
+    return f"{_VIEW_JOB_PREFIX}{slug}"
 
-    A no-op when no such view exists. Each view's headless run is isolated so
-    one failing workflow can't abort the rest, and the whole job is wrapped so
-    an import failure can't crash the scheduler thread.
+
+def run_view_workflow_job(slug: str) -> None:
+    """Fire one view's headless workflow run; swallow errors so a crashing
+    agent turn can't take down the scheduler thread."""
+    try:
+        from app.lib import views_runner
+
+        views_runner.run_view_workflow(slug)
+    except Exception:
+        logger.exception("Scheduler: view workflow '%s' failed", slug)
+
+
+def sync_view_schedules() -> None:
+    """Register one ``CronTrigger`` per recurring-scheduled view and prune the
+    rest. Idempotent — safe to call at startup and after every view save/delete
+    (wired via the ``views`` cache invalidator). Event views are handled by the
+    daily sweep, not here.
     """
     try:
         from app.lib.files import views as views_lib
-        from app.lib.files.views import SCHEDULE_MARKET_CLOSE
 
-        due = [
-            v
-            for v in views_lib.list_views()
-            if (v.workflow or {}).get("schedule") == SCHEDULE_MARKET_CLOSE
-        ]
+        desired: dict[str, tuple[str, dict]] = {}
+        for v in views_lib.list_views():
+            schedule = (v.workflow or {}).get("schedule")
+            if (
+                isinstance(schedule, dict)
+                and schedule.get("type") == views_lib.SCHEDULE_TYPE_RECURRING
+            ):
+                desired[_recurring_view_job_id(v.slug)] = (
+                    v.slug,
+                    views_lib.recurring_cron_kwargs(schedule),
+                )
+
+        for job in scheduler.get_jobs():
+            if job.id.startswith(_VIEW_JOB_PREFIX) and job.id not in desired:
+                scheduler.remove_job(job.id)
+
+        for job_id, (slug, cron_kwargs) in desired.items():
+            scheduler.add_job(
+                run_view_workflow_job,
+                CronTrigger(timezone=ET, **cron_kwargs),
+                args=[slug],
+                id=job_id,
+                name=f"View workflow: {slug}",
+                replace_existing=True,
+                misfire_grace_time=3 * 3600,
+                coalesce=True,
+            )
+    except Exception:
+        logger.exception("Scheduler: sync_view_schedules failed")
+
+
+def _tickers_with_event_on(event_type: str, on_date) -> set[str]:
+    """Distinct upper-cased tickers with an *event_type* event dated *on_date*."""
+    from app.database import SessionLocal
+    from app.models.calendar_event import CalendarEvent
+
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(CalendarEvent.ticker)
+            .filter(
+                CalendarEvent.event_type == event_type,
+                CalendarEvent.event_date == on_date,
+                CalendarEvent.ticker.isnot(None),
+            )
+            .distinct()
+            .all()
+        )
+        return {row[0].upper() for row in rows if row[0]}
+    finally:
+        db.close()
+
+
+def run_event_view_workflows_job(when: str, *, day_offset: int = 0) -> None:
+    """Run event-triggered views whose offset matches *when*, when any of the
+    view's own subjects has an ``on``-matching CalendarEvent on the target date.
+
+    *day_offset* is subtracted from today: 0 for the same-day evening sweep, 1
+    for the next-morning sweep (which fires on events from the prior day). A view
+    with multiple subjects fires once if any subject matches. Errors are swallowed
+    per-view and around the job so one bad run can't crash the scheduler thread.
+
+    ponytail: next_morning looks back exactly one calendar day, so a Friday
+    after-close event won't fire the following Monday. Widen to "prior trading
+    day" if Friday-close event schedules become common.
+    """
+    try:
+        from app.lib.files import views as views_lib
+
+        due = [v for v in views_lib.list_views() if _is_event_view(v, when)]
         if not due:
             return
 
-        logger.info("Scheduler: running %d market-close view(s)", len(due))
-
+        on_date = _today_et() - timedelta(days=day_offset)
         from app.lib import views_runner
 
+        tickers_by_type: dict[str, set[str]] = {}
         for view in due:
-            try:
-                views_runner.run_view_workflow(view.slug)
-            except Exception:
-                logger.exception("Scheduler: market-close view '%s' failed", view.slug)
-    except Exception:
-        logger.exception("Scheduler: run_market_close_views_job failed")
-
-
-# ---------------------------------------------------------------------------
-# Job 8: Weekly market summary (Fri 4:15 PM ET, issue #155)
-# ---------------------------------------------------------------------------
-
-
-def run_weekly_market_summary_job() -> None:
-    """Run the workflow of every view marked with the weekly schedule slot.
-
-    A no-op when no such view exists. Each run is isolated: a view whose agent
-    turn crashes is logged and skipped, so one failure can't block the rest or
-    crash the scheduler thread.
-    """
-    try:
-        from app.lib import views_runner
-        from app.lib.files import views
-        from app.lib.files.views import SCHEDULE_WEEKLY
-
-        weekly = [
-            v
-            for v in views.list_views()
-            if v.workflow and v.workflow.get("schedule") == SCHEDULE_WEEKLY
-        ]
-        if not weekly:
-            return
-
-        logger.info("Scheduler: running %d weekly view workflow(s)", len(weekly))
-        for view in weekly:
-            try:
-                views_runner.run_view_workflow(view.slug)
-            except Exception:
-                logger.exception(
-                    "Scheduler: weekly view workflow '%s' failed", view.slug
+            event_type = view.workflow["schedule"]["on"]
+            tickers = tickers_by_type.get(event_type)
+            if tickers is None:
+                tickers = tickers_by_type[event_type] = _tickers_with_event_on(
+                    event_type, on_date
                 )
+            subjects = {s.upper() for s in (view.subjects or [])}
+            if not subjects & tickers:
+                continue
+            try:
+                views_runner.run_view_workflow(view.slug)
+            except Exception:
+                logger.exception("Scheduler: event view '%s' failed", view.slug)
     except Exception:
-        logger.exception("Scheduler: run_weekly_market_summary_job failed")
+        logger.exception("Scheduler: run_event_view_workflows_job failed")
+
+
+def _is_event_view(view, when: str) -> bool:
+    from app.lib.files import views as views_lib
+
+    schedule = (view.workflow or {}).get("schedule")
+    return (
+        isinstance(schedule, dict)
+        and schedule.get("type") == views_lib.SCHEDULE_TYPE_EVENT
+        and schedule.get("when") == when
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -480,41 +548,49 @@ scheduler.add_job(
     coalesce=True,
 )
 
-# Job 7: 4:05 PM ET, Mon-Fri — run market-close view workflows just after the
-# NYSE close. Coalesce + generous misfire grace so a laptop that missed the
-# exact fire (asleep, closed) still runs exactly one market-close pass on wake.
+# Job 8a/8b: event-triggered view workflows (issue #176). Two daily sweeps off
+# each event view's own subjects × CalendarEvent. The evening sweep (10 PM ET,
+# post-close like the earnings-summary job) fires same_day_evening views on
+# today's events; the morning sweep (8 AM ET, after the 5 AM calendar refresh,
+# pre-open) fires next_morning views on the prior day's events. Recurring views
+# get their own per-view CronTriggers via sync_view_schedules() (below).
+from app.lib.files.views import (  # noqa: E402  (constants, not literals)
+    SCHEDULE_EVENT_OFFSETS as _EVENT_OFFSETS,
+)
+
+_WHEN_SAME_DAY_EVENING, _WHEN_NEXT_MORNING = _EVENT_OFFSETS
+
 scheduler.add_job(
-    run_market_close_views_job,
-    CronTrigger(
-        day_of_week="mon-fri",
-        hour=16,
-        minute=5,
-        timezone=ET,
-    ),
-    id="run_market_close_views",
-    name="Run market-close view workflows",
+    run_event_view_workflows_job,
+    CronTrigger(day_of_week="mon-fri", hour=22, minute=0, timezone=ET),
+    args=[_WHEN_SAME_DAY_EVENING],
+    kwargs={"day_offset": 0},
+    id="event_views_evening",
+    name="Event-triggered views (same-day evening)",
     replace_existing=True,
     misfire_grace_time=3 * 3600,
     coalesce=True,
 )
 
-# Job 8: Fri 4:15 PM ET — weekly market-summary, just after the close. Runs
-# every view marked with the weekly schedule slot. Coalesce + generous
-# misfire grace so a laptop that missed Friday still gets exactly one run.
 scheduler.add_job(
-    run_weekly_market_summary_job,
-    CronTrigger(
-        day_of_week="fri",
-        hour=16,
-        minute=15,
-        timezone=ET,
-    ),
-    id="weekly_market_summary",
-    name="Weekly market summary",
+    run_event_view_workflows_job,
+    CronTrigger(day_of_week="mon-fri", hour=8, minute=0, timezone=ET),
+    args=[_WHEN_NEXT_MORNING],
+    kwargs={"day_offset": 1},
+    id="event_views_morning",
+    name="Event-triggered views (next morning)",
     replace_existing=True,
     misfire_grace_time=3 * 3600,
     coalesce=True,
 )
+
+# Keep the per-view recurring CronTriggers in sync with what's on disk: once at
+# import (covers cold start) and after every view save/delete via the ``views``
+# cache invalidator, so an edited schedule takes effect without a restart.
+from app.lib.files.base import register_cache_invalidator  # noqa: E402
+
+register_cache_invalidator("views", lambda _slug: sync_view_schedules())
+sync_view_schedules()
 
 # Job 9: 10:00 PM ET, Mon-Fri — post-earnings summaries. Runs well after the
 # 4 PM close and the after-hours calls, so transcripts/reactions are available.

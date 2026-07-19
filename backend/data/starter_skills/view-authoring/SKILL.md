@@ -95,15 +95,16 @@ after every earnings call", "summarize this every Monday").
   "blocks": [ /* ... */ ],
   "workflow": {
     "prompt": "Search the web for the most recent {{subject}} earnings call transcript. Summarize revenue vs estimates, EPS, guidance, and top analyst Q&A themes, then update this view and save it.",
-    "schedule": "market_close"
+    "schedule": { "type": "event", "on": "earnings", "when": "next_morning" }
   }
 }
 ```
 
 - `prompt` (required) — the instruction for the re-run. To persist results the
   prompt must tell the agent to update and **save** the view.
-- `schedule` (optional) — a **keyword slot**, not a free-form string. Only the
-  values in the table below run; anything else fails save-validation. A workflow with no
+- `schedule` (optional) — a **typed object**, not a free-form string. Its `type`
+  is `recurring` (fixed cadence) or `event` (fires off a calendar event); see the
+  tables below. Anything else fails save-validation. A workflow with no
   `schedule` is on-demand only (the `/run` endpoint below).
 - `model` (optional) — a model id override for the run.
 - `agent_slug`, `skill_slugs`, `custom_instruction_slugs` (optional) — persona
@@ -127,15 +128,34 @@ view template works per subject:
 Tokens are filled from the view's `subjects` at run time. A prompt with no
 tokens passes through unchanged.
 
-### Schedule slots
+### Schedule (typed union)
 
-`schedule` takes one of these keywords — each names a slot the scheduler fires.
-Use the one whose cadence matches; omit `schedule` for on-demand-only.
+`schedule` is a typed object; `type` picks the shape. Omit `schedule` for
+on-demand-only. All times are 24-hour **ET** (`HH:MM`, DST-aware).
 
-| `schedule` | When it runs |
+**`type: "recurring"`** — runs on a fixed cadence.
+
+| field | applies to | values |
+|---|---|---|
+| `freq` (required) | all | `daily` · `weekly` · `monthly` · `quarterly` · `annual` |
+| `time` (required) | all | `"HH:MM"` ET |
+| `day_of_week` | weekly | `mon`…`sun` |
+| `day_of_month` | monthly/quarterly/annual | `1`–`28` or `"last"` |
+| `month` | annual | `1`–`12` |
+
+`quarterly` anchors to Jan/Apr/Jul/Oct. `day_of_month` caps at 28 (use `"last"`
+for month-end) so a schedule can't silently skip short months.
+
+**`type: "event"`** — fires off the view's own `subjects` × calendar events.
+
+| field | values |
 |---|---|
-| `market_close` | weekday market close (4:05 PM ET) |
-| `weekly` | Friday after close (weekly digest) |
+| `on` (required) | `earnings` (only wired event type today) |
+| `when` (required) | `same_day_evening` (post-close) · `next_morning` (pre-open) |
+
+An event view fires once on a day when **any** of its `subjects` has an
+`on`-matching event. Example: `{ "type": "event", "on": "earnings", "when":
+"next_morning" }` runs the morning after any subject reports.
 
 ## Worked example
 

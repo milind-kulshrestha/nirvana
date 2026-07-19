@@ -10,7 +10,7 @@
     }
   ],
   "workflow": {
-    "schedule": "weekly",
+    "schedule": { "type": "recurring", "freq": "weekly", "day_of_week": "fri", "time": "16:15" },
     "prompt": "Write a concise summary of this week's market activity for a research analyst. Cover: (1) overall market performance for the week — major US indices (S&P 500, Nasdaq, Dow) with percentage moves and what drove them; (2) the major macro events of the week (Fed/central-bank actions, economic data releases like CPI/jobs/GDP, notable policy or geopolitical developments); (3) sector rotation — which sectors led and lagged and why; (4) notable earnings reported this week and how the market reacted. Use live market data for the index and sector moves. Be specific with numbers, keep it tight, and end with what to watch next week."
   }
 }

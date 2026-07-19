@@ -110,10 +110,15 @@ async def migrate_legacy_skills():
 async def start_scheduler():
     """Start the background market-data refresh scheduler."""
     try:
-        from app.lib.scheduler import scheduler, schedule_briefing_catchup
+        from app.lib.scheduler import (
+            scheduler,
+            schedule_briefing_catchup,
+            sync_view_schedules,
+        )
 
         scheduler.start()
         schedule_briefing_catchup()
+        sync_view_schedules()  # register per-view recurring jobs post-seed (#176)
         print("✓ Background scheduler started")
     except Exception as e:
         print(f"⚠ Scheduler failed to start: {e}")

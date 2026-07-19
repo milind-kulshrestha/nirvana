@@ -64,6 +64,29 @@ async def get_available_models():
     ]
 
 
+@router.get("/schedule-options")
+async def get_schedule_options():
+    """Option sets for the workflow schedule editor (typed union, issue #176).
+
+    Single-sourced from ``app.lib.files.views`` so the frontend picker can't
+    drift from what the validator accepts.
+    """
+    from app.lib.files import views
+
+    return {
+        "types": list(views.SCHEDULE_TYPES),
+        "freqs": list(views.SCHEDULE_FREQS),
+        "days_of_week": list(views.SCHEDULE_DAYS_OF_WEEK),
+        "day_of_month": {
+            "min": 1,
+            "max": views.SCHEDULE_DAY_OF_MONTH_MAX,
+            "special": [views.SCHEDULE_DAY_OF_MONTH_LAST],
+        },
+        "event_types": list(views.SCHEDULE_EVENT_TYPES),
+        "event_offsets": list(views.SCHEDULE_EVENT_OFFSETS),
+    }
+
+
 @router.get("/status")
 async def get_settings_status():
     """Check config status for first-run detection."""
