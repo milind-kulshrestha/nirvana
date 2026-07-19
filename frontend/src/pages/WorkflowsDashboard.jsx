@@ -4,7 +4,7 @@ import { CalendarClock, Play, RefreshCw } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { API_BASE } from '../config';
-import { humanizeCron, nextCronRun } from '../lib/cron';
+import { humanizeSchedule, nextScheduleRun } from '../lib/schedule';
 
 const RUN_POLL_MS = 1500;
 
@@ -162,13 +162,13 @@ export default function WorkflowsDashboard() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-muted-foreground">
-                          {humanizeCron(wf.schedule)}
+                          {humanizeSchedule(wf.schedule) || 'manual'}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                           {run?.lastRunAt ? new Date(run.lastRunAt).toLocaleString() : '—'}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                          {nextCronRun(wf.schedule)}
+                          {nextScheduleRun(wf.schedule)?.toLocaleString() ?? '—'}
                         </td>
                         <td className="px-4 py-3">
                           {runInfo ? (

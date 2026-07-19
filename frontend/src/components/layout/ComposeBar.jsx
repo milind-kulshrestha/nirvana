@@ -5,7 +5,18 @@ import { ArrowUp, Loader2, X } from 'lucide-react';
 import CompositionChips from '../composer/CompositionChips';
 
 export default function ComposeBar() {
-  const { isStreaming, sendMessage } = useChatStore();
+  const {
+    isStreaming,
+    sendMessage,
+    selectedAgent,
+    setSelectedAgent,
+    selectedModel,
+    setSelectedModel,
+    selectedSkills,
+    selectedInstructions,
+    setSelectedSkills,
+    setSelectedInstructions,
+  } = useChatStore();
   const { attachedContexts, clearContexts, detachContext } = useAIContextStore();
   const [input, setInput] = useState('');
   const [focused, setFocused] = useState(false); // P5 (#116): shortcut hints on focus only
@@ -53,7 +64,19 @@ export default function ComposeBar() {
     <div className="shrink-0 border-t border-border bg-card/50 px-5 py-3">
       <div className="max-w-[840px] mx-auto flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CompositionChips />
+          <CompositionChips
+            agent={selectedAgent}
+            onAgentChange={setSelectedAgent}
+            model={selectedModel}
+            onModelChange={setSelectedModel}
+            skills={selectedSkills}
+            instructions={selectedInstructions}
+            onToolsChange={(s, i) => {
+              setSelectedSkills(s);
+              setSelectedInstructions(i);
+            }}
+            disabled={isStreaming}
+          />
           {attachedContexts.length > 0 && (
             <button
               type="button"

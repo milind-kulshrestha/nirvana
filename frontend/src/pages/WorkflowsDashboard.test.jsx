@@ -17,7 +17,8 @@ const VIEWS = [
     subjects: ['NVDA', 'AMD'],
     workflow: {
       prompt: 'Refresh semi margins',
-      schedule: '0 6 * * 1',
+      // Typed-union schedule (#176) — weekly on Monday at 06:00.
+      schedule: { type: 'recurring', freq: 'weekly', day_of_week: 'mon', time: '06:00' },
       model: 'anthropic/claude-sonnet-4-6',
     },
   },
