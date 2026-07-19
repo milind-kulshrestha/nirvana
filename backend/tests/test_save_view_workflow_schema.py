@@ -40,3 +40,37 @@ def test_save_view_documents_run_endpoint():
     desc = _view_prop_description()
     assert "workflow" in desc
     assert "/api/files/views/{slug}/run" in desc
+
+
+# ---------------------------------------------------------------------------
+# The advertised schema must cover the whole contract and stay in sync with the
+# view-authoring skill (issue #173). If a workflow key is added to the
+# validator but not advertised, these fail.
+# ---------------------------------------------------------------------------
+
+from pathlib import Path  # noqa: E402
+
+from app.lib.files.views import _WORKFLOW_KEYS  # noqa: E402
+
+_SKILL = (
+    Path(__file__).resolve().parents[1] / "data/starter_skills/view-authoring/SKILL.md"
+)
+
+
+def test_save_view_description_covers_every_workflow_key():
+    desc = _save_view_description()
+    for key in _WORKFLOW_KEYS:
+        assert key in desc, f"save_view description omits workflow key {key!r}"
+
+
+def test_view_authoring_skill_covers_every_workflow_key():
+    text = _SKILL.read_text()
+    for key in _WORKFLOW_KEYS:
+        assert key in text, f"view-authoring skill omits workflow key {key!r}"
+
+
+def test_docs_do_not_advertise_cron():
+    """Cron strings silently never run (the scheduler takes keyword slots), so no
+    surface may teach them."""
+    assert "cron" not in _save_view_description().lower()
+    assert "cron" not in _SKILL.read_text().lower()

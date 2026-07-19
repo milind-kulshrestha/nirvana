@@ -447,6 +447,86 @@ async def test_save_view_validation_error_verbatim(ctx, nirvana_home):
     assert "hologram" in result.error
 
 
+def _persona_ctx():
+    """A real DB session with a persona-bearing Conversation the save_view
+    snapshot reads from (issue #173)."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.database import Base
+    from app.models.conversation import Conversation
+    from app.models.user import User
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    session.add(User(id=1, email="t@t.com", password_hash="x"))
+    session.add(
+        Conversation(
+            id=7,
+            user_id=1,
+            title="authoring",
+            agent_slug="macro-strategist",
+            model="anthropic/claude-opus-4-6",
+            skill_slugs=["yield-curve-read"],
+            custom_instruction_slugs=["no-hype"],
+        )
+    )
+    session.commit()
+    return ToolContext(db=session, user_id=1, conversation_id=7)
+
+
+@pytest.mark.asyncio
+async def test_save_view_snapshots_authoring_persona_into_unset_workflow(nirvana_home):
+    """A workflow authored with only a prompt inherits the conversation's persona
+    at save time, so a later headless run reproduces the authoring settings."""
+    from app.lib.files import views as views_lib
+
+    reg = build_builtin_registry()
+    view = dict(VIEW, workflow={"prompt": "Weekly macro."})
+    result = await reg.get("save_view").handler(
+        {"slug": "macro", "view": view}, _persona_ctx()
+    )
+
+    assert not result.is_error
+    wf = views_lib.get_view("macro").workflow
+    assert wf["agent_slug"] == "macro-strategist"
+    assert wf["model"] == "anthropic/claude-opus-4-6"
+    assert wf["skill_slugs"] == ["yield-curve-read"]
+    assert wf["custom_instruction_slugs"] == ["no-hype"]
+
+
+@pytest.mark.asyncio
+async def test_save_view_snapshot_does_not_override_explicit_fields(nirvana_home):
+    """Explicit workflow values win; only unset fields are filled from the
+    conversation."""
+    from app.lib.files import views as views_lib
+
+    reg = build_builtin_registry()
+    view = dict(
+        VIEW,
+        workflow={"prompt": "Weekly macro.", "agent_slug": "value-hunter"},
+    )
+    await reg.get("save_view").handler({"slug": "macro", "view": view}, _persona_ctx())
+
+    wf = views_lib.get_view("macro").workflow
+    assert wf["agent_slug"] == "value-hunter"  # explicit, not overwritten
+    assert wf["model"] == "anthropic/claude-opus-4-6"  # unset → snapshotted
+
+
+@pytest.mark.asyncio
+async def test_save_view_without_workflow_skips_snapshot(nirvana_home):
+    """No workflow → nothing to snapshot; a plain view saves unchanged."""
+    from app.lib.files import views as views_lib
+
+    reg = build_builtin_registry()
+    result = await reg.get("save_view").handler(
+        {"slug": "semis", "view": VIEW}, _persona_ctx()
+    )
+    assert not result.is_error
+    assert views_lib.get_view("semis").workflow is None
+
+
 @pytest.mark.asyncio
 async def test_get_view_single_and_list(ctx, nirvana_home):
     from app.lib.files import views as views_lib

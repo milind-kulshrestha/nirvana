@@ -681,13 +681,16 @@ TOOL_DEFINITIONS = [
             "description?, subjects?, blocks: [...], workflow?} with block kinds "
             "markdown | metric_grid | table | chart | quote_card; data slots "
             "take static data or a live binding. Optional workflow makes the "
-            "view re-runnable: {prompt: str, schedule?: cron_string, "
-            "model?: model_id}; the prompt may use {{subject}} (first subject) "
-            "and {{subjects}} (comma-joined) tokens filled from the view's "
-            "subjects at run time. Add a workflow when the user asks for "
-            "recurring or event-triggered research on the view. Load the "
-            "'view-authoring' skill for the full schema, binding sources, and "
-            "cron/token guidance before composing."
+            "view re-runnable: {prompt: str, schedule?: 'market_close'|'weekly' "
+            "(keyword slots, NOT free-form strings), model?, agent_slug?, "
+            "skill_slugs?, "
+            "custom_instruction_slugs?, tools?: {allow?, deny?}}; unset persona "
+            "fields are snapshotted from the authoring conversation at save time. "
+            "The prompt may use {{subject}} (first subject) and {{subjects}} "
+            "(comma-joined) tokens filled from the view's subjects at run time. "
+            "Add a workflow when the user asks for recurring or event-triggered "
+            "research on the view. Load the 'view-authoring' skill for the full "
+            "schema, binding sources, and schedule/token guidance before composing."
         ),
         "input_schema": {
             "type": "object",

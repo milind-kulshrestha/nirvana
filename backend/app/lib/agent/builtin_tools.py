@@ -966,12 +966,36 @@ async def handle_get_research(input: dict, ctx: ToolContext) -> ToolResult:
     return ToolResult(output=doc.to_dict())
 
 
+def _snapshot_workflow_persona(view: dict, ctx: ToolContext) -> None:
+    """Fill unset ``workflow`` persona fields from the authoring conversation, so
+    a later headless run reproduces the settings the view was composed under
+    (issue #173). Snapshotting at save time makes the values explicit and
+    survive conversation deletion. Explicit workflow values are never overwritten.
+    """
+    workflow = view.get("workflow") if isinstance(view, dict) else None
+    if not isinstance(workflow, dict) or ctx.conversation_id is None:
+        return
+    from app.models.conversation import Conversation
+
+    conv = (
+        ctx.db.query(Conversation)
+        .filter(Conversation.id == ctx.conversation_id)
+        .first()
+    )
+    if conv is None:
+        return
+    for field in ("agent_slug", "model", "skill_slugs", "custom_instruction_slugs"):
+        if not workflow.get(field) and getattr(conv, field):
+            workflow[field] = getattr(conv, field)
+
+
 async def handle_save_view(input: dict, ctx: ToolContext) -> ToolResult:
     """Validate and save a composed dashboard view; renders at /views/{slug}."""
     from app.lib.files import views as views_lib
     from app.lib.files.base import FrontmatterError, SlugError
 
     try:
+        _snapshot_workflow_persona(input["view"], ctx)
         doc = views_lib.save_view(input["slug"], input["view"])
         return ToolResult(
             output={

@@ -182,9 +182,45 @@ def _validate_block(slug: str, i: int, block: Any) -> None:
 # A workflow makes a view re-runnable: a headless agent turn that carries the
 # same persona selectors a user would pick interactively (epic #86, #152). The
 # selectors mirror Conversation columns so views_runner can rebuild the agent.
-_WORKFLOW_STR_FIELDS = ("schedule", "model", "agent_slug")
+#
+# ``schedule`` is a KEYWORD ENUM, not a cron string: each keyword names a slot
+# the scheduler actually fires (scheduler.py). A cron string used to validate
+# but silently never run — so the enum is the single source of truth, imported
+# by the scheduler (no schedule literals live there). Extend the tuple when a
+# new scheduler slot exists.
+SCHEDULE_MARKET_CLOSE = "market_close"
+SCHEDULE_WEEKLY = "weekly"
+WORKFLOW_SCHEDULES = (SCHEDULE_MARKET_CLOSE, SCHEDULE_WEEKLY)
+
+_WORKFLOW_STR_FIELDS = ("model", "agent_slug")
 _WORKFLOW_LIST_FIELDS = ("skill_slugs", "custom_instruction_slugs")
-_WORKFLOW_KEYS = {"prompt", *_WORKFLOW_STR_FIELDS, *_WORKFLOW_LIST_FIELDS}
+_WORKFLOW_KEYS = {
+    "prompt",
+    "schedule",
+    "tools",
+    *_WORKFLOW_STR_FIELDS,
+    *_WORKFLOW_LIST_FIELDS,
+}
+
+
+def _validate_tools(where: str, tools: Any) -> None:
+    """``workflow.tools`` is an object with optional 'allow'/'deny' string lists
+    (issue #173). The runner merges these over its defaults with user authority."""
+    if not isinstance(tools, dict):
+        raise FrontmatterError(
+            f"{where}: 'tools' must be an object with 'allow'/'deny' lists"
+        )
+    unknown = set(tools) - {"allow", "deny"}
+    if unknown:
+        raise FrontmatterError(
+            f"{where}: 'tools' has unknown keys {sorted(unknown)}; valid: allow, deny"
+        )
+    for key in ("allow", "deny"):
+        value = tools.get(key)
+        if value is not None and (
+            not isinstance(value, list) or not all(isinstance(s, str) for s in value)
+        ):
+            raise FrontmatterError(f"{where}: 'tools.{key}' must be a list of strings")
 
 
 def _validate_workflow(slug: str, wf: Any) -> None:
@@ -203,6 +239,13 @@ def _validate_workflow(slug: str, wf: Any) -> None:
     if not isinstance(prompt, str) or not prompt.strip():
         raise FrontmatterError(f"{where}: 'prompt' is required (non-empty string)")
 
+    schedule = wf.get("schedule")
+    if schedule is not None and schedule not in WORKFLOW_SCHEDULES:
+        raise FrontmatterError(
+            f"{where}: 'schedule' must be one of {', '.join(WORKFLOW_SCHEDULES)} "
+            f"(got {schedule!r}); cron strings are not supported"
+        )
+
     for key in _WORKFLOW_STR_FIELDS:
         value = wf.get(key)
         if value is not None and not isinstance(value, str):
@@ -214,6 +257,9 @@ def _validate_workflow(slug: str, wf: Any) -> None:
             not isinstance(value, list) or not all(isinstance(s, str) for s in value)
         ):
             raise FrontmatterError(f"{where}: '{key}' must be a list of strings")
+
+    if wf.get("tools") is not None:
+        _validate_tools(where, wf["tools"])
 
 
 def _validate_payload(slug: str, data: Any) -> dict[str, Any]:

@@ -250,7 +250,7 @@ def test_compute_block_accepted_but_inert():
 def _workflow(**overrides):
     wf = {
         "prompt": "Weekly macro summary: Fed speakers, CPI/PCE, Treasury auctions.",
-        "schedule": "0 6 * * 1",
+        "schedule": "weekly",
         "model": "anthropic/claude-sonnet-4-6",
         "agent_slug": "macro-strategist",
         "skill_slugs": ["yield-curve-read"],
@@ -292,7 +292,7 @@ def test_workflow_requires_prompt():
     from app.lib.files.base import FrontmatterError
 
     with pytest.raises(FrontmatterError, match="prompt"):
-        views.save_view("v", _view(workflow={"schedule": "0 6 * * 1"}))
+        views.save_view("v", _view(workflow={"schedule": "weekly"}))
 
 
 def test_workflow_prompt_must_be_nonempty_string():
@@ -333,6 +333,62 @@ def test_workflow_must_be_object():
 
     with pytest.raises(FrontmatterError, match="workflow"):
         views.save_view("v", _view(workflow="just a string"))
+
+
+def test_workflow_schedule_keyword_enum_accepted():
+    """The keyword slots the scheduler actually runs are valid schedules."""
+    from app.lib.files import views
+
+    for slot in views.WORKFLOW_SCHEDULES:
+        views.save_view("v", _view(workflow=_workflow(schedule=slot)))
+
+
+def test_workflow_schedule_rejects_cron_string():
+    """A cron string used to silently never run — now it fails save-validation
+    with a message naming the valid keyword slots (issue #173)."""
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(
+        FrontmatterError, match="market_close.*weekly|weekly.*market_close"
+    ):
+        views.save_view("v", _view(workflow=_workflow(schedule="0 22 * * 1-5")))
+
+
+def test_workflow_tools_shape_validated():
+    """workflow.tools is an object with optional 'allow'/'deny' string lists."""
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    views.save_view(
+        "v",
+        _view(
+            workflow=_workflow(
+                tools={"allow": ["run_script"], "deny": ["export_report"]}
+            )
+        ),
+    )
+    with pytest.raises(FrontmatterError, match="tools"):
+        views.save_view("v", _view(workflow=_workflow(tools=["run_script"])))
+    with pytest.raises(FrontmatterError, match="tools"):
+        views.save_view("v", _view(workflow=_workflow(tools={"allow": [1, 2]})))
+    with pytest.raises(FrontmatterError, match="tools"):
+        views.save_view("v", _view(workflow=_workflow(tools={"bogus": ["x"]})))
+
+
+def test_scheduler_imports_schedule_enum_from_views():
+    """The scheduler must not carry its own schedule-keyword string literals; it
+    reads the enum from views so the two can't drift (issue #173)."""
+    import inspect
+
+    from app.lib import scheduler
+    from app.lib.files import views
+
+    src = inspect.getsource(scheduler)
+    for slot in views.WORKFLOW_SCHEDULES:
+        assert f'"{slot}"' not in src and f"'{slot}'" not in src, (
+            f"scheduler.py hardcodes schedule literal {slot!r} instead of importing it"
+        )
 
 
 # ---------------------------------------------------------------------------
