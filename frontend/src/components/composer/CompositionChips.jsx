@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Bot, Cpu, Wrench } from 'lucide-react';
-import useChatStore from '../../stores/chatStore';
 import useFilesStore from '../../stores/filesStore';
 import { API_BASE } from '../../config';
 import {
@@ -15,17 +14,21 @@ import ConfigureToolsModal from './ConfigureToolsModal';
 const CHIP_CLS =
   'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-border bg-background text-xs text-foreground hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 
-export default function CompositionChips() {
-  const {
-    selectedAgent,
-    setSelectedAgent,
-    selectedModel,
-    setSelectedModel,
-    selectedSkills,
-    selectedInstructions,
-    isStreaming,
-  } = useChatStore();
-
+// Controlled selector chips for a persona (agent / model / skills+instructions).
+// Two callers: ComposeBar backs `value`/`onChange` with useChatStore (the chat
+// thread), the Automation panel backs them with a workflow draft. The agent and
+// model *catalogs* stay internal (shared reference data) — only the selection is
+// lifted. `disabled` gates every control while a run is in flight.
+export default function CompositionChips({
+  agent,
+  onAgentChange,
+  model,
+  onModelChange,
+  skills,
+  instructions,
+  onToolsChange,
+  disabled,
+}) {
   const agents = useFilesStore((s) => s.agents);
   const loadKind = useFilesStore((s) => s.loadKind);
 
@@ -42,18 +45,18 @@ export default function CompositionChips() {
       .catch(() => {});
   }, [loadKind]);
 
-  const totalTools = selectedSkills.length + selectedInstructions.length;
+  const totalTools = skills.length + instructions.length;
 
-  const currentAgent = agents.find((a) => a.slug === selectedAgent);
+  const currentAgent = agents.find((a) => a.slug === agent);
   const agentLabel = currentAgent ? currentAgent.name : 'No agent';
-  const currentModel = models.find((m) => m.id === selectedModel);
-  const modelLabel = currentModel ? currentModel.display_name : selectedModel;
+  const currentModel = models.find((m) => m.id === model);
+  const modelLabel = currentModel ? currentModel.display_name : model;
 
   return (
     <div className="flex items-center gap-2 mt-2">
       <DropdownMenu>
-        <DropdownMenuTrigger asChild disabled={isStreaming}>
-          <button type="button" disabled={isStreaming} className={CHIP_CLS}>
+        <DropdownMenuTrigger asChild disabled={disabled}>
+          <button type="button" disabled={disabled} className={CHIP_CLS}>
             <Bot className="h-3 w-3 text-muted-foreground" />
             <span>{agentLabel}</span>
             <ChevronDown className="h-3 w-3 text-muted-foreground" />
@@ -61,8 +64,8 @@ export default function CompositionChips() {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
           <DropdownMenuItem
-            onSelect={() => setSelectedAgent(null)}
-            className={!selectedAgent ? 'bg-muted' : ''}
+            onSelect={() => onAgentChange(null)}
+            className={!agent ? 'bg-muted' : ''}
           >
             No agent
             <span className="ml-2 text-[10px] text-muted-foreground">plain LLM</span>
@@ -71,8 +74,8 @@ export default function CompositionChips() {
           {agents.map((a) => (
             <DropdownMenuItem
               key={a.slug}
-              onSelect={() => setSelectedAgent(a.slug, a)}
-              className={selectedAgent === a.slug ? 'bg-muted' : ''}
+              onSelect={() => onAgentChange(a.slug, a)}
+              className={agent === a.slug ? 'bg-muted' : ''}
             >
               <div className="flex flex-col">
                 <span>{a.name}</span>
@@ -88,8 +91,8 @@ export default function CompositionChips() {
       </DropdownMenu>
 
       <DropdownMenu>
-        <DropdownMenuTrigger asChild disabled={isStreaming}>
-          <button type="button" disabled={isStreaming} className={CHIP_CLS}>
+        <DropdownMenuTrigger asChild disabled={disabled}>
+          <button type="button" disabled={disabled} className={CHIP_CLS}>
             <Cpu className="h-3 w-3 text-muted-foreground" />
             <span>{modelLabel}</span>
             <ChevronDown className="h-3 w-3 text-muted-foreground" />
@@ -99,8 +102,8 @@ export default function CompositionChips() {
           {models.map((m) => (
             <DropdownMenuItem
               key={m.id}
-              onSelect={() => setSelectedModel(m.id)}
-              className={selectedModel === m.id ? 'bg-muted' : ''}
+              onSelect={() => onModelChange(m.id)}
+              className={model === m.id ? 'bg-muted' : ''}
             >
               {m.display_name}
               <span className="ml-2 text-[10px] text-muted-foreground">{m.provider}</span>
@@ -112,7 +115,7 @@ export default function CompositionChips() {
       <button
         type="button"
         onClick={() => setToolsOpen(true)}
-        disabled={isStreaming}
+        disabled={disabled}
         title="Configure skills and custom instructions"
         className={CHIP_CLS}
       >
@@ -125,7 +128,13 @@ export default function CompositionChips() {
         )}
       </button>
 
-      <ConfigureToolsModal open={toolsOpen} onOpenChange={setToolsOpen} />
+      <ConfigureToolsModal
+        open={toolsOpen}
+        onOpenChange={setToolsOpen}
+        skills={skills}
+        instructions={instructions}
+        onApply={onToolsChange}
+      />
     </div>
   );
 }

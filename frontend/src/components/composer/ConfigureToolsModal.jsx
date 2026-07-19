@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Sparkles, FileText, Server, Check } from 'lucide-react';
-import useChatStore from '../../stores/chatStore';
 import useFilesStore from '../../stores/filesStore';
 import {
   Dialog,
@@ -68,20 +67,15 @@ function SectionHeader({ icon, label, count, tag }) {
   );
 }
 
-function ConfigureToolsForm({ onOpenChange }) {
-  const selectedSkills = useChatStore((s) => s.selectedSkills);
-  const selectedInstructions = useChatStore((s) => s.selectedInstructions);
-  const setSelectedSkills = useChatStore((s) => s.setSelectedSkills);
-  const setSelectedInstructions = useChatStore((s) => s.setSelectedInstructions);
-
-  const skills = useFilesStore((s) => s.skills);
-  const instructions = useFilesStore((s) => s['custom-instructions']);
+function ConfigureToolsForm({ onOpenChange, skills, instructions, onApply }) {
+  const skillCatalog = useFilesStore((s) => s.skills);
+  const instructionCatalog = useFilesStore((s) => s['custom-instructions']);
   const mcpServers = useFilesStore((s) => s['mcp-servers']);
   const loadKind = useFilesStore((s) => s.loadKind);
 
-  // Drafts snapshot the store on open; Cancel reverts, Apply commits.
-  const [draftSkills, setDraftSkills] = useState(selectedSkills);
-  const [draftInstructions, setDraftInstructions] = useState(selectedInstructions);
+  // Drafts snapshot the incoming selection on open; Cancel reverts, Apply commits.
+  const [draftSkills, setDraftSkills] = useState(skills);
+  const [draftInstructions, setDraftInstructions] = useState(instructions);
 
   useEffect(() => {
     // Refresh from disk in case files changed since the sidebar last loaded.
@@ -99,20 +93,19 @@ function ConfigureToolsForm({ onOpenChange }) {
   };
 
   const apply = () => {
-    setSelectedSkills(draftSkills);
-    setSelectedInstructions(draftInstructions);
+    onApply(draftSkills, draftInstructions);
     onOpenChange(false);
   };
 
   const totalSelected = draftSkills.length + draftInstructions.length;
 
   const sortedSkills = useMemo(
-    () => [...skills].sort((a, b) => a.name.localeCompare(b.name)),
-    [skills],
+    () => [...skillCatalog].sort((a, b) => a.name.localeCompare(b.name)),
+    [skillCatalog],
   );
   const sortedInstructions = useMemo(
-    () => [...instructions].sort((a, b) => a.name.localeCompare(b.name)),
-    [instructions],
+    () => [...instructionCatalog].sort((a, b) => a.name.localeCompare(b.name)),
+    [instructionCatalog],
   );
 
   return (
@@ -218,10 +211,23 @@ function ConfigureToolsForm({ onOpenChange }) {
   );
 }
 
-export default function ConfigureToolsModal({ open, onOpenChange }) {
+export default function ConfigureToolsModal({
+  open,
+  onOpenChange,
+  skills,
+  instructions,
+  onApply,
+}) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {open && <ConfigureToolsForm onOpenChange={onOpenChange} />}
+      {open && (
+        <ConfigureToolsForm
+          onOpenChange={onOpenChange}
+          skills={skills}
+          instructions={instructions}
+          onApply={onApply}
+        />
+      )}
     </Dialog>
   );
 }

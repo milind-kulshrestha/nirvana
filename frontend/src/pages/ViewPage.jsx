@@ -8,9 +8,12 @@ import {
   collectBlockBindings,
 } from '../components/blocks/viewBindings';
 import useBindings from '../hooks/useBindings';
-import { humanizeCron } from '../lib/cronHuman';
+import { humanizeSchedule } from '../lib/schedule';
 import { Button } from '../components/ui/button';
 import { Textarea } from '../components/ui/textarea';
+import { Label } from '../components/ui/label';
+import CompositionChips from '../components/composer/CompositionChips';
+import { ScheduleEditor } from '../components/views/ScheduleEditor';
 
 export default function ViewPage() {
   const { slug } = useParams();
@@ -206,27 +209,43 @@ function AutomationPanel({ slug, view, onRefresh, onSaved }) {
   const { workflow, last_run: lastRun } = view;
   const [open, setOpen] = useState(true);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(workflow.prompt ?? '');
+  const [draftWorkflow, setDraftWorkflow] = useState(workflow);
+  const [scheduleOptions, setScheduleOptions] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
 
-  const schedule = workflow.schedule ? humanizeCron(workflow.schedule) : null;
+  const schedule = workflow.schedule ? humanizeSchedule(workflow.schedule) : null;
   const lastRunAt = lastRun?.completed_at ? fmtRunTime(lastRun.completed_at) : null;
+
+  const setField = (key, value) => setDraftWorkflow((w) => ({ ...w, [key]: value }));
+
+  useEffect(() => {
+    // Option set for the schedule editor, single-sourced from the #176 validator.
+    fetch(`${API_BASE}/api/settings/schedule-options`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setScheduleOptions)
+      .catch(() => {});
+  }, []);
 
   async function save() {
     setSaving(true);
     setSaveError(null);
     try {
       // PUT /api/files/views/{slug} is a full replace, not a patch — send the
-      // whole view with only workflow.prompt changed so nothing else is dropped.
-      const nextView = { ...view, workflow: { ...workflow, prompt: draft } };
+      // whole view with the edited workflow so every persona field round-trips.
+      const nextView = { ...view, workflow: draftWorkflow };
       const res = await fetch(`${API_BASE}/api/files/views/${slug}`, {
         method: 'PUT',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextView),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        // The validator returns 422 {detail: "<field-named message>"} (#176);
+        // surface it verbatim so the user sees which field was rejected.
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.detail || `HTTP ${res.status}`);
+      }
       onSaved?.(await res.json());
       setEditing(false);
     } catch (err) {
@@ -279,15 +298,54 @@ function AutomationPanel({ slug, view, onRefresh, onSaved }) {
             </span>
           </div>
 
-          {/* Prompt (read-only by default, editable on demand) */}
+          {/* Persona (read-only by default, fully editable on demand) */}
           {editing ? (
-            <div className="space-y-2">
-              <Textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                rows={5}
-                aria-label="Workflow prompt"
-              />
+            <div className="space-y-4">
+              {/* Agent / model / skills+instructions — the same composer
+                  selectors the chat uses, backed by the workflow draft. */}
+              <div className="space-y-1.5">
+                <Label>Agent, model &amp; tools</Label>
+                <CompositionChips
+                  agent={draftWorkflow.agent_slug ?? null}
+                  onAgentChange={(agentSlug) => setField('agent_slug', agentSlug)}
+                  model={draftWorkflow.model ?? ''}
+                  onModelChange={(id) => setField('model', id)}
+                  skills={draftWorkflow.skill_slugs ?? []}
+                  instructions={draftWorkflow.custom_instruction_slugs ?? []}
+                  onToolsChange={(s, i) =>
+                    setDraftWorkflow((w) => ({
+                      ...w,
+                      skill_slugs: s,
+                      custom_instruction_slugs: i,
+                    }))
+                  }
+                  disabled={saving}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="wf-prompt">Prompt</Label>
+                <Textarea
+                  id="wf-prompt"
+                  value={draftWorkflow.prompt ?? ''}
+                  onChange={(e) => setField('prompt', e.target.value)}
+                  rows={5}
+                  aria-label="Workflow prompt"
+                />
+              </div>
+
+              {scheduleOptions && (
+                <div className="space-y-1.5">
+                  <Label>Schedule</Label>
+                  <ScheduleEditor
+                    value={draftWorkflow.schedule}
+                    options={scheduleOptions}
+                    onChange={(sched) => setField('schedule', sched)}
+                    disabled={saving}
+                  />
+                </div>
+              )}
+
               {saveError && (
                 <p className="text-xs text-destructive">Save failed: {saveError}</p>
               )}
@@ -299,7 +357,7 @@ function AutomationPanel({ slug, view, onRefresh, onSaved }) {
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    setDraft(workflow.prompt ?? '');
+                    setDraftWorkflow(workflow);
                     setSaveError(null);
                     setEditing(false);
                   }}
@@ -316,7 +374,7 @@ function AutomationPanel({ slug, view, onRefresh, onSaved }) {
               </p>
               <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
                 <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
-                Edit prompt
+                Configure
               </Button>
             </div>
           )}
