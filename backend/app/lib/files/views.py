@@ -183,14 +183,28 @@ def _validate_block(slug: str, i: int, block: Any) -> None:
 # same persona selectors a user would pick interactively (epic #86, #152). The
 # selectors mirror Conversation columns so views_runner can rebuild the agent.
 #
-# ``schedule`` is a KEYWORD ENUM, not a cron string: each keyword names a slot
-# the scheduler actually fires (scheduler.py). A cron string used to validate
-# but silently never run — so the enum is the single source of truth, imported
-# by the scheduler (no schedule literals live there). Extend the tuple when a
-# new scheduler slot exists.
-SCHEDULE_MARKET_CLOSE = "market_close"
-SCHEDULE_WEEKLY = "weekly"
-WORKFLOW_SCHEDULES = (SCHEDULE_MARKET_CLOSE, SCHEDULE_WEEKLY)
+# ``schedule`` is a TYPED UNION (issue #176), not a keyword or cron string. The
+# ``type`` discriminator picks the shape; the scheduler imports these option
+# sets so no schedule literal lives there (they can't drift). One APScheduler
+# CronTrigger fires per recurring view; event views fire from a daily calendar
+# sweep. The legacy flat keywords (market_close/weekly) are retired — a string
+# schedule now fails validation naming the valid frequencies.
+SCHEDULE_TYPE_RECURRING = "recurring"
+SCHEDULE_TYPE_EVENT = "event"
+SCHEDULE_TYPES = (SCHEDULE_TYPE_RECURRING, SCHEDULE_TYPE_EVENT)
+
+SCHEDULE_FREQS = ("daily", "weekly", "monthly", "quarterly", "annual")
+SCHEDULE_DAYS_OF_WEEK = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# day_of_month caps at 28 (+ "last") so a day-31 schedule can't silently skip
+# short months; "last" resolves to the true month end in the CronTrigger.
+SCHEDULE_DAY_OF_MONTH_MAX = 28
+SCHEDULE_DAY_OF_MONTH_LAST = "last"
+# ``on`` accepts any CalendarEvent.event_type in the contract, but only wired
+# types validate; others unlock as calendar coverage lands (no contract change).
+SCHEDULE_EVENT_TYPES = ("earnings",)
+SCHEDULE_EVENT_OFFSETS = ("same_day_evening", "next_morning")
+# Quarterly anchors to calendar quarters (Jan/Apr/Jul/Oct).
+SCHEDULE_QUARTERLY_MONTHS = "1,4,7,10"
 
 _WORKFLOW_STR_FIELDS = ("model", "agent_slug")
 _WORKFLOW_LIST_FIELDS = ("skill_slugs", "custom_instruction_slugs")
@@ -223,6 +237,149 @@ def _validate_tools(where: str, tools: Any) -> None:
             raise FrontmatterError(f"{where}: 'tools.{key}' must be a list of strings")
 
 
+_SCHEDULE_RECURRING_KEYS = {
+    "type",
+    "freq",
+    "time",
+    "day_of_week",
+    "day_of_month",
+    "month",
+}
+_SCHEDULE_EVENT_KEYS = {"type", "on", "when"}
+
+
+def _validate_time_hhmm(where: str, value: Any) -> None:
+    """24-hour ``HH:MM`` (ET), zero-padded — e.g. ``09:30``, ``16:15``."""
+    if not isinstance(value, str) or ":" not in value:
+        raise FrontmatterError(
+            f"{where}: 'time' must be 'HH:MM' 24-hour (got {value!r})"
+        )
+    hh, _, mm = value.partition(":")
+    if not (len(hh) == 2 and len(mm) == 2 and hh.isdigit() and mm.isdigit()):
+        raise FrontmatterError(
+            f"{where}: 'time' must be 'HH:MM' 24-hour (got {value!r})"
+        )
+    h, m = int(hh), int(mm)
+    if not (0 <= h <= 23 and 0 <= m <= 59):
+        raise FrontmatterError(f"{where}: 'time' out of range (got {value!r})")
+
+
+def _validate_day_of_month(where: str, value: Any) -> None:
+    if value == SCHEDULE_DAY_OF_MONTH_LAST:
+        return
+    # bool is an int subclass — reject it explicitly.
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise FrontmatterError(
+            f"{where}: 'day_of_month' must be 1-{SCHEDULE_DAY_OF_MONTH_MAX} or "
+            f"{SCHEDULE_DAY_OF_MONTH_LAST!r} (got {value!r})"
+        )
+    if not (1 <= value <= SCHEDULE_DAY_OF_MONTH_MAX):
+        raise FrontmatterError(
+            f"{where}: 'day_of_month' must be 1-{SCHEDULE_DAY_OF_MONTH_MAX} or "
+            f"{SCHEDULE_DAY_OF_MONTH_LAST!r} (got {value!r}); a day past 28 would "
+            f"silently skip short months"
+        )
+
+
+def _validate_schedule(where: str, schedule: Any) -> None:
+    """A typed-union schedule (issue #176): ``type`` picks recurring vs event,
+    then per-type required fields are enforced. The legacy flat keyword form is
+    retired — a non-object schedule fails with the valid frequencies named."""
+    if not isinstance(schedule, dict):
+        raise FrontmatterError(
+            f"{where}: 'schedule' must be a typed object with 'type' "
+            f"({' or '.join(SCHEDULE_TYPES)}); the flat keyword form "
+            f"(market_close, weekly) is retired. Recurring frequencies: "
+            f"{', '.join(SCHEDULE_FREQS)}."
+        )
+
+    stype = schedule.get("type")
+    if stype not in SCHEDULE_TYPES:
+        raise FrontmatterError(
+            f"{where}: 'schedule.type' must be one of {', '.join(SCHEDULE_TYPES)} "
+            f"(got {stype!r})"
+        )
+
+    allowed = (
+        _SCHEDULE_RECURRING_KEYS
+        if stype == SCHEDULE_TYPE_RECURRING
+        else _SCHEDULE_EVENT_KEYS
+    )
+    unknown = set(schedule) - allowed
+    if unknown:
+        raise FrontmatterError(
+            f"{where}: 'schedule' has unknown keys {sorted(unknown)} for "
+            f"type {stype!r}; valid: {', '.join(sorted(allowed))}"
+        )
+
+    if stype == SCHEDULE_TYPE_RECURRING:
+        freq = schedule.get("freq")
+        if freq not in SCHEDULE_FREQS:
+            raise FrontmatterError(
+                f"{where}: 'schedule.freq' must be one of {', '.join(SCHEDULE_FREQS)} "
+                f"(got {freq!r})"
+            )
+        if "time" not in schedule:
+            raise FrontmatterError(f"{where}: recurring 'schedule' requires 'time'")
+        _validate_time_hhmm(where, schedule["time"])
+
+        if freq == "weekly":
+            dow = schedule.get("day_of_week")
+            if dow not in SCHEDULE_DAYS_OF_WEEK:
+                raise FrontmatterError(
+                    f"{where}: weekly 'schedule' requires 'day_of_week' in "
+                    f"{', '.join(SCHEDULE_DAYS_OF_WEEK)} (got {dow!r})"
+                )
+        elif freq in ("monthly", "quarterly", "annual"):
+            if "day_of_month" not in schedule:
+                raise FrontmatterError(
+                    f"{where}: {freq} 'schedule' requires 'day_of_month'"
+                )
+            _validate_day_of_month(where, schedule["day_of_month"])
+            if freq == "annual":
+                month = schedule.get("month")
+                if not (
+                    isinstance(month, int)
+                    and not isinstance(month, bool)
+                    and 1 <= month <= 12
+                ):
+                    raise FrontmatterError(
+                        f"{where}: annual 'schedule' requires 'month' 1-12 "
+                        f"(got {month!r})"
+                    )
+    else:  # event
+        on = schedule.get("on")
+        if on not in SCHEDULE_EVENT_TYPES:
+            raise FrontmatterError(
+                f"{where}: 'schedule.on' must be a wired event type "
+                f"({', '.join(SCHEDULE_EVENT_TYPES)}); (got {on!r})"
+            )
+        when = schedule.get("when")
+        if when not in SCHEDULE_EVENT_OFFSETS:
+            raise FrontmatterError(
+                f"{where}: event 'schedule' requires 'when' in "
+                f"{', '.join(SCHEDULE_EVENT_OFFSETS)} (got {when!r})"
+            )
+
+
+def recurring_cron_kwargs(schedule: dict[str, Any]) -> dict[str, Any]:
+    """Translate a validated recurring schedule into APScheduler ``CronTrigger``
+    kwargs (ET is applied by the caller). Quarterly anchors to Jan/Apr/Jul/Oct;
+    ``day_of_month: "last"`` passes through as APScheduler's ``day="last"``."""
+    hh, _, mm = schedule["time"].partition(":")
+    kwargs: dict[str, Any] = {"hour": int(hh), "minute": int(mm)}
+    freq = schedule["freq"]
+    if freq == "weekly":
+        kwargs["day_of_week"] = schedule["day_of_week"]
+    elif freq in ("monthly", "quarterly", "annual"):
+        kwargs["day"] = schedule["day_of_month"]
+        if freq == "quarterly":
+            kwargs["month"] = SCHEDULE_QUARTERLY_MONTHS
+        elif freq == "annual":
+            kwargs["month"] = schedule["month"]
+    return kwargs
+
+
 def _validate_workflow(slug: str, wf: Any) -> None:
     where = f"view '{slug}': 'workflow'"
     if not isinstance(wf, dict):
@@ -239,12 +396,8 @@ def _validate_workflow(slug: str, wf: Any) -> None:
     if not isinstance(prompt, str) or not prompt.strip():
         raise FrontmatterError(f"{where}: 'prompt' is required (non-empty string)")
 
-    schedule = wf.get("schedule")
-    if schedule is not None and schedule not in WORKFLOW_SCHEDULES:
-        raise FrontmatterError(
-            f"{where}: 'schedule' must be one of {', '.join(WORKFLOW_SCHEDULES)} "
-            f"(got {schedule!r}); cron strings are not supported"
-        )
+    if wf.get("schedule") is not None:
+        _validate_schedule(where, wf["schedule"])
 
     for key in _WORKFLOW_STR_FIELDS:
         value = wf.get(key)

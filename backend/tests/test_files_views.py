@@ -250,7 +250,12 @@ def test_compute_block_accepted_but_inert():
 def _workflow(**overrides):
     wf = {
         "prompt": "Weekly macro summary: Fed speakers, CPI/PCE, Treasury auctions.",
-        "schedule": "weekly",
+        "schedule": {
+            "type": "recurring",
+            "freq": "weekly",
+            "day_of_week": "fri",
+            "time": "16:15",
+        },
         "model": "anthropic/claude-sonnet-4-6",
         "agent_slug": "macro-strategist",
         "skill_slugs": ["yield-curve-read"],
@@ -292,7 +297,14 @@ def test_workflow_requires_prompt():
     from app.lib.files.base import FrontmatterError
 
     with pytest.raises(FrontmatterError, match="prompt"):
-        views.save_view("v", _view(workflow={"schedule": "weekly"}))
+        views.save_view(
+            "v",
+            _view(
+                workflow={
+                    "schedule": {"type": "recurring", "freq": "daily", "time": "09:00"}
+                }
+            ),
+        )
 
 
 def test_workflow_prompt_must_be_nonempty_string():
@@ -335,24 +347,236 @@ def test_workflow_must_be_object():
         views.save_view("v", _view(workflow="just a string"))
 
 
-def test_workflow_schedule_keyword_enum_accepted():
-    """The keyword slots the scheduler actually runs are valid schedules."""
+def test_workflow_recurring_schedules_accepted():
+    """Every recurring frequency, with its per-freq required fields, saves."""
     from app.lib.files import views
 
-    for slot in views.WORKFLOW_SCHEDULES:
-        views.save_view("v", _view(workflow=_workflow(schedule=slot)))
+    valid = [
+        {"type": "recurring", "freq": "daily", "time": "07:00"},
+        {"type": "recurring", "freq": "weekly", "day_of_week": "mon", "time": "16:15"},
+        {"type": "recurring", "freq": "monthly", "day_of_month": 1, "time": "09:30"},
+        {
+            "type": "recurring",
+            "freq": "monthly",
+            "day_of_month": "last",
+            "time": "16:00",
+        },
+        {"type": "recurring", "freq": "quarterly", "day_of_month": 5, "time": "10:00"},
+        {
+            "type": "recurring",
+            "freq": "annual",
+            "day_of_month": 15,
+            "month": 1,
+            "time": "08:00",
+        },
+    ]
+    for sched in valid:
+        views.save_view("v", _view(workflow=_workflow(schedule=sched)))
 
 
-def test_workflow_schedule_rejects_cron_string():
-    """A cron string used to silently never run — now it fails save-validation
-    with a message naming the valid keyword slots (issue #173)."""
+def test_workflow_event_schedule_accepted():
+    """An event trigger on earnings with an offset saves."""
+    from app.lib.files import views
+
+    for when in ("same_day_evening", "next_morning"):
+        views.save_view(
+            "v",
+            _view(
+                workflow=_workflow(
+                    schedule={"type": "event", "on": "earnings", "when": when}
+                )
+            ),
+        )
+
+
+def test_schedule_requires_type():
     from app.lib.files import views
     from app.lib.files.base import FrontmatterError
 
-    with pytest.raises(
-        FrontmatterError, match="market_close.*weekly|weekly.*market_close"
-    ):
-        views.save_view("v", _view(workflow=_workflow(schedule="0 22 * * 1-5")))
+    with pytest.raises(FrontmatterError, match="type"):
+        views.save_view("v", _view(workflow=_workflow(schedule={"freq": "daily"})))
+
+
+def test_schedule_recurring_requires_freq_and_time():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="freq"):
+        views.save_view(
+            "v",
+            _view(workflow=_workflow(schedule={"type": "recurring", "time": "09:00"})),
+        )
+    with pytest.raises(FrontmatterError, match="time"):
+        views.save_view(
+            "v",
+            _view(workflow=_workflow(schedule={"type": "recurring", "freq": "daily"})),
+        )
+
+
+def test_schedule_weekly_requires_day_of_week():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="day_of_week"):
+        views.save_view(
+            "v",
+            _view(
+                workflow=_workflow(
+                    schedule={"type": "recurring", "freq": "weekly", "time": "09:00"}
+                )
+            ),
+        )
+
+
+def test_schedule_monthly_day_of_month_range():
+    """day_of_month is 1-28 or 'last' — day 31 would silently skip short months."""
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    for bad in (0, 29, 31, "31", "eom"):
+        with pytest.raises(FrontmatterError, match="day_of_month"):
+            views.save_view(
+                "v",
+                _view(
+                    workflow=_workflow(
+                        schedule={
+                            "type": "recurring",
+                            "freq": "monthly",
+                            "day_of_month": bad,
+                            "time": "09:00",
+                        }
+                    )
+                ),
+            )
+
+
+def test_schedule_annual_requires_month():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="month"):
+        views.save_view(
+            "v",
+            _view(
+                workflow=_workflow(
+                    schedule={
+                        "type": "recurring",
+                        "freq": "annual",
+                        "day_of_month": 15,
+                        "time": "09:00",
+                    }
+                )
+            ),
+        )
+
+
+def test_schedule_rejects_unknown_freq():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="freq"):
+        views.save_view(
+            "v",
+            _view(
+                workflow=_workflow(
+                    schedule={"type": "recurring", "freq": "hourly", "time": "09:00"}
+                )
+            ),
+        )
+
+
+def test_schedule_rejects_time_out_of_range():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    for bad in ("24:00", "12:60", "9:00", "0900", "noon"):
+        with pytest.raises(FrontmatterError, match="time"):
+            views.save_view(
+                "v",
+                _view(
+                    workflow=_workflow(
+                        schedule={"type": "recurring", "freq": "daily", "time": bad}
+                    )
+                ),
+            )
+
+
+def test_schedule_event_rejects_unwired_on():
+    """`on` accepts any event_type in contract, but only wired ones save now."""
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="on"):
+        views.save_view(
+            "v",
+            _view(
+                workflow=_workflow(
+                    schedule={
+                        "type": "event",
+                        "on": "dividends",
+                        "when": "next_morning",
+                    }
+                )
+            ),
+        )
+
+
+def test_schedule_event_requires_when():
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="when"):
+        views.save_view(
+            "v",
+            _view(workflow=_workflow(schedule={"type": "event", "on": "earnings"})),
+        )
+
+
+def test_schedule_rejects_legacy_market_close():
+    """The retired keyword form fails on next save, naming the valid frequencies."""
+    from app.lib.files import views
+    from app.lib.files.base import FrontmatterError
+
+    with pytest.raises(FrontmatterError, match="daily.*weekly.*monthly|frequenc"):
+        views.save_view("v", _view(workflow=_workflow(schedule="market_close")))
+
+
+def test_recurring_cron_kwargs_quarterly_anchors_and_last():
+    """Quarterly anchors to Jan/Apr/Jul/Oct; 'last' passes through as day='last'."""
+    from app.lib.files import views
+
+    q = views.recurring_cron_kwargs(
+        {
+            "type": "recurring",
+            "freq": "quarterly",
+            "day_of_month": "last",
+            "time": "16:30",
+        }
+    )
+    assert q["month"] == "1,4,7,10"
+    assert q["day"] == "last"
+    assert q["hour"] == 16 and q["minute"] == 30
+
+    daily = views.recurring_cron_kwargs(
+        {"type": "recurring", "freq": "daily", "time": "07:05"}
+    )
+    assert daily == {"hour": 7, "minute": 5}
+
+    weekly = views.recurring_cron_kwargs(
+        {"type": "recurring", "freq": "weekly", "day_of_week": "fri", "time": "16:15"}
+    )
+    assert weekly == {"hour": 16, "minute": 15, "day_of_week": "fri"}
+
+    annual = views.recurring_cron_kwargs(
+        {
+            "type": "recurring",
+            "freq": "annual",
+            "day_of_month": 2,
+            "month": 3,
+            "time": "08:00",
+        }
+    )
+    assert annual == {"hour": 8, "minute": 0, "day": 2, "month": 3}
 
 
 def test_workflow_tools_shape_validated():
@@ -376,18 +600,27 @@ def test_workflow_tools_shape_validated():
         views.save_view("v", _view(workflow=_workflow(tools={"bogus": ["x"]})))
 
 
-def test_scheduler_imports_schedule_enum_from_views():
-    """The scheduler must not carry its own schedule-keyword string literals; it
-    reads the enum from views so the two can't drift (issue #173)."""
+def test_scheduler_carries_no_schedule_literals():
+    """The scheduler must not hardcode any schedule option string; it reads the
+    option set from views so the two can't drift (issue #176)."""
     import inspect
 
     from app.lib import scheduler
     from app.lib.files import views
 
+    # The schedule slot vocabulary — types, frequencies, and event offsets — is
+    # what the scheduler branches on and must import, not hardcode. (Calendar
+    # event_types like "earnings" are a separate concept the post-earnings job
+    # #156 legitimately references, so they're not part of this guard.)
     src = inspect.getsource(scheduler)
-    for slot in views.WORKFLOW_SCHEDULES:
-        assert f'"{slot}"' not in src and f"'{slot}'" not in src, (
-            f"scheduler.py hardcodes schedule literal {slot!r} instead of importing it"
+    literals = (
+        *views.SCHEDULE_TYPES,
+        *views.SCHEDULE_FREQS,
+        *views.SCHEDULE_EVENT_OFFSETS,
+    )
+    for lit in literals:
+        assert f'"{lit}"' not in src and f"'{lit}'" not in src, (
+            f"scheduler.py hardcodes schedule literal {lit!r} instead of importing it"
         )
 
 
