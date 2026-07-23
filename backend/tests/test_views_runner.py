@@ -130,6 +130,55 @@ def test_run_view_workflow_marks_failed_on_agent_error(db, patched):
     assert "boom" in result.error
 
 
+# ---------------------------------------------------------------------------
+# last_run stamp: the in-memory _runs registry is wiped on sidecar restart, so
+# the outcome is persisted on the view file — the single source /workflows and
+# the config page read for "last run".
+# ---------------------------------------------------------------------------
+
+
+def test_run_view_workflow_stamps_last_run_on_view(db, patched):
+    from app.lib.files import views
+
+    _save_view_with_workflow()
+
+    result = patched.run_view_workflow("macro", db=db)
+
+    saved = views.get_view("macro")
+    assert saved.last_run is not None, "run left no last_run stamp on the view"
+    assert saved.last_run["status"] == "completed"
+    assert saved.last_run["completed_at"] == result.completed_at.isoformat()
+    # …and it reaches the API layer both surfaces read.
+    assert saved.to_dict()["last_run"]["status"] == "completed"
+    assert saved.summary()["last_run"]["status"] == "completed"
+
+
+def test_run_view_workflow_last_run_records_failure(db, patched):
+    from app.lib.files import views
+
+    _save_view_with_workflow()
+    FakeAgent.events = [{"type": "error", "message": "boom"}]
+
+    patched.run_view_workflow("macro", db=db)
+
+    assert views.get_view("macro").last_run["status"] == "failed"
+
+
+def test_run_view_workflow_last_run_preserves_workflow_and_blocks(db, patched):
+    """Stamping last_run is a full-replace save; it must not drop the workflow
+    or the freshly-generated content."""
+    from app.lib.files import views
+
+    _save_view_with_workflow()
+
+    patched.run_view_workflow("macro", db=db)
+
+    saved = views.get_view("macro")
+    assert saved.workflow is not None
+    assert saved.workflow["agent_slug"] == "macro-strategist"
+    assert saved.blocks == [{"kind": "markdown", "content": "## Macro"}]
+
+
 def test_run_view_workflow_substitutes_subject_tokens(db, patched):
     from app.lib.files import views
     from app.models.message import Message

@@ -5,6 +5,13 @@ import { MemoryRouter } from 'react-router-dom';
 
 import WorkflowsDashboard from './WorkflowsDashboard';
 
+// Spy on navigation while keeping the real MemoryRouter for context.
+const { mockNavigate } = vi.hoisted(() => ({ mockNavigate: vi.fn() }));
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useNavigate: () => mockNavigate,
+}));
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // GET /api/files/views returns summaries; only those with a `workflow` belong
@@ -92,8 +99,18 @@ function buttonByText(container, text) {
   );
 }
 
+function setInputValue(el, value) {
+  const setter = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    'value',
+  ).set;
+  setter.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 describe('WorkflowsDashboard', () => {
   beforeEach(() => {
+    mockNavigate.mockReset();
     vi.stubGlobal('fetch', makeFetch());
   });
   afterEach(() => {
@@ -152,6 +169,74 @@ describe('WorkflowsDashboard', () => {
     });
     expect(container.textContent.toLowerCase()).toContain('completed');
 
+    await unmount();
+  });
+
+  it('New workflow creates a workflow view and opens it', async () => {
+    const { container, unmount } = await mount();
+
+    const newBtn = buttonByText(container, 'New workflow');
+    expect(newBtn).toBeTruthy();
+    await act(async () => newBtn.click());
+
+    // The (portaled) slug dialog is open with an input.
+    const input = document.querySelector('#slug');
+    expect(input).toBeTruthy();
+    setInputValue(input, 'weekly-macro');
+
+    await act(async () => {
+      input.form.dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
+    });
+
+    // POST creates a workflow view: required non-empty prompt, no blocks yet.
+    const postCall = fetch.mock.calls.find(
+      (c) =>
+        String(c[0]).match(/\/api\/files\/views\/weekly-macro$/) &&
+        (c[1]?.method || '').toUpperCase() === 'POST',
+    );
+    expect(postCall).toBeTruthy();
+    const body = JSON.parse(postCall[1].body);
+    expect(body.payload.title).toBe('weekly-macro');
+    expect(body.payload.workflow.prompt).toBeTruthy();
+    expect(body.payload.blocks).toEqual([]);
+
+    // …then opens the workflow config page to set prompt + schedule + persona.
+    expect(mockNavigate).toHaveBeenCalledWith('/workflows/weekly-macro');
+
+    await unmount();
+  });
+
+  it('Edit opens the workflow config page', async () => {
+    const { container, unmount } = await mount();
+    const editBtn = buttonByText(container, 'Edit');
+    expect(editBtn).toBeTruthy();
+    await act(async () => editBtn.click());
+    expect(mockNavigate).toHaveBeenCalledWith('/workflows/semis-margins');
+    await unmount();
+  });
+
+  it('shows the persisted last_run when no run was started this session', async () => {
+    // A scheduled run (or a run before this page load) leaves no session state —
+    // the row must still render the last_run the backend stamped on the view.
+    const withLastRun = [
+      {
+        ...VIEWS[0],
+        last_run: {
+          run_id: 'r1',
+          status: 'completed',
+          completed_at: '2026-07-17T06:01:00Z',
+        },
+      },
+    ];
+    vi.stubGlobal('fetch', makeFetch({ views: withLastRun }));
+    const { container, unmount } = await mount();
+
+    // columns: 0 Name, 1 Target, 2 Schedule, 3 Last run, 4 Next run, …
+    const cells = container.querySelectorAll('tbody tr td');
+    const expected = new Date('2026-07-17T06:01:00Z').toLocaleString();
+    expect(cells[3].textContent.trim()).toBe(expected);
     await unmount();
   });
 });

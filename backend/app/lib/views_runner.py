@@ -254,6 +254,31 @@ def _substitute(prompt: str, subjects: list[str]) -> str:
     )
 
 
+def _stamp_last_run(slug: str, result: RunResult) -> None:
+    """Persist this run's outcome on the view file so /workflows and the config
+    page show a last-run that survives a sidecar restart — the in-memory ``_runs``
+    registry does not. Best-effort: a stamp failure must not fail the run."""
+    from app.lib.files import views as views_lib
+
+    try:
+        view = views_lib.get_view(slug)
+        if view is None:
+            return
+        data = dict(view.raw)
+        data["last_run"] = {
+            "run_id": result.run_id,
+            "status": result.status,
+            "completed_at": (
+                result.completed_at.isoformat() if result.completed_at else None
+            ),
+        }
+        views_lib.save_view(slug, data)
+    except Exception:
+        logger.warning(
+            "views_runner: failed to stamp last_run on %s", slug, exc_info=True
+        )
+
+
 def run_view_workflow(slug: str, *, run_id: str | None = None, db=None) -> RunResult:
     """Run the ``workflow`` of view ``slug``. Raises :class:`NoWorkflowError` if
     the view is missing or has no workflow. Synchronous — owns its own DB
@@ -269,7 +294,7 @@ def run_view_workflow(slug: str, *, run_id: str | None = None, db=None) -> RunRe
         "prompt": _substitute(view.workflow["prompt"], view.subjects),
     }
 
-    return _run_workflow(
+    result = _run_workflow(
         "views",
         slug,
         workflow,
@@ -277,6 +302,8 @@ def run_view_workflow(slug: str, *, run_id: str | None = None, db=None) -> RunRe
         title=f"{view.title} — scheduled run",
         db=db,
     )
+    _stamp_last_run(slug, result)
+    return result
 
 
 # ---------------------------------------------------------------------------

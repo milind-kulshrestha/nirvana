@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarClock, Play, RefreshCw } from 'lucide-react';
+import { CalendarClock, Play, Plus, RefreshCw } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import SlugDialog from '../components/workspace/SlugDialog';
 import { Button } from '@/components/ui/button';
 import { API_BASE } from '../config';
 import { humanizeSchedule, nextScheduleRun } from '../lib/schedule';
 
 const RUN_POLL_MS = 1500;
+
+// A new workflow needs a non-empty prompt to validate (#175). Seed a placeholder
+// the user replaces on the workflow config page (/workflows/:slug), which edits
+// prompt + schedule + persona — so this button doesn't duplicate that editor.
+const STARTER_PROMPT = 'Describe what this workflow should do each time it runs.';
 
 // A workflow currently only ever targets a View (Research/Briefing targets are
 // a separate child, per #160 scope). Kept as a map so adding them later is a
@@ -33,6 +39,7 @@ export default function WorkflowsDashboard() {
   const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [creating, setCreating] = useState(false);
   // slug → { status, error, runId, lastRunAt } for runs started this session.
   const [runs, setRuns] = useState({});
   const pollTimers = useRef({});
@@ -109,6 +116,33 @@ export default function WorkflowsDashboard() {
     [pollRun],
   );
 
+  // Create a bare workflow view, then open its config page (/workflows/:slug) to
+  // set prompt + schedule + persona. SlugDialog surfaces any thrown error (e.g.
+  // 409 slug-taken) and only closes on success.
+  const createWorkflow = useCallback(
+    async (slug) => {
+      const res = await fetch(`${API_BASE}/api/files/views/${slug}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payload: {
+            schema_version: 1,
+            title: slug,
+            blocks: [],
+            workflow: { prompt: STARTER_PROMPT },
+          },
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.detail || `HTTP ${res.status}`);
+      }
+      navigate(`/workflows/${slug}`);
+    },
+    [navigate],
+  );
+
   return (
     <div className="flex flex-col h-screen bg-background">
       <div className="flex-1 overflow-auto">
@@ -116,10 +150,16 @@ export default function WorkflowsDashboard() {
           <PageHeader
             title="Workflows"
             actions={
-              <Button variant="outline" size="sm" onClick={fetchWorkflows} disabled={loading}>
-                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
-                Refresh
-              </Button>
+              <>
+                <Button variant="outline" size="sm" onClick={fetchWorkflows} disabled={loading}>
+                  <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                  Refresh
+                </Button>
+                <Button size="sm" onClick={() => setCreating(true)}>
+                  <Plus className="h-4 w-4" strokeWidth={1.75} />
+                  New workflow
+                </Button>
+              </>
             }
           />
 
@@ -153,6 +193,9 @@ export default function WorkflowsDashboard() {
                     const wf = v.workflow || {};
                     const run = runs[v.slug];
                     const runInfo = run && RUN_STATUS[run.status];
+                    // Live run started this session wins; else the persisted
+                    // last_run stamp (survives restarts / scheduled runs).
+                    const lastRunAt = run?.lastRunAt || v.last_run?.completed_at;
                     return (
                       <tr key={v.slug} className="border-b border-border last:border-0">
                         <td className="px-4 py-3 font-medium text-foreground">{v.name || v.title}</td>
@@ -165,7 +208,7 @@ export default function WorkflowsDashboard() {
                           {humanizeSchedule(wf.schedule) || 'manual'}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                          {run?.lastRunAt ? new Date(run.lastRunAt).toLocaleString() : '—'}
+                          {lastRunAt ? new Date(lastRunAt).toLocaleString() : '—'}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                           {nextScheduleRun(wf.schedule)?.toLocaleString() ?? '—'}
@@ -192,7 +235,7 @@ export default function WorkflowsDashboard() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => navigate(`/files/views/${v.slug}`)}
+                            onClick={() => navigate(`/workflows/${v.slug}`)}
                           >
                             Edit
                           </Button>
@@ -206,6 +249,15 @@ export default function WorkflowsDashboard() {
           )}
         </div>
       </div>
+
+      <SlugDialog
+        open={creating}
+        title="New workflow"
+        description="Give it a slug, then set its prompt and schedule on the next screen."
+        submitLabel="Create"
+        onSubmit={createWorkflow}
+        onClose={() => setCreating(false)}
+      />
     </div>
   );
 }

@@ -30,12 +30,19 @@ _NIRVANA_DIR = Path.home() / ".nirvana"
 _HEARTBEAT_PATH = _NIRVANA_DIR / "HEARTBEAT.md"
 
 
-def _get_readonly_connection():
-    """Get a read-only DuckDB connection (defense-in-depth layer 2)."""
-    from app.lib.market_cache import _DB_PATH
-    import duckdb
+def _get_market_query_connection():
+    """Share the process-wide market-cache connection for read-only queries.
 
-    return duckdb.connect(str(_DB_PATH), read_only=True)
+    DuckDB forbids opening the same file with a different config in one process,
+    and market_cache already holds a read-write handle — so opening a separate
+    ``read_only=True`` connection here crashes with "Can't open a connection to
+    same database file with a different configuration" (seen in the turn logs).
+    ``.cursor()`` shares that handle with isolated query state; the SELECT-only
+    guard in ``handle_query_market_data`` stays the real read-only enforcement.
+    """
+    from app.lib import market_cache
+
+    return market_cache._get_connection().cursor()
 
 
 # TTL constants matching market_cache.py
@@ -333,9 +340,9 @@ async def handle_query_market_data(input: dict, ctx: ToolContext) -> ToolResult:
         )
 
     try:
-        conn = _get_readonly_connection()
+        conn = _get_market_query_connection()
         result = conn.execute(query).fetchall()
-        columns = [desc[0] for desc in conn.description()]
+        columns = [desc[0] for desc in conn.description]
 
         rows = []
         for row in result[:500]:  # Limit to 500 rows
@@ -995,8 +1002,19 @@ async def handle_save_view(input: dict, ctx: ToolContext) -> ToolResult:
     from app.lib.files.base import FrontmatterError, SlugError
 
     try:
-        _snapshot_workflow_persona(input["view"], ctx)
-        doc = views_lib.save_view(input["slug"], input["view"])
+        view = input["view"]
+        # A workflow run rewrites its own view in place via save_view, but the
+        # agent (led by the runner prompt) rarely re-sends the 'workflow' block —
+        # and save_view is a full replace, so the automation would be destroyed
+        # on first run and the view would drop off /workflows. Carry an existing
+        # workflow forward when the payload omits one; an explicit workflow (edit)
+        # still wins.
+        if isinstance(view, dict) and not view.get("workflow"):
+            existing = views_lib.get_view(input["slug"])
+            if existing is not None and existing.workflow:
+                view["workflow"] = dict(existing.workflow)
+        _snapshot_workflow_persona(view, ctx)
+        doc = views_lib.save_view(input["slug"], view)
         return ToolResult(
             output={
                 "slug": doc.slug,

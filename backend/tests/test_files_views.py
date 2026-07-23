@@ -541,6 +541,87 @@ def test_schedule_rejects_legacy_market_close():
         views.save_view("v", _view(workflow=_workflow(schedule="market_close")))
 
 
+# ---------------------------------------------------------------------------
+# Legacy-schedule migration on LOAD (#176 shipped no migration; _scan_disk
+# silently drops a view whose schedule is a retired flat string, so the
+# workflow vanishes from the dashboard). The load path must upgrade the two
+# known keywords in place so old views stay visible; save-time validation
+# stays strict (test_schedule_rejects_legacy_market_close above).
+# ---------------------------------------------------------------------------
+
+
+def _write_view_file(slug: str, spec: dict) -> None:
+    """Write a view straight to disk, bypassing save_view's validation — as a
+    pre-#176 install would have left it."""
+    from app.lib.files.base import kind_root
+
+    (kind_root("views") / f"{slug}.json").write_text(json.dumps(spec))
+    from app.lib.files import views
+
+    views._cache_loaded = False  # force a rescan on next list
+
+
+def test_legacy_weekly_schedule_migrated_on_load_not_dropped():
+    from app.lib.files import views
+
+    _write_view_file(
+        "weekly-recap",
+        _view(workflow={"prompt": "Weekly recap.", "schedule": "weekly"}),
+    )
+
+    got = {v.slug: v for v in views.list_views()}
+    assert "weekly-recap" in got, "legacy-schedule view must not be dropped"
+    assert got["weekly-recap"].workflow["schedule"] == {
+        "type": "recurring",
+        "freq": "weekly",
+        "day_of_week": "fri",
+        "time": "16:15",
+    }
+
+
+def test_legacy_market_close_schedule_migrated_on_load():
+    from app.lib.files import views
+
+    _write_view_file(
+        "eod-recap",
+        _view(workflow={"prompt": "EOD recap.", "schedule": "market_close"}),
+    )
+
+    got = {v.slug: v for v in views.list_views()}
+    assert "eod-recap" in got
+    assert got["eod-recap"].workflow["schedule"] == {
+        "type": "recurring",
+        "freq": "daily",
+        "time": "16:05",
+    }
+
+
+def test_unknown_legacy_schedule_string_still_dropped():
+    """Only the two documented keywords heal; an unknown string is left for the
+    validator to reject (view skipped, not silently mis-migrated)."""
+    from app.lib.files import views
+
+    _write_view_file(
+        "mystery", _view(workflow={"prompt": "x", "schedule": "someday-maybe"})
+    )
+
+    assert "mystery" not in {v.slug for v in views.list_views()}
+
+
+def test_starter_views_all_valid_under_current_schema():
+    """Every packaged starter view must load under the current schema, so a
+    stale seed (e.g. a retired schedule form) can't ship invisible again."""
+    from pathlib import Path
+
+    from app.lib.files.views import _validate_payload
+
+    seed_dir = Path(__file__).resolve().parents[1] / "data/starter_views"
+    seeds = sorted(seed_dir.glob("*.json"))
+    assert seeds, "expected packaged starter views"
+    for f in seeds:
+        _validate_payload(f.stem, json.loads(f.read_text()))
+
+
 def test_recurring_cron_kwargs_quarterly_anchors_and_last():
     """Quarterly anchors to Jan/Apr/Jul/Oct; 'last' passes through as day='last'."""
     from app.lib.files import views
