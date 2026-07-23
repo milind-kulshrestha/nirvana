@@ -246,15 +246,27 @@ TOOL_DEFINITIONS = [
         },
     },
     {
-        "name": "get_financial_ratios",
-        "description": "Get P/E, P/B, P/S valuation ratios for a symbol",
+        "name": "get_stock_metrics",
+        "description": (
+            "Composite per-stock metrics: performance (multi-period returns), "
+            "technicals (vol_30d, rsi_14, atr_pct, dist_ma200, high_52w_pct), and "
+            "valuation (pe, mktcap, div_yield). Optional `sections` trims the payload."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "symbol": {
                     "type": "string",
                     "description": "Stock ticker symbol",
-                }
+                },
+                "sections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["performance", "technicals", "valuation"],
+                    },
+                    "description": "Optional subset of sections to return; omit for all three.",
+                },
             },
             "required": ["symbol"],
         },

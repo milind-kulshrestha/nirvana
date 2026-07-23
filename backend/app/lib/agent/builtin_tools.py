@@ -170,15 +170,42 @@ async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
     )
 
 
-async def handle_get_financial_ratios(input: dict, ctx: ToolContext) -> ToolResult:
-    """Placeholder — fundamentals are now available via market_data.get_fundamentals; this tool is unused but the schema is retained for backward compat."""
+async def handle_get_stock_metrics(input: dict, ctx: ToolContext) -> ToolResult:
+    """Composite per-stock metrics: {performance, technicals, valuation}.
+
+    Reuses cached get_performance / get_technicals / get_fundamentals. Meta
+    inherits the performance envelope's provenance (the cardinal section).
+    Optional ``sections`` trims the payload to the named blocks.
+    """
     symbol = input["symbol"].upper()
-    return ToolResult(
-        output={
-            "symbol": symbol,
-            "message": "Financial ratios not yet available. Coming in Phase 2.",
+    sections = input.get("sections")
+
+    perf_env = market_data.get_performance(symbol)
+    if perf_env["data"] is None:
+        return ToolResult(error=perf_env["meta"].get("error") or "Metrics unavailable")
+
+    tech_env = market_data.get_technicals(symbol)
+
+    valuation = None
+    fund_env = market_data.get_fundamentals(symbol)
+    if fund_env["data"] is not None:
+        f = fund_env["data"]
+        valuation = {
+            "pe": f.get("pe_ratio"),
+            "mktcap": f.get("market_cap"),
+            "div_yield": f.get("dividend_yield"),
         }
-    )
+
+    data = {
+        "symbol": symbol,
+        "performance": perf_env["data"],
+        "technicals": tech_env["data"],
+        "valuation": valuation,
+    }
+    if sections:
+        data = {k: v for k, v in data.items() if k == "symbol" or k in sections}
+
+    return ToolResult(output={"data": data, "meta": perf_env["meta"]})
 
 
 async def handle_search_symbol(input: dict, ctx: ToolContext) -> ToolResult:
@@ -1341,11 +1368,11 @@ def build_builtin_registry() -> ToolRegistry:
             "Loading price history for {symbol}",
         ),
         (
-            "get_financial_ratios",
-            handle_get_financial_ratios,
+            "get_stock_metrics",
+            handle_get_stock_metrics,
             ToolClassification.READ,
-            "Financial Ratios",
-            "Fetching ratios for {symbol}",
+            "Stock Metrics",
+            "Computing metrics for {symbol}",
         ),
         (
             "search_symbol",

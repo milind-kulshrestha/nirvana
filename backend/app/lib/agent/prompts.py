@@ -36,12 +36,14 @@ TOOL_PROSE: dict[str, str] = {
         "You can batch multiple symbols by calling this tool once per symbol; "
         "but for cross-symbol comparisons on already-cached data, query_market_data is faster."
     ),
-    "get_financial_ratios": (
-        "Retrieves valuation ratios (P/E, P/B, P/S) for a stock. "
-        "Use this when the user asks about valuation, whether a stock is cheap or expensive, "
-        "or when comparing fundamental multiples across companies. "
-        "This data updates infrequently — calling it once per symbol per query is sufficient. "
-        "Note: financial ratios are not yet fully implemented; results may be limited."
+    "get_stock_metrics": (
+        "Returns composite per-stock metrics in one call: performance (multi-period "
+        "returns), technicals (30-day vol, RSI-14, ATR%, distance from MA-200, % off "
+        "52-week high), and valuation (P/E, market cap, dividend yield). "
+        "Use this for a single-symbol snapshot of momentum, risk, and valuation, or when "
+        "the user asks whether a stock is cheap/expensive, overbought, or extended. "
+        'Pass `sections` (e.g. ["technicals"]) to fetch only what you need. '
+        "The result is cached — one call per symbol per query is sufficient."
     ),
     "search_symbol": (
         "Searches for a stock or ETF by company name or partial ticker. "
@@ -157,7 +159,7 @@ TOOL_PROSE: dict[str, str] = {
         "or any query where freshness matters. "
         "Supports category filters: 'news', 'company', 'research paper', 'financial report'. "
         "Use 'financial report' for SEC filings and earnings. Use 'news' for recent articles. "
-        "Do not use this for basic stock data (price, ratios) — use get_quote or get_financial_ratios instead. "
+        "Do not use this for basic stock data (price, ratios) — use get_quote or get_stock_metrics instead. "
         "Keep num_results low (3-5) unless the user needs a comprehensive survey."
     ),
 }
