@@ -87,6 +87,10 @@ class View:
     path: Path
     raw: dict[str, Any]
     workflow: dict[str, Any] | None = None
+    # Outcome of the most recent workflow run ({run_id, status, completed_at}),
+    # stamped by views_runner so /workflows and the config page show a last-run
+    # that survives a sidecar restart (the in-memory run registry does not).
+    last_run: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -99,6 +103,7 @@ class View:
             "blocks": [dict(b) for b in self.blocks],
             "schema_version": self.schema_version,
             "workflow": dict(self.workflow) if self.workflow else None,
+            "last_run": dict(self.last_run) if self.last_run else None,
         }
 
     def summary(self) -> dict[str, Any]:
@@ -205,6 +210,23 @@ SCHEDULE_EVENT_TYPES = ("earnings",)
 SCHEDULE_EVENT_OFFSETS = ("same_day_evening", "next_morning")
 # Quarterly anchors to calendar quarters (Jan/Apr/Jul/Oct).
 SCHEDULE_QUARTERLY_MONTHS = "1,4,7,10"
+
+# Pre-#176 workflows stored ``schedule`` as a flat keyword string. #176 made it
+# a typed union but shipped no migration, so an old file fails validation and
+# _scan_disk *silently drops it* — the workflow vanishes from the dashboard.
+# Upgrade the two retired keywords, on load, to the exact slots their scheduler
+# jobs used (the same typed forms the daily/weekly market-summary seeds now
+# carry) so old views stay visible and re-save typed. Save-time validation stays
+# strict — new workflows must be authored in the typed form (_validate_schedule).
+_LEGACY_SCHEDULE_MAP: dict[str, dict[str, Any]] = {
+    "market_close": {"type": "recurring", "freq": "daily", "time": "16:05"},
+    "weekly": {
+        "type": "recurring",
+        "freq": "weekly",
+        "day_of_week": "fri",
+        "time": "16:15",
+    },
+}
 
 _WORKFLOW_STR_FIELDS = ("model", "agent_slug")
 _WORKFLOW_LIST_FIELDS = ("skill_slugs", "custom_instruction_slugs")
@@ -481,6 +503,7 @@ def _build(slug: str, path: Path, data: dict[str, Any]) -> View:
         path=path,
         raw=dict(data),
         workflow=dict(data["workflow"]) if data.get("workflow") else None,
+        last_run=dict(data["last_run"]) if data.get("last_run") else None,
     )
 
 
@@ -492,6 +515,17 @@ _cache_lock = threading.RLock()
 _cache: dict[str, View] = {}
 _cache_loaded = False
 _cache_fingerprint: tuple[float, int] = (0.0, 0)
+
+
+def _migrate_legacy_schedule(data: dict[str, Any]) -> None:
+    """Upgrade a legacy flat-string workflow schedule to the typed union, in
+    place. Unknown strings are left untouched for the validator to reject."""
+    wf = data.get("workflow")
+    if not isinstance(wf, dict):
+        return
+    sched = wf.get("schedule")
+    if isinstance(sched, str) and sched in _LEGACY_SCHEDULE_MAP:
+        wf["schedule"] = dict(_LEGACY_SCHEDULE_MAP[sched])
 
 
 def _scan_disk() -> dict[str, View]:
@@ -508,6 +542,7 @@ def _scan_disk() -> dict[str, View]:
             continue
         try:
             data = json.loads(entry.read_text())
+            _migrate_legacy_schedule(data)
             _validate_payload(slug, data)
         except (json.JSONDecodeError, FrontmatterError) as exc:
             logger.warning("skipping malformed view '%s': %s", slug, exc)

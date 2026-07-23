@@ -995,8 +995,19 @@ async def handle_save_view(input: dict, ctx: ToolContext) -> ToolResult:
     from app.lib.files.base import FrontmatterError, SlugError
 
     try:
-        _snapshot_workflow_persona(input["view"], ctx)
-        doc = views_lib.save_view(input["slug"], input["view"])
+        view = input["view"]
+        # A workflow run rewrites its own view in place via save_view, but the
+        # agent (led by the runner prompt) rarely re-sends the 'workflow' block —
+        # and save_view is a full replace, so the automation would be destroyed
+        # on first run and the view would drop off /workflows. Carry an existing
+        # workflow forward when the payload omits one; an explicit workflow (edit)
+        # still wins.
+        if isinstance(view, dict) and not view.get("workflow"):
+            existing = views_lib.get_view(input["slug"])
+            if existing is not None and existing.workflow:
+                view["workflow"] = dict(existing.workflow)
+        _snapshot_workflow_persona(view, ctx)
+        doc = views_lib.save_view(input["slug"], view)
         return ToolResult(
             output={
                 "slug": doc.slug,
