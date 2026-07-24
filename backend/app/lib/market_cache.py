@@ -110,6 +110,31 @@ def _init_tables(conn: duckdb.DuckDBPyConnection) -> None:
         )
     """)
 
+    # Typed per-symbol metrics, one row per (symbol, date) — flattens the
+    # get_performance + get_technicals envelopes so the agent can rank/screen
+    # cross-sectionally via query_market_data (#191). Materialized by the
+    # daily_snapshot scheduler job; schema evolves via additive ALTER (below).
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS stock_metrics (
+            symbol             VARCHAR   NOT NULL,
+            date               DATE      NOT NULL,
+            one_day_return     DOUBLE,
+            one_week_return    DOUBLE,
+            one_month_return   DOUBLE,
+            three_month_return DOUBLE,
+            six_month_return   DOUBLE,
+            ytd_return         DOUBLE,
+            one_year_return    DOUBLE,
+            vol_30d            DOUBLE,
+            rsi_14             DOUBLE,
+            atr_pct            DOUBLE,
+            dist_ma200         DOUBLE,
+            high_52w_pct       DOUBLE,
+            built_at           TIMESTAMP NOT NULL,
+            PRIMARY KEY (symbol, date)
+        )
+    """)
+
     conn.execute("""
         CREATE TABLE IF NOT EXISTS prediction_markets_cache (
             platform    VARCHAR NOT NULL,
@@ -344,6 +369,60 @@ def cache_history(symbol: str, records: list[dict[str, Any]]) -> None:
                 rec.get("volume"),
             ],
         )
+
+
+# ---------------------------------------------------------------------------
+# Typed stock_metrics table  (#191) — one row per (symbol, date) so the agent
+# can rank + screen across the watchlist via the SELECT-only query_market_data.
+# ---------------------------------------------------------------------------
+
+# Envelope keys flattened 1:1 into columns. Additive-only: append here (and via
+# ALTER TABLE ... ADD COLUMN) when get_performance/get_technicals grow a field.
+_STOCK_METRICS_PERF_COLS = (
+    "one_day_return",
+    "one_week_return",
+    "one_month_return",
+    "three_month_return",
+    "six_month_return",
+    "ytd_return",
+    "one_year_return",
+)
+_STOCK_METRICS_TECH_COLS = (
+    "vol_30d",
+    "rsi_14",
+    "atr_pct",
+    "dist_ma200",
+    "high_52w_pct",
+)
+
+
+def upsert_stock_metrics(
+    symbol: str,
+    date,
+    performance: dict[str, Any],
+    technicals: dict[str, Any],
+    built_at: datetime,
+) -> None:
+    """Flatten the get_performance + get_technicals envelope data into one typed
+    (symbol, date) row via INSERT OR REPLACE — same-day re-runs replace, history
+    accumulates. Missing envelope keys write NULL (thin/partial data tolerated).
+    """
+    conn = _get_connection()
+    metric_cols = _STOCK_METRICS_PERF_COLS + _STOCK_METRICS_TECH_COLS
+    cols = ["symbol", "date", *metric_cols, "built_at"]
+    values = [
+        symbol.upper(),
+        date,
+        *(performance.get(c) for c in _STOCK_METRICS_PERF_COLS),
+        *(technicals.get(c) for c in _STOCK_METRICS_TECH_COLS),
+        built_at,
+    ]
+    placeholders = ["?", "?::DATE", *(["?"] * len(metric_cols)), "?"]
+    conn.execute(
+        f"INSERT OR REPLACE INTO stock_metrics ({', '.join(cols)}) "  # cols are constants
+        f"VALUES ({', '.join(placeholders)})",
+        values,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -707,9 +786,7 @@ def record_arbitrage_scan(opportunities: list[dict[str, Any]]) -> None:
 def get_latest_arbitrage_scan() -> list[dict[str, Any]]:
     """Return the most recent scan's opportunity rows (empty scan -> [])."""
     conn = _get_connection()
-    latest = conn.execute(
-        "SELECT MAX(scan_id) FROM arbitrage_opportunities"
-    ).fetchone()
+    latest = conn.execute("SELECT MAX(scan_id) FROM arbitrage_opportunities").fetchone()
     if latest is None or latest[0] is None:
         return []
     rows = conn.execute(
@@ -726,10 +803,23 @@ def get_latest_arbitrage_scan() -> list[dict[str, Any]]:
         [latest[0]],
     ).fetchall()
     columns = [
-        "scan_id", "detected_at", "buy_platform", "sell_platform", "buy_market_id",
-        "sell_market_id", "buy_question", "sell_question", "buy_price", "sell_price",
-        "profit_pct", "max_size_usd", "liquidity_score", "spread_quality",
-        "match_similarity", "annualized_return_pct", "risk_adjusted_score",
+        "scan_id",
+        "detected_at",
+        "buy_platform",
+        "sell_platform",
+        "buy_market_id",
+        "sell_market_id",
+        "buy_question",
+        "sell_question",
+        "buy_price",
+        "sell_price",
+        "profit_pct",
+        "max_size_usd",
+        "liquidity_score",
+        "spread_quality",
+        "match_similarity",
+        "annualized_return_pct",
+        "risk_adjusted_score",
         "is_actionable",
     ]
     return [dict(zip(columns, row)) for row in rows]

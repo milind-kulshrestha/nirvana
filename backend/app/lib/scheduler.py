@@ -14,7 +14,7 @@ Jobs:
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -79,7 +79,14 @@ def refresh_quotes() -> None:
 
 
 def daily_snapshot() -> None:
-    """Fetch end-of-day prices for all watchlist symbols and cache them."""
+    """Fetch EOD prices for all watchlist symbols, cache them, and materialize
+    one typed stock_metrics row per symbol (#191).
+
+    get_history warms daily_prices; get_performance/get_technicals then read from
+    that warm cache (or their own TTL cache) — reused, not recomputed — and are
+    flattened into the typed table for cross-sectional rank + screen. A provider
+    failure on one symbol skips its row and continues.
+    """
     try:
         symbols = _get_all_watchlist_symbols()
         if not symbols:
@@ -87,7 +94,10 @@ def daily_snapshot() -> None:
 
         logger.info("Scheduler: daily snapshot for %d symbols", len(symbols))
 
-        from app.lib import market_data
+        from app.lib import market_cache, market_data
+
+        today = _today_et()
+        built_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
         for symbol in symbols:
             try:
@@ -98,6 +108,14 @@ def daily_snapshot() -> None:
                         symbol,
                         env["meta"].get("error_class"),
                     )
+
+                perf = market_data.get_performance(symbol)["data"]
+                tech = market_data.get_technicals(symbol)["data"]
+                if perf is None and tech is None:
+                    continue
+                market_cache.upsert_stock_metrics(
+                    symbol, today, perf or {}, tech or {}, built_at
+                )
             except Exception:
                 logger.warning("Scheduler: failed daily snapshot for %s", symbol)
     except Exception:
