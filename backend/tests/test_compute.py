@@ -44,9 +44,13 @@ def test_pct_from_exact():
     assert compute.pct_from(90, 100) == pytest.approx(-10.0)
 
 
-def test_annualized_vol_positive():
+def test_annualized_vol_log_returns_exact():
+    # annualized stdev of daily LOG returns of [100,101,100,102,101]:
+    # log-rets = [ln(101/100), ln(100/101), ln(102/100), ln(101/102)],
+    # std(ddof=1) * sqrt(252) == 0.2358985501769339 (pins the log-return formula,
+    # so a regression back to pct_change can't slip through).
     v = compute.annualized_vol([100, 101, 100, 102, 101])
-    assert v > 0
+    assert v == pytest.approx(0.2358985501769339, rel=1e-9)
 
 
 def test_frame_adapter_delegates_to_sequence():

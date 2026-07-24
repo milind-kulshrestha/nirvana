@@ -54,7 +54,10 @@ def rsi(closes, period: int = 14) -> float:
 
 
 def annualized_vol(closes, window: int | None = None) -> float:
-    rets = _series(closes).pct_change().dropna()
+    # Log returns: additive across periods and symmetric, the standard basis for
+    # realized-vol. `window` counts returns (last `window` days), so it needs
+    # window+1 closes.
+    rets = np.log(_series(closes)).diff().dropna()
     if window is not None:
         rets = rets.iloc[-window:]
     return float(rets.std(ddof=1) * np.sqrt(252))

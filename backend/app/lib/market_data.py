@@ -8,6 +8,7 @@ the envelope and decide how to surface the error.
 Envelope wrapping is the *single point of truth* — providers return raw shapes;
 this module wraps once. Callers must never call ``wrap_market_result`` themselves.
 """
+
 from __future__ import annotations
 
 import logging
@@ -27,11 +28,12 @@ from app.lib.providers.registry import get_registry
 logger = logging.getLogger(__name__)
 
 # TTLs (seconds) — also used by envelope.is_stale computation.
-_TTL_QUOTE = 15 * 60          # 15 min
-_TTL_HISTORY = 60 * 60        # 1 h (history is series; TTL only used for envelope)
-_TTL_OHLCV = 60 * 60          # 1 h
-_TTL_MA200 = 24 * 60 * 60     # 24 h
-_TTL_PERFORMANCE = 15 * 60    # 15 min
+_TTL_QUOTE = 15 * 60  # 15 min
+_TTL_HISTORY = 60 * 60  # 1 h (history is series; TTL only used for envelope)
+_TTL_OHLCV = 60 * 60  # 1 h
+_TTL_MA200 = 24 * 60 * 60  # 24 h
+_TTL_PERFORMANCE = 15 * 60  # 15 min
+_TTL_TECHNICALS = 15 * 60  # 15 min
 _TTL_FUNDAMENTALS = 24 * 60 * 60
 _TTL_EARNINGS = 24 * 60 * 60
 _TTL_INSIDER = 24 * 60 * 60
@@ -40,6 +42,7 @@ _TTL_INSIDER = 24 * 60 * 60
 # ---------------------------------------------------------------------------
 # Chain-walk helper
 # ---------------------------------------------------------------------------
+
 
 def _walk_chain(
     op: str,
@@ -96,7 +99,9 @@ def _walk_chain(
                     "outcome": "empty",
                 },
             )
-            last_exc = SymbolNotFoundError(f"{provider_name} returned empty result for {symbol}")
+            last_exc = SymbolNotFoundError(
+                f"{provider_name} returned empty result for {symbol}"
+            )
             continue
 
         logger.info(
@@ -132,6 +137,7 @@ def _failure_envelope(symbol: str, exc: Exception) -> dict:
 # Public API — one function per Protocol method
 # ---------------------------------------------------------------------------
 
+
 def get_quote(symbol: str) -> dict:
     """Return a quote envelope for ``symbol``."""
     sym = symbol.upper()
@@ -139,9 +145,15 @@ def get_quote(symbol: str) -> dict:
     # Cache hit?
     cached = market_cache.get_cached_quote(sym)
     if cached is not None:
-        fetched_at = market_cache.get_quote_fetched_at(sym) or datetime.now(timezone.utc)
+        fetched_at = market_cache.get_quote_fetched_at(sym) or datetime.now(
+            timezone.utc
+        )
         return wrap_market_result(
-            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_QUOTE, fetched_at=fetched_at,
+            data=cached,
+            symbol=sym,
+            source="cache",
+            ttl_seconds=_TTL_QUOTE,
+            fetched_at=fetched_at,
         )
 
     try:
@@ -154,7 +166,9 @@ def get_quote(symbol: str) -> dict:
     except Exception:
         logger.debug("Cache write failed for quote %s", sym, exc_info=True)
 
-    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_QUOTE)
+    return wrap_market_result(
+        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_QUOTE
+    )
 
 
 def get_history(symbol: str, months: int = 6) -> dict:
@@ -164,47 +178,74 @@ def get_history(symbol: str, months: int = 6) -> dict:
     # Cache hit? — daily_prices has no per-symbol fetched_at; treat cache-fresh
     # rows as "now" (envelope is_stale only fires if no row covers the range).
     from datetime import timedelta
+
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=months * 31)
-    cached_rows = market_cache.get_cached_history(sym, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
+    cached_rows = market_cache.get_cached_history(
+        sym, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")
+    )
     if cached_rows and len(cached_rows) >= months * 15:
         rows = [{"date": r["date"], "close": float(r["close"])} for r in cached_rows]
         return wrap_market_result(
-            data=rows, symbol=sym, source="cache", ttl_seconds=_TTL_HISTORY,
+            data=rows,
+            symbol=sym,
+            source="cache",
+            ttl_seconds=_TTL_HISTORY,
         )
 
     try:
-        data, provider_name = _walk_chain("history", sym, lambda p: p.get_history(sym, months))
+        data, provider_name = _walk_chain(
+            "history", sym, lambda p: p.get_history(sym, months)
+        )
     except ProviderError as exc:
         return _failure_envelope(sym, exc)
 
     # Cache rows individually (daily_prices schema is granular).
     try:
-        market_cache.cache_history(sym, [
-            {"date": row["date"], "open": None, "high": None, "low": None,
-             "close": row["close"], "volume": None}
-            for row in data
-        ])
+        market_cache.cache_history(
+            sym,
+            [
+                {
+                    "date": row["date"],
+                    "open": None,
+                    "high": None,
+                    "low": None,
+                    "close": row["close"],
+                    "volume": None,
+                }
+                for row in data
+            ],
+        )
     except Exception:
         logger.debug("Cache write failed for history %s", sym, exc_info=True)
 
-    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_HISTORY)
+    return wrap_market_result(
+        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_HISTORY
+    )
 
 
 def get_ohlcv(symbol: str, days: int = 365) -> dict:
     """Return an OHLCV envelope for ``symbol``."""
     from datetime import timedelta
+
     sym = symbol.upper()
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=days)
-    cached_rows = market_cache.get_cached_history(sym, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
+    cached_rows = market_cache.get_cached_history(
+        sym, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")
+    )
     if cached_rows and len(cached_rows) >= days * 0.6:
         return wrap_market_result(
-            data=cached_rows, symbol=sym, source="cache", ttl_seconds=_TTL_OHLCV,
+            data=cached_rows,
+            symbol=sym,
+            source="cache",
+            ttl_seconds=_TTL_OHLCV,
         )
 
     try:
-        data, provider_name = _walk_chain("ohlcv", sym, lambda p: p.get_ohlcv(sym, days))
+        data, provider_name = _walk_chain(
+            "ohlcv", sym, lambda p: p.get_ohlcv(sym, days)
+        )
     except ProviderError as exc:
         return _failure_envelope(sym, exc)
 
@@ -213,7 +254,9 @@ def get_ohlcv(symbol: str, days: int = 365) -> dict:
     except Exception:
         logger.debug("Cache write failed for ohlcv %s", sym, exc_info=True)
 
-    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_OHLCV)
+    return wrap_market_result(
+        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_OHLCV
+    )
 
 
 def get_ma_200(symbol: str) -> dict:
@@ -222,15 +265,23 @@ def get_ma_200(symbol: str) -> dict:
 
     # Try computing from cached daily_prices (>=200 rows).
     from datetime import timedelta
+
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=365)
-    cached_rows = market_cache.get_cached_history(sym, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
+    cached_rows = market_cache.get_cached_history(
+        sym, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")
+    )
     if cached_rows and len(cached_rows) >= 200:
-        closes = [float(r["close"]) for r in cached_rows[-200:] if r.get("close") is not None]
+        closes = [
+            float(r["close"]) for r in cached_rows[-200:] if r.get("close") is not None
+        ]
         if len(closes) == 200:
             ma = round(sum(closes) / 200, 2)
             return wrap_market_result(
-                data=ma, symbol=sym, source="cache", ttl_seconds=_TTL_MA200,
+                data=ma,
+                symbol=sym,
+                source="cache",
+                ttl_seconds=_TTL_MA200,
             )
 
     try:
@@ -238,7 +289,9 @@ def get_ma_200(symbol: str) -> dict:
     except ProviderError as exc:
         return _failure_envelope(sym, exc)
 
-    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_MA200)
+    return wrap_market_result(
+        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_MA200
+    )
 
 
 def get_performance(symbol: str) -> dict:
@@ -248,13 +301,21 @@ def get_performance(symbol: str) -> dict:
 
     cached = market_cache.get_cached_quote(cache_key)
     if cached is not None:
-        fetched_at = market_cache.get_quote_fetched_at(cache_key) or datetime.now(timezone.utc)
+        fetched_at = market_cache.get_quote_fetched_at(cache_key) or datetime.now(
+            timezone.utc
+        )
         return wrap_market_result(
-            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_PERFORMANCE, fetched_at=fetched_at,
+            data=cached,
+            symbol=sym,
+            source="cache",
+            ttl_seconds=_TTL_PERFORMANCE,
+            fetched_at=fetched_at,
         )
 
     try:
-        data, provider_name = _walk_chain("performance", sym, lambda p: p.get_performance(sym))
+        data, provider_name = _walk_chain(
+            "performance", sym, lambda p: p.get_performance(sym)
+        )
     except ProviderError as exc:
         return _failure_envelope(sym, exc)
 
@@ -263,7 +324,102 @@ def get_performance(symbol: str) -> dict:
     except Exception:
         logger.debug("Cache write failed for performance %s", sym, exc_info=True)
 
-    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_PERFORMANCE)
+    return wrap_market_result(
+        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_PERFORMANCE
+    )
+
+
+def _compute_technicals(rows: list[dict]) -> dict | None:
+    """Derive the technicals block from daily OHLCV rows via ``compute.*``.
+
+    ATR needs high/low, which close-only cache writers leave ``NULL`` — so it is
+    computed only over rows that carry a full OHLC bar. The rest key off close.
+    """
+    from app.lib import compute
+
+    closes = [float(r["close"]) for r in rows if r.get("close") is not None]
+    if not closes:
+        return None
+    last = closes[-1]
+
+    ohlc = [
+        r
+        for r in rows
+        if r.get("high") is not None
+        and r.get("low") is not None
+        and r.get("close") is not None
+    ]
+    atr_pct = None
+    if len(ohlc) >= 15 and last:
+        atr_val = compute.atr(
+            [float(r["high"]) for r in ohlc],
+            [float(r["low"]) for r in ohlc],
+            [float(r["close"]) for r in ohlc],
+            14,
+        )
+        atr_pct = atr_val / last * 100
+
+    return {
+        "vol_30d": compute.annualized_vol(closes, window=30)
+        if len(closes) >= 31
+        else None,
+        "rsi_14": compute.rsi(closes, 14) if len(closes) >= 15 else None,
+        "atr_pct": atr_pct,
+        "dist_ma200": compute.pct_from(last, compute.sma(closes, 200))
+        if len(closes) >= 200
+        else None,
+        "high_52w_pct": compute.pct_from(last, max(closes[-252:])),
+    }
+
+
+def get_technicals(symbol: str) -> dict:
+    """Return a technicals envelope (vol_30d, rsi_14, atr_pct, dist_ma200,
+    high_52w_pct) for ``symbol``, computed from cached daily OHLCV.
+
+    JSON-cached under ``{SYM}:technicals`` w/ TTL (mirrors ``get_performance``).
+    On thin/empty ``daily_prices`` the OHLCV chain warms on demand via
+    ``get_ohlcv`` — mirroring ``get_ma_200``'s provider fallback, no scheduler change.
+    """
+    sym = symbol.upper()
+    cache_key = f"{sym}:technicals"
+
+    cached = market_cache.get_cached_quote(cache_key)
+    if cached is not None:
+        fetched_at = market_cache.get_quote_fetched_at(cache_key) or datetime.now(
+            timezone.utc
+        )
+        return wrap_market_result(
+            data=cached,
+            symbol=sym,
+            source="cache",
+            ttl_seconds=_TTL_TECHNICALS,
+            fetched_at=fetched_at,
+        )
+
+    # get_ohlcv reads cached daily_prices, warms the chain on thin cache, and
+    # persists full OHLC — exactly the read-then-warm contract technicals need.
+    ohlcv_env = get_ohlcv(sym)
+    rows = ohlcv_env["data"]
+    if not rows:
+        return _failure_envelope(
+            sym, ProviderError(ohlcv_env["meta"].get("error") or "No price data")
+        )
+
+    data = _compute_technicals(rows)
+    if data is None:
+        return _failure_envelope(sym, ProviderError("No closes to compute technicals"))
+
+    try:
+        market_cache.cache_quote(cache_key, data)
+    except Exception:
+        logger.debug("Cache write failed for technicals %s", sym, exc_info=True)
+
+    return wrap_market_result(
+        data=data,
+        symbol=sym,
+        source=ohlcv_env["meta"].get("source", "cache"),
+        ttl_seconds=_TTL_TECHNICALS,
+    )
 
 
 def get_fundamentals(symbol: str) -> dict:
@@ -273,13 +429,21 @@ def get_fundamentals(symbol: str) -> dict:
 
     cached = market_cache.get_cached_fundamentals(cache_key)
     if cached is not None:
-        fetched_at = market_cache.get_fundamentals_fetched_at(cache_key) or datetime.now(timezone.utc)
+        fetched_at = market_cache.get_fundamentals_fetched_at(
+            cache_key
+        ) or datetime.now(timezone.utc)
         return wrap_market_result(
-            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_FUNDAMENTALS, fetched_at=fetched_at,
+            data=cached,
+            symbol=sym,
+            source="cache",
+            ttl_seconds=_TTL_FUNDAMENTALS,
+            fetched_at=fetched_at,
         )
 
     try:
-        data, provider_name = _walk_chain("fundamentals", sym, lambda p: p.get_fundamentals(sym))
+        data, provider_name = _walk_chain(
+            "fundamentals", sym, lambda p: p.get_fundamentals(sym)
+        )
     except ProviderError as exc:
         return _failure_envelope(sym, exc)
 
@@ -288,7 +452,9 @@ def get_fundamentals(symbol: str) -> dict:
     except Exception:
         logger.debug("Cache write failed for fundamentals %s", sym, exc_info=True)
 
-    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_FUNDAMENTALS)
+    return wrap_market_result(
+        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_FUNDAMENTALS
+    )
 
 
 def get_earnings(symbol: str) -> dict:
@@ -298,13 +464,21 @@ def get_earnings(symbol: str) -> dict:
 
     cached = market_cache.get_cached_fundamentals(cache_key)
     if cached is not None:
-        fetched_at = market_cache.get_fundamentals_fetched_at(cache_key) or datetime.now(timezone.utc)
+        fetched_at = market_cache.get_fundamentals_fetched_at(
+            cache_key
+        ) or datetime.now(timezone.utc)
         return wrap_market_result(
-            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_EARNINGS, fetched_at=fetched_at,
+            data=cached,
+            symbol=sym,
+            source="cache",
+            ttl_seconds=_TTL_EARNINGS,
+            fetched_at=fetched_at,
         )
 
     try:
-        data, provider_name = _walk_chain("earnings", sym, lambda p: p.get_earnings(sym))
+        data, provider_name = _walk_chain(
+            "earnings", sym, lambda p: p.get_earnings(sym)
+        )
     except ProviderError as exc:
         return _failure_envelope(sym, exc)
 
@@ -313,7 +487,9 @@ def get_earnings(symbol: str) -> dict:
     except Exception:
         logger.debug("Cache write failed for earnings %s", sym, exc_info=True)
 
-    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_EARNINGS)
+    return wrap_market_result(
+        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_EARNINGS
+    )
 
 
 def get_insider_trading(symbol: str) -> dict:
@@ -323,20 +499,31 @@ def get_insider_trading(symbol: str) -> dict:
 
     cached = market_cache.get_cached_fundamentals(cache_key)
     if cached is not None:
-        fetched_at = market_cache.get_fundamentals_fetched_at(cache_key) or datetime.now(timezone.utc)
+        fetched_at = market_cache.get_fundamentals_fetched_at(
+            cache_key
+        ) or datetime.now(timezone.utc)
         return wrap_market_result(
-            data=cached, symbol=sym, source="cache", ttl_seconds=_TTL_INSIDER, fetched_at=fetched_at,
+            data=cached,
+            symbol=sym,
+            source="cache",
+            ttl_seconds=_TTL_INSIDER,
+            fetched_at=fetched_at,
         )
 
     try:
-        data, provider_name = _walk_chain("insider_trading", sym, lambda p: p.get_insider_trading(sym))
+        data, provider_name = _walk_chain(
+            "insider_trading", sym, lambda p: p.get_insider_trading(sym)
+        )
     except ProviderError as exc:
         # Insider trades are best-effort historically: empty list is preferable
         # to a hard error for the existing route handler shape. Surface as
         # a "successful but empty" envelope when error_class is SymbolNotFoundError.
         if isinstance(exc, SymbolNotFoundError):
             return wrap_market_result(
-                data=[], symbol=sym, source="sec_edgar", ttl_seconds=_TTL_INSIDER,
+                data=[],
+                symbol=sym,
+                source="sec_edgar",
+                ttl_seconds=_TTL_INSIDER,
             )
         return _failure_envelope(sym, exc)
 
@@ -345,7 +532,9 @@ def get_insider_trading(symbol: str) -> dict:
     except Exception:
         logger.debug("Cache write failed for insider trades %s", sym, exc_info=True)
 
-    return wrap_market_result(data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_INSIDER)
+    return wrap_market_result(
+        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_INSIDER
+    )
 
 
 __all__ = [
