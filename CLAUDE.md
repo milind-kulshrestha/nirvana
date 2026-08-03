@@ -52,6 +52,13 @@ the issue tracker + git and de-dupe against each other (`/loop` skips any issue
 that already has a branch or open PR). State lives in `.nirvana-loop.json`; the
 SessionStart banner shows the swarm dashboard.
 
+The middle sibling, `/factory <epic#>`, drains **one epic's child issues**:
+two human gates — approve the brief, then the full test suite green — and
+after that an autonomous swarm (3 background agents, pre-created worktrees)
+takes every child to a **draft** PR and prints a batch summary. Use it when an
+epic is grilled and ready to build as one batch. State lives in
+`.nirvana-factory.json`; same de-dupe rules against `/flow` and `/loop`.
+
 ## Project Overview
 
 Native desktop investment-research workspace with live market data and an AI agent that runs analytics, edits app state, and pins artifacts. The agent is the primary interface; pages (Watchlists, Portfolio, ETF, Discover) are dashboards the agent can read from and write to.
