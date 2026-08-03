@@ -1,6 +1,6 @@
 # Harness Parity & the Factory Line — roadmap design
 
-Date: 2026-08-02 · Status: awaiting green light (report emailed; epics file only after approval)
+Date: 2026-08-02 · Status: green-lit 2026-08-02 — epics #200–#207, stories #208–#211, bugs #212–#213 filed; /factory built via PR #214
 
 ## Goal
 
