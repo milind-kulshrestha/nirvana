@@ -8,7 +8,9 @@ def _make_chunk(content=None, tool_calls=None, finish_reason=None):
     chunk.choices[0].delta.content = content
     chunk.choices[0].delta.tool_calls = tool_calls
     chunk.choices[0].finish_reason = finish_reason
-    chunk.usage = MagicMock(prompt_tokens=10, completion_tokens=5) if finish_reason else None
+    chunk.usage = (
+        MagicMock(prompt_tokens=10, completion_tokens=5) if finish_reason else None
+    )
     return chunk
 
 
@@ -21,7 +23,9 @@ def _make_usage_chunk(prompt_tokens, completion_tokens, response_cost=None):
     """
     chunk = MagicMock()
     chunk.choices = []
-    chunk.usage = MagicMock(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens)
+    chunk.usage = MagicMock(
+        prompt_tokens=prompt_tokens, completion_tokens=completion_tokens
+    )
     chunk._hidden_params = {"response_cost": response_cost}
     return chunk
 
@@ -63,13 +67,16 @@ async def test_stream_requests_usage_and_reports_tokens_and_cost():
             yield _make_chunk(content="Hello")
             yield _make_chunk(content=" world")
             yield _make_usage_chunk(100, 20, response_cost=0.0042)
+
         return _gen()
 
     db = MagicMock()
     db.query.return_value.filter.return_value.all.return_value = []
     db.query.return_value.filter.return_value.first.return_value = None
 
-    with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion):
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
         agent = _build_agent(db)
         events = []
         async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
@@ -91,18 +98,26 @@ async def test_stream_requests_usage_and_reports_tokens_and_cost():
 @pytest.mark.asyncio
 async def test_stream_computes_cost_when_litellm_omits_it():
     """If LiteLLM doesn't attach response_cost, fall back to cost_per_token."""
+
     async def fake_acompletion(**kwargs):
         async def _gen():
             yield _make_chunk(content="Hi")
             yield _make_usage_chunk(200, 50, response_cost=None)
+
         return _gen()
 
     db = MagicMock()
     db.query.return_value.filter.return_value.all.return_value = []
     db.query.return_value.filter.return_value.first.return_value = None
 
-    with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion), \
-         patch("app.lib.agent.harness.litellm.cost_per_token", return_value=(0.001, 0.002)) as mock_cost:
+    with (
+        patch(
+            "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+        ),
+        patch(
+            "app.lib.agent.harness.litellm.cost_per_token", return_value=(0.001, 0.002)
+        ) as mock_cost,
+    ):
         agent = _build_agent(db)
         events = []
         async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
@@ -124,32 +139,37 @@ async def test_stream_yields_token_and_done():
         async def _gen():
             yield _make_chunk(content="Hello")
             yield _make_chunk(finish_reason="stop")
+
         return _gen()
 
     db = MagicMock()
     db.query.return_value.filter.return_value.all.return_value = []
     db.query.return_value.filter.return_value.first.return_value = None
 
-    with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion):
-            agent = InvestmentAgent.__new__(InvestmentAgent)
-            agent.user_id = 1
-            agent.db = db
-            agent.conversation_id = None
-            agent.model = "anthropic/claude-sonnet-4-6"
-            agent.system_prompt = "You are helpful."
-            agent.skill_manager = MagicMock()
-            agent.skill_manager.get_skills_for_prompt.return_value = ""
-            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
-            agent.config = DEFAULT_HARNESS_CONFIG
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = InvestmentAgent.__new__(InvestmentAgent)
+        agent.user_id = 1
+        agent.db = db
+        agent.conversation_id = None
+        agent.model = "anthropic/claude-sonnet-4-6"
+        agent.system_prompt = "You are helpful."
+        agent.skill_manager = MagicMock()
+        agent.skill_manager.get_skills_for_prompt.return_value = ""
+        from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
 
-            from app.lib.agent.tool_registry import ToolRegistry
-            from app.lib.agent.tool_protocol import ToolContext
-            agent.registry = ToolRegistry()
-            agent.tool_context = ToolContext(db=db, user_id=1)
+        agent.config = DEFAULT_HARNESS_CONFIG
 
-            events = []
-            async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
-                events.append(event)
+        from app.lib.agent.tool_registry import ToolRegistry
+        from app.lib.agent.tool_protocol import ToolContext
+
+        agent.registry = ToolRegistry()
+        agent.tool_context = ToolContext(db=db, user_id=1)
+
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
 
     types = [e["type"] for e in events]
     assert "token" in types
@@ -178,46 +198,100 @@ async def test_agent_stops_after_max_iterations():
         async def _gen():
             yield _make_chunk(tool_calls=[tc])
             yield _make_chunk(finish_reason="tool_calls")
+
         return _gen()
 
     db = MagicMock()
     db.query.return_value.filter.return_value.all.return_value = []
     db.query.return_value.filter.return_value.first.return_value = None
 
-    with patch("app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion):
-            agent = InvestmentAgent.__new__(InvestmentAgent)
-            agent.user_id = 1
-            agent.db = db
-            agent.conversation_id = None
-            agent.model = "anthropic/claude-sonnet-4-6"
-            agent.system_prompt = "You are helpful."
-            agent.skill_manager = MagicMock()
-            agent.skill_manager.get_skills_for_prompt.return_value = ""
-            from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
-            agent.config = DEFAULT_HARNESS_CONFIG
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = InvestmentAgent.__new__(InvestmentAgent)
+        agent.user_id = 1
+        agent.db = db
+        agent.conversation_id = None
+        agent.model = "anthropic/claude-sonnet-4-6"
+        agent.system_prompt = "You are helpful."
+        agent.skill_manager = MagicMock()
+        agent.skill_manager.get_skills_for_prompt.return_value = ""
+        from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
 
-            from app.lib.agent.tool_registry import ToolRegistry
-            from app.lib.agent.tool_protocol import Tool, ToolContext, ToolClassification, ToolResult
-            registry = ToolRegistry()
-            async def mock_get_quote(input, ctx):
-                return ToolResult(output={"price": 150})
-            registry.register(Tool(
+        agent.config = DEFAULT_HARNESS_CONFIG
+
+        from app.lib.agent.tool_registry import ToolRegistry
+        from app.lib.agent.tool_protocol import (
+            Tool,
+            ToolContext,
+            ToolClassification,
+            ToolResult,
+        )
+
+        registry = ToolRegistry()
+
+        async def mock_get_quote(input, ctx):
+            return ToolResult(output={"price": 150})
+
+        registry.register(
+            Tool(
                 name="get_quote",
                 description="Get quote",
-                input_schema={"type": "object", "properties": {"symbol": {"type": "string"}}},
+                input_schema={
+                    "type": "object",
+                    "properties": {"symbol": {"type": "string"}},
+                },
                 classification=ToolClassification.READ,
                 handler=mock_get_quote,
-            ))
-            agent.registry = registry
-            agent.tool_context = ToolContext(db=db, user_id=1)
+            )
+        )
+        agent.registry = registry
+        agent.tool_context = ToolContext(db=db, user_id=1)
 
-            events = []
-            async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
-                events.append(event)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
 
     assert call_count <= DEFAULT_HARNESS_CONFIG.max_iterations
     error_events = [e for e in events if e["type"] == "error"]
     assert any("iteration limit" in e["message"].lower() for e in error_events)
+
+
+@pytest.mark.asyncio
+async def test_stream_surfaces_error_on_empty_completion():
+    """A starved completion — no content, no tool calls, nothing raised — must
+    surface as an error, not a silent ``done``.
+
+    Regression for #213: when API credits run out mid-turn the provider can end
+    the stream with nothing (usage acknowledged, zero content). Raised provider
+    errors are already surfaced by the ``except`` around the stream; the gap is
+    the *non-raising* starved stream, which fell through to an empty ``done``
+    indistinguishable from a real completion ("can't tell a completed turn from
+    a starved one"). The turn must end in a visible error state instead.
+    """
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            # Provider produced no content and no tool calls before the stream ended.
+            yield _make_usage_chunk(12, 0, response_cost=0.0)
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "error" in types, f"starved completion must surface an error, got {types}"
+    assert "done" not in types, f"starved turn must not masquerade as a done: {events}"
 
 
 def test_harness_loads_permissions_from_config():
