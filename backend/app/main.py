@@ -14,6 +14,7 @@ from app.routes import alerts as alert_routes
 from app.routes import artifacts as artifact_routes
 from app.routes import briefing as briefing_routes
 from app.routes import prediction_markets as prediction_market_routes
+from app.routes import scheduler as scheduler_routes
 
 # Create FastAPI app
 app = FastAPI(
@@ -56,6 +57,7 @@ app.include_router(
     prefix="/api/prediction-markets",
     tags=["Prediction Markets"],
 )
+app.include_router(scheduler_routes.router, prefix="/api/scheduler", tags=["Scheduler"])
 
 
 @app.on_event("startup")

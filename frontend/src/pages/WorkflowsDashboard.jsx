@@ -5,7 +5,7 @@ import PageHeader from '../components/PageHeader';
 import SlugDialog from '../components/workspace/SlugDialog';
 import { Button } from '@/components/ui/button';
 import { API_BASE } from '../config';
-import { humanizeSchedule, nextScheduleRun } from '../lib/schedule';
+import { humanizeCronTrigger, humanizeSchedule, nextScheduleRun } from '../lib/schedule';
 
 const RUN_POLL_MS = 1500;
 
@@ -35,6 +35,12 @@ function ScheduleStatus({ hasSchedule }) {
   );
 }
 
+// Type badge config for system scheduler jobs.
+const JOB_TYPE_BADGE = {
+  agentic: { label: 'Agentic', cls: 'bg-primary/10 text-primary' },
+  non_agentic: { label: 'Data Pipeline', cls: 'bg-muted text-muted-foreground' },
+};
+
 export default function WorkflowsDashboard() {
   const navigate = useNavigate();
   const [rows, setRows] = useState([]);
@@ -43,6 +49,8 @@ export default function WorkflowsDashboard() {
   // slug → { status, error, runId, lastRunAt } for runs started this session.
   const [runs, setRuns] = useState({});
   const pollTimers = useRef({});
+  const [systemJobs, setSystemJobs] = useState([]);
+  const [runningBriefing, setRunningBriefing] = useState(false);
 
   const fetchWorkflows = useCallback(async () => {
     setLoading(true);
@@ -57,9 +65,29 @@ export default function WorkflowsDashboard() {
     }
   }, []);
 
+  const fetchSystemJobs = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/scheduler/jobs`, { credentials: 'include' });
+      const data = res.ok ? await res.json() : [];
+      setSystemJobs(Array.isArray(data) ? data : []);
+    } catch {
+      setSystemJobs([]);
+    }
+  }, []);
+
   useEffect(() => {
     fetchWorkflows();
-  }, [fetchWorkflows]);
+    fetchSystemJobs();
+  }, [fetchWorkflows, fetchSystemJobs]);
+
+  const runBriefingNow = useCallback(async () => {
+    setRunningBriefing(true);
+    try {
+      await fetch(`${API_BASE}/api/briefing/run`, { method: 'POST', credentials: 'include' });
+    } finally {
+      setRunningBriefing(false);
+    }
+  }, []);
 
   // Clear any live poll timers on unmount.
   useEffect(() => {
@@ -151,7 +179,12 @@ export default function WorkflowsDashboard() {
             title="Workflows"
             actions={
               <>
-                <Button variant="outline" size="sm" onClick={fetchWorkflows} disabled={loading}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => { fetchWorkflows(); fetchSystemJobs(); }}
+                  disabled={loading}
+                >
                   <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
                   Refresh
                 </Button>
@@ -175,6 +208,10 @@ export default function WorkflowsDashboard() {
           )}
 
           {rows.length > 0 && (
+            <div className="mb-8">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+                View Workflows
+              </h2>
             <div className="overflow-hidden rounded-lg border border-border">
               <table className="w-full text-sm">
                 <thead>
@@ -245,6 +282,68 @@ export default function WorkflowsDashboard() {
                   })}
                 </tbody>
               </table>
+            </div>
+            </div>
+          )}
+
+          {systemJobs.length > 0 && (
+            <div>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+                System Jobs
+              </h2>
+              <div className="overflow-hidden rounded-lg border border-border">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                      <th className="px-4 py-2 font-medium">Name</th>
+                      <th className="px-4 py-2 font-medium">Type</th>
+                      <th className="px-4 py-2 font-medium">Schedule</th>
+                      <th className="px-4 py-2 font-medium">Next run</th>
+                      <th className="px-4 py-2 font-medium text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {systemJobs.map((job) => {
+                      const badge = JOB_TYPE_BADGE[job.type] || JOB_TYPE_BADGE.non_agentic;
+                      const schedule =
+                        humanizeCronTrigger(job.cron_fields) || (
+                          <code className="text-xs">{job.trigger}</code>
+                        );
+                      return (
+                        <tr key={job.id} className="border-b border-border last:border-0">
+                          <td className="px-4 py-3 font-medium text-foreground">{job.name}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${badge.cls}`}
+                            >
+                              {badge.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">{schedule}</td>
+                          <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                            {job.next_run_time
+                              ? new Date(job.next_run_time).toLocaleString()
+                              : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {job.id === 'daily_briefing' && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={runBriefingNow}
+                                disabled={runningBriefing}
+                              >
+                                <Play className="h-4 w-4" strokeWidth={1.75} />
+                                Run now
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
