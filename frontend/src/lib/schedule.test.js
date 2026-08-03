@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { humanizeSchedule, nextScheduleRun } from './schedule';
+import { humanizeSchedule, humanizeCronTrigger, nextScheduleRun } from './schedule';
 
 describe('humanizeSchedule', () => {
   it('daily recurring with time', () => {
@@ -67,5 +67,46 @@ describe('nextScheduleRun', () => {
     expect(nextScheduleRun({ type: 'event', on: 'earnings', when: 'next_morning' }, now)).toBe(null);
     expect(nextScheduleRun(null, now)).toBe(null);
     expect(nextScheduleRun({ type: 'recurring', freq: 'quarterly', time: '06:00' }, now)).toBe(null);
+  });
+});
+
+describe('humanizeCronTrigger', () => {
+  it('mon-fri with AM time', () => {
+    expect(humanizeCronTrigger({ day_of_week: 'mon-fri', hour: '6', minute: '45' })).toBe(
+      'Mon–Fri at 6:45 AM ET',
+    );
+  });
+
+  it('mon-fri with PM time', () => {
+    expect(humanizeCronTrigger({ day_of_week: 'mon-fri', hour: '22', minute: '0' })).toBe(
+      'Mon–Fri at 10:00 PM ET',
+    );
+  });
+
+  it('daily (no day_of_week) with single time', () => {
+    expect(humanizeCronTrigger({ hour: '5', minute: '0' })).toBe('Daily at 5:00 AM ET');
+  });
+
+  it('hourly at :05 (only minute set)', () => {
+    expect(humanizeCronTrigger({ minute: '5' })).toBe('Hourly at :05 ET');
+  });
+
+  it('every-N-min pattern', () => {
+    expect(humanizeCronTrigger({ minute: '*/5' })).toBe('Every 5 min');
+  });
+
+  it('multi-value hour returns null', () => {
+    expect(humanizeCronTrigger({ day_of_week: 'mon-fri', hour: '9-15', minute: '0,15,30,45' })).toBe(
+      null,
+    );
+  });
+
+  it('multi-value minute returns null', () => {
+    expect(humanizeCronTrigger({ hour: '9', minute: '0,30' })).toBe(null);
+  });
+
+  it('null/undefined → null', () => {
+    expect(humanizeCronTrigger(null)).toBe(null);
+    expect(humanizeCronTrigger(undefined)).toBe(null);
   });
 });

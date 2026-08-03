@@ -63,6 +63,44 @@ function hhmm(time) {
   return [hh, mm];
 }
 
+// Humanize an APScheduler cron_fields dict (from /api/scheduler/jobs) into a short label.
+// Returns null for complex patterns the UI can't summarize; caller falls back to raw trigger.
+export function humanizeCronTrigger(cronFields) {
+  if (!cronFields || typeof cronFields !== 'object') return null;
+  const { day_of_week, hour, minute } = cronFields;
+
+  // Every-N-min pattern (minute='*/5')
+  if (!hour && typeof minute === 'string' && minute.startsWith('*/')) {
+    const n = minute.slice(2);
+    return Number.isInteger(Number(n)) ? `Every ${n} min` : null;
+  }
+
+  // Multi-value hour or minute → can't summarize cleanly
+  if ((hour && (hour.includes('-') || hour.includes(','))) || (minute && minute.includes(','))) {
+    return null;
+  }
+
+  // Hourly: no hour set, single minute value
+  if (!hour && minute && !minute.includes('*')) {
+    const m = Number(minute);
+    if (!Number.isNaN(m)) return `Hourly at :${String(m).padStart(2, '0')} ET`;
+  }
+
+  // Single scheduled time
+  if (hour && minute !== undefined && minute !== null) {
+    const h = Number(hour);
+    const m = Number(minute);
+    if (Number.isNaN(h) || Number.isNaN(m)) return null;
+    const period = h < 12 ? 'AM' : 'PM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    const timeStr = `${h12}:${String(m).padStart(2, '0')} ${period} ET`;
+    if (day_of_week === 'mon-fri') return `Mon–Fri at ${timeStr}`;
+    return `Daily at ${timeStr}`;
+  }
+
+  return null;
+}
+
 // Next fire time for a recurring schedule as a Date, or null when it can't be
 // computed (event schedules, quarterly/annual, or a malformed shape) so the
 // caller degrades to "—".

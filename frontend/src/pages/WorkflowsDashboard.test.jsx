@@ -16,6 +16,31 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // GET /api/files/views returns summaries; only those with a `workflow` belong
 // on this dashboard. One has a workflow, one does not (must be filtered out).
+const SYSTEM_JOBS = [
+  {
+    id: 'daily_briefing',
+    name: 'Daily market intelligence briefing',
+    type: 'agentic',
+    next_run_time: null,
+    trigger: "cron[day_of_week='mon-fri', hour='6', minute='45', timezone='America/New_York']",
+    cron_fields: { day_of_week: 'mon-fri', hour: '6', minute: '45', timezone: 'America/New_York' },
+  },
+  {
+    id: 'refresh_quotes',
+    name: 'Refresh watchlist quotes',
+    type: 'non_agentic',
+    next_run_time: null,
+    trigger:
+      "cron[day_of_week='mon-fri', hour='9-15', minute='0,15,30,45', timezone='America/New_York']",
+    cron_fields: {
+      day_of_week: 'mon-fri',
+      hour: '9-15',
+      minute: '0,15,30,45',
+      timezone: 'America/New_York',
+    },
+  },
+];
+
 const VIEWS = [
   {
     slug: 'semis-margins',
@@ -40,13 +65,16 @@ const VIEWS = [
 
 // Route the mocked fetch by URL + method. The run poll flips started→completed
 // on the second GET so the test can observe a status transition.
-function makeFetch({ views = VIEWS } = {}) {
+function makeFetch({ views = VIEWS, systemJobs = SYSTEM_JOBS } = {}) {
   let runPolls = 0;
   return vi.fn((url, opts = {}) => {
     const u = String(url);
     const method = (opts.method || 'GET').toUpperCase();
     if (u.match(/\/api\/files\/views$/) && method === 'GET') {
       return Promise.resolve({ ok: true, json: async () => views });
+    }
+    if (u.match(/\/api\/scheduler\/jobs$/) && method === 'GET') {
+      return Promise.resolve({ ok: true, json: async () => systemJobs });
     }
     if (u.match(/\/api\/files\/views\/[^/]+\/run$/) && method === 'POST') {
       return Promise.resolve({
@@ -214,6 +242,31 @@ describe('WorkflowsDashboard', () => {
     expect(editBtn).toBeTruthy();
     await act(async () => editBtn.click());
     expect(mockNavigate).toHaveBeenCalledWith('/workflows/semis-margins');
+    await unmount();
+  });
+
+  it('renders a System Jobs section with scheduler job names', async () => {
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain('System Jobs');
+    expect(container.textContent).toContain('Daily market intelligence briefing');
+    expect(container.textContent).toContain('Refresh watchlist quotes');
+    await unmount();
+  });
+
+  it('shows Agentic badge for daily_briefing and Data Pipeline for refresh_quotes', async () => {
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain('Agentic');
+    expect(container.textContent).toContain('Data Pipeline');
+    await unmount();
+  });
+
+  it('shows Run now button for daily_briefing in system jobs section', async () => {
+    const { container, unmount } = await mount();
+    // View workflows have 1 "Run now"; daily_briefing adds a second
+    const runBtns = [...container.querySelectorAll('button')].filter(
+      (b) => b.textContent.trim().toLowerCase() === 'run now',
+    );
+    expect(runBtns.length).toBe(2);
     await unmount();
   });
 
