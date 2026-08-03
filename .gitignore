@@ -67,9 +67,10 @@ Thumbs.db
 # /now-what rendered reports (regenerated on demand)
 reports/
 
-# /flow + /loop personal working-state (per-user, not shared)
+# /flow + /loop + /factory personal working-state (per-user, not shared)
 .nirvana-flow.json
 .nirvana-loop.json
+.nirvana-factory.json
 .flow-passes/
 
 # Stray root-level node_modules (e.g. vitest cache when run from repo root)

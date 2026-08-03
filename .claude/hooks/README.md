@@ -19,6 +19,8 @@ So: these files do nothing on their own. They are a mirror + a record.
 | Hook | Event | Purpose |
 |------|-------|---------|
 | `flow_status.py` | SessionStart | Prints the active `/flow` stage + next action (reads `.nirvana-flow.json`). The soft lock-in. |
+| `loop_status.py` | SessionStart | Prints the active `/loop` swarm dashboard (reads `.nirvana-loop.json`). |
+| `factory_status.py` | SessionStart | Prints the active `/factory` line dashboard (reads `.nirvana-factory.json`). |
 | `format_on_save.py` | PostToolUse | `ruff format` (Python) / `eslint --fix` (JS). Format only — no import stripping. |
 | `emoji_remover.py` | PostToolUse | Blocks NET-NEW emoji introduced by an edit. |
 | `secret_leak_guard.py` | PreToolUse | Blocks writing real API/private keys into files. |
