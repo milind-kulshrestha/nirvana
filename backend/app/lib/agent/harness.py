@@ -508,8 +508,30 @@ class InvestmentAgent:
                 yield {"type": "error", "message": f"API error: {str(e)}"}
                 return
 
-            # No tool calls → done
+            # No tool calls → either a real answer or a starved completion.
             if not pending_tool_calls:
+                # An empty completion (no assistant text, no tool calls, nothing
+                # raised) is not a successful turn — the provider returned
+                # nothing, e.g. credits/quota exhausted mid-turn. Surface it as a
+                # failed turn instead of a silent, empty "done" that hides the
+                # starvation (#213). Raised provider errors are already handled
+                # by the except around the stream above.
+                if not full_response_text.strip():
+                    logger.warning(
+                        "Empty completion (no content, no tool calls) — treating "
+                        "as a failed turn",
+                        extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "error",
+                        "message": (
+                            "The model returned an empty response. The provider "
+                            "may be rate-limited or out of API credits — check "
+                            "your plan and try again."
+                        ),
+                    }
+                    return
                 yield {
                     "type": "done",
                     "content": full_response_text,
