@@ -68,7 +68,7 @@ def main():
     items = st.get("items", {}) or {}
     queue = st.get("queue", []) or []
 
-    buckets = {"building": [], "pr-open": [], "blocked": []}
+    buckets = {"building": [], "pr-open": [], "blocked": [], "failed": []}
     for num, it in items.items():
         status = (it or {}).get("status")
         if status in buckets:
@@ -77,7 +77,8 @@ def main():
     lines = [f"[factory] Line active — epic #{epic} {epic_title} (phase: {phase}):"]
     counts = (
         f"  building: {len(buckets['building'])}   queued: {len(queue)}   "
-        f"pr-open: {len(buckets['pr-open'])}   blocked: {len(buckets['blocked'])}"
+        f"pr-open: {len(buckets['pr-open'])}   blocked: {len(buckets['blocked'])}   "
+        f"failed: {len(buckets['failed'])}"
     )
     if buckets["building"]:
         counts += "   →  " + " ".join(
@@ -92,9 +93,10 @@ def main():
             f"frontend {gate.get('frontend', 'pending')}"
         )
 
-    for num in sorted(buckets["blocked"], key=str):
-        note = (items.get(num) or {}).get("note") or "no reason recorded"
-        lines.append(f"  blocked: #{num} — {note}")
+    for status in ("blocked", "failed"):
+        for num in sorted(buckets[status], key=str):
+            note = (items.get(num) or {}).get("note") or "no reason recorded"
+            lines.append(f"  {status}: #{num} — {note}")
 
     lines.append(f"  NEXT: {NEXT_BY_PHASE.get(phase, 'run /factory to orient.')}")
     print("\n".join(lines))
