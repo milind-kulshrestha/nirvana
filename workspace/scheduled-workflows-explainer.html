@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nirvana · Scheduled Agentic View Workflows — end-state</title>
+<style>
+  :root{
+    --bg:#0b0d10; --card:#14171c; --card2:#1a1e24; --border:#272c34;
+    --fg:#e6e9ef; --muted:#8b93a1; --amber:#f59e0b; --amber-ink:#1a1205;
+    --green:#22c55e; --blue:#3b82f6; --violet:#8b5cf6; --rose:#f43f5e;
+    --mono:'SF Mono',ui-monospace,'Cascadia Code',Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.5;
+    background-image:radial-gradient(circle at 15% -10%,rgba(245,158,11,.06),transparent 40%);}
+  .wrap{max-width:1180px;margin:0 auto;padding:32px 24px 80px}
+  header h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}
+  header .amber{color:var(--amber)}
+  header p{color:var(--muted);margin:0 0 8px;max-width:760px}
+  .pill{display:inline-block;font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;
+    border:1px solid var(--border);color:var(--muted)}
+  h2{font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber);margin:40px 0 14px;
+    border-bottom:1px solid var(--border);padding-bottom:8px}
+  .sub{color:var(--muted);font-size:13px;margin:-6px 0 16px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px}
+  .card h3{margin:0 0 4px;font-size:15px;display:flex;align-items:center;gap:8px}
+  .tag{font-family:var(--mono);font-size:10px;padding:2px 6px;border-radius:5px;font-weight:600}
+  .tag.view{background:rgba(59,130,246,.15);color:#93c5fd;border:1px solid rgba(59,130,246,.35)}
+  .tag.research{background:rgba(139,92,246,.15);color:#c4b5fd;border:1px solid rgba(139,92,246,.35)}
+  .path{font-family:var(--mono);font-size:11px;color:var(--muted);margin:2px 0 12px}
+  ul.tight{margin:8px 0 0;padding-left:18px}
+  ul.tight li{margin:4px 0;font-size:13.5px}
+  ul.tight li b{color:var(--fg)}
+  .kv{font-family:var(--mono);font-size:12px;background:var(--card2);border:1px solid var(--border);
+    border-radius:8px;padding:12px;margin-top:10px;overflow-x:auto;white-space:pre;color:#c7cdd6}
+  .key{color:var(--amber)}.str{color:#7dd3a8}.num{color:#93c5fd}.cmt{color:#6b7280}
+  /* configurator */
+  .config{display:grid;grid-template-columns:300px 1fr;gap:16px}
+  .panel{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}
+  .panel h4{margin:0 0 10px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+  select,input[type=text]{width:100%;background:var(--card2);color:var(--fg);border:1px solid var(--border);
+    border-radius:7px;padding:7px 9px;font-family:var(--mono);font-size:12px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-family:var(--mono);font-size:11px;padding:4px 9px;border-radius:999px;border:1px solid var(--border);
+    background:var(--card2);color:var(--muted);cursor:pointer;user-select:none;transition:.12s}
+  .chip.on{background:rgba(245,158,11,.16);border-color:var(--amber);color:var(--amber)}
+  .chip.skill.on{background:rgba(34,197,94,.15);border-color:var(--green);color:#86efac}
+  .chip.ci.on{background:rgba(139,92,246,.15);border-color:var(--violet);color:#c4b5fd}
+  .toggle{display:flex;gap:8px;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:4px}
+  .toggle button{flex:1;background:none;border:none;color:var(--muted);padding:8px;border-radius:6px;
+    cursor:pointer;font-size:12px;font-family:var(--sans)}
+  .toggle button.on{background:var(--amber);color:var(--amber-ink);font-weight:600}
+  .runbtn{width:100%;margin-top:6px;background:var(--amber);color:var(--amber-ink);border:none;font-weight:700;
+    padding:12px;border-radius:9px;cursor:pointer;font-size:14px;letter-spacing:.02em}
+  .runbtn:active{transform:translateY(1px)}
+  .runbtn:disabled{opacity:.5;cursor:default}
+  /* prompt stack */
+  .stage{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;min-height:520px}
+  .stage h4{margin:0 0 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .stagesub{color:var(--muted);font-size:12px;margin:0 0 14px}
+  .layer{border:1px solid var(--border);border-left-width:3px;border-radius:8px;padding:10px 12px;margin-bottom:9px;
+    background:var(--card2);opacity:0;transform:translateY(8px);transition:.4s}
+  .layer.show{opacity:1;transform:none}
+  .layer .lh{display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:11px}
+  .layer .lname{font-weight:700;letter-spacing:.03em}
+  .layer .src{color:var(--muted)}
+  .layer .body{font-family:var(--mono);font-size:11.5px;color:#c7cdd6;margin-top:7px;white-space:pre-wrap}
+  .layer.system{border-left-color:var(--muted)} .layer.system .lname{color:var(--muted)}
+  .layer.persona{border-left-color:var(--amber)} .layer.persona .lname{color:var(--amber)}
+  .layer.user{border-left-color:var(--blue)} .layer.user .lname{color:#93c5fd}
+  .layer.session{border-left-color:var(--violet)} .layer.session .lname{color:#c4b5fd}
+  .layer.tool{border-left-color:var(--green);background:rgba(34,197,94,.06)} .layer.tool .lname{color:#86efac}
+  .layer.out{border-left-color:var(--amber);background:rgba(245,158,11,.07)}
+  .flowbadge{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;
+    color:var(--muted);margin:2px 0 10px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--amber);animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
+  .out-arti{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+  .arti{background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:10px}
+  .arti .h{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px}
+  .stamp{font-family:var(--mono);font-size:10px;color:var(--green)}
+  .metric{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;padding:3px 0;border-bottom:1px dashed var(--border)}
+  .metric .up{color:var(--green)}.metric .dn{color:var(--rose)}
+  .miniprose{font-size:11px;color:#c7cdd6;margin-top:4px}
+  .tier{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:6px}
+  .tierc{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}
+  .tierc.cheap{border-color:rgba(59,130,246,.4)} .tierc.rich{border-color:rgba(245,158,11,.4)}
+  .tierc h3{margin:0 0 2px;font-size:14px}
+  .tierc .cost{font-family:var(--mono);font-size:11px;margin-bottom:8px}
+  .cheap .cost{color:#93c5fd}.rich .cost{color:var(--amber)}
+  .arrow{color:var(--muted);font-family:var(--mono)}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:11px;height:11px;border-radius:3px;display:inline-block}
+  code{font-family:var(--mono);background:var(--card2);padding:1px 5px;border-radius:4px;font-size:12px;color:#c7cdd6}
+  .footnote{color:var(--muted);font-size:12px;margin-top:10px}
+  @media(max-width:900px){.grid2,.config,.tier,.out-arti{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <span class="pill">EPIC #86 · scheduled agentic view workflows · end-state mock</span>
+  <h1>The agent <span class="amber">watches</span>, not just answers</h1>
+  <p>Interactive walkthrough of how a <b>scheduled</b> agent pass gets its prompt wired, what it can reach,
+  and how a <b>View</b> differs from <b>Research</b>. Nothing here calls a real model — it replays the exact
+  data flow from <code>compose_system_prompt()</code> and <code>run_view_workflow()</code>.</p>
+</header>
+
+<!-- ============ 1. VIEWS vs RESEARCH ============ -->
+<h2>1 · Two artifacts the agent keeps in sync</h2>
+<p class="sub">Same live-binding substrate, opposite jobs. This distinction drives everything downstream.</p>
+<div class="grid2">
+  <div class="card">
+    <h3><span class="tag view">VIEW</span> Dashboard</h3>
+    <div class="path">~/.nirvana/views/&lt;slug&gt;.json</div>
+    <ul class="tight">
+      <li><b>Structured, typed blocks</b> — markdown · metric_grid · table · chart · quote_card</li>
+      <li>Every data slot is <b>static value OR a live binding</b> <code>{source,symbol,field}</code></li>
+      <li>Keyed by <b>subjects</b> (symbols). Machine-refreshable.</li>
+      <li>Can refresh <b>with no LLM</b> — just re-resolve bindings + stamp.</li>
+    </ul>
+    <div class="kv"><span class="key">"blocks"</span>: [
+  { <span class="key">"kind"</span>:<span class="str">"metric_grid"</span>, <span class="key">"items"</span>:[
+      {<span class="key">"label"</span>:<span class="str">"Gross Margin"</span>,
+       <span class="key">"binding"</span>:{<span class="key">"source"</span>:<span class="str">"fundamentals"</span>,<span class="key">"symbol"</span>:<span class="str">"NVDA"</span>}}]},
+  { <span class="key">"kind"</span>:<span class="str">"chart"</span>, <span class="key">"binding"</span>:{<span class="key">"source"</span>:<span class="str">"history"</span>,<span class="key">"symbol"</span>:<span class="str">"NVDA"</span>}}
+]</div>
+  </div>
+  <div class="card">
+    <h3><span class="tag research">RESEARCH</span> Thesis doc</h3>
+    <div class="path">~/.nirvana/research/&lt;symbol-slug&gt;.md</div>
+    <ul class="tight">
+      <li><b>Prose-first markdown</b>, one file per company</li>
+      <li>Frontmatter carries <b>conviction · last_updated · tags · metrics[]</b></li>
+      <li>Narrative body (Investment Thesis…) — <b>conviction-carrying memory</b></li>
+      <li><b>Almost always needs the full agent</b> — prose can't re-resolve from a binding.</li>
+    </ul>
+    <div class="kv"><span class="cmt">---</span>
+<span class="key">symbol</span>: NVDA
+<span class="key">conviction</span>: high
+<span class="key">last_updated</span>: 2026-07-16
+<span class="key">metrics</span>:
+  - label: Gross Margin
+    binding: {source: fundamentals, symbol: NVDA}
+<span class="cmt">---</span>
+<span class="cmt">## Investment Thesis</span>
+Datacenter mix keeps GM elevated; the risk is …</div>
+  </div>
+</div>
+<div class="legend">
+  <span><span class="sw" style="background:var(--blue)"></span> View = the <b>dashboard</b> (numbers, refreshable)</span>
+  <span><span class="sw" style="background:var(--violet)"></span> Research = the <b>thesis</b> (narrative, conviction)</span>
+</div>
+
+<!-- ============ 1b. WORKFLOWS DASHBOARD ============ -->
+<h2>2 · Where you see &amp; edit them — the Workflows dashboard</h2>
+<p class="sub">A new top-nav tab (route <code>/workflows</code>), mirroring the existing <code>AlertsDashboard</code>.
+One place to see every scheduled pass across Views + Research + Briefing. Click <b>Edit</b> to load one into the configurator below.</p>
+<div class="card" style="padding:0;overflow:hidden">
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border)">
+    <div style="display:flex;gap:8px;align-items:center"><span class="tag" style="background:rgba(245,158,11,.15);color:var(--amber);border:1px solid rgba(245,158,11,.35)">/workflows</span>
+      <span style="color:var(--muted);font-size:13px">3 scheduled · 1 paused</span></div>
+    <button style="background:var(--amber);color:var(--amber-ink);border:none;font-weight:600;padding:7px 12px;border-radius:7px;cursor:pointer;font-size:12px">+ New workflow</button>
+  </div>
+  <table style="width:100%;border-collapse:collapse;font-size:13px">
+    <thead><tr style="color:var(--muted);text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase">
+      <th style="padding:9px 16px;font-weight:500">Workflow</th><th style="font-weight:500">Target</th>
+      <th style="font-weight:500">Schedule</th><th style="font-weight:500">Last run</th><th style="font-weight:500">Next</th>
+      <th style="font-weight:500">Status</th><th style="font-weight:500;text-align:right;padding-right:16px">Actions</th></tr></thead>
+    <tbody id="wftbody"></tbody>
+  </table>
+</div>
+
+<!-- ============ 3. CONFIGURE + RUN ============ -->
+<h2>3 · Configure a scheduled workflow, then run the pass</h2>
+<p class="sub">Pick the persona, skills, standing rules, model and schedule. Hit run — watch the prompt assemble
+from the <code>Conversation</code> row, pull data via tools, and write both artifacts.</p>
+<div class="config">
+  <div class="panel">
+    <h4>workflow config (view JSON)</h4>
+    <div class="field">
+      <label><b style="color:var(--amber)">workflow.prompt</b> — the intent (what you actually ask for)</label>
+      <textarea id="prompt" rows="4" style="width:100%;background:var(--card2);color:var(--fg);border:1px solid var(--amber);border-radius:7px;padding:8px 9px;font-family:var(--mono);font-size:11.5px;resize:vertical">Weekly macro summary: Fed speakers, CPI/PCE/jobs prints, Treasury auctions this week. Flag anything that moves the rates thesis.</textarea>
+      <div class="footnote" style="margin-top:5px">Set this by <b>telling the agent in chat</b> ("every Monday 6am, give me…") — it writes the workflow for you — or by editing this field in the workflows dashboard.</div>
+    </div>
+    <div class="field">
+      <label>agent_slug — persona</label>
+      <select id="agent">
+        <option value="macro-strategist">macro-strategist</option>
+        <option value="deep-research">deep-research</option>
+        <option value="contrarian-bear">contrarian-bear</option>
+        <option value="general-analyst">general-analyst</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>skill_slugs — capabilities</label>
+      <div class="chips" id="skills">
+        <span class="chip skill" data-v="earnings-analysis">earnings-analysis</span>
+        <span class="chip skill" data-v="bear-case">bear-case</span>
+        <span class="chip skill" data-v="yield-curve-read">yield-curve-read</span>
+        <span class="chip skill" data-v="research-stock">research-stock</span>
+      </div>
+    </div>
+    <div class="field">
+      <label>custom_instruction_slugs — standing rules</label>
+      <div class="chips" id="cis">
+        <span class="chip ci" data-v="house-style">house-style</span>
+        <span class="chip ci" data-v="risk-limits">risk-limits</span>
+        <span class="chip ci" data-v="no-hype">no-hype</span>
+      </div>
+    </div>
+    <div class="field">
+      <label>model</label>
+      <select id="model">
+        <option value="anthropic/claude-sonnet-4-6">anthropic/claude-sonnet-4-6</option>
+        <option value="anthropic/claude-opus-4-8">anthropic/claude-opus-4-8</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>schedule (cron)</label>
+      <input type="text" id="cron" value="0 6 * * *"/>
+    </div>
+    <div class="field">
+      <label>refresh mode</label>
+      <div class="toggle" id="mode">
+        <button data-v="binding" class="on">binding-only</button>
+        <button data-v="agentic">agentic turn</button>
+      </div>
+    </div>
+    <button class="runbtn" id="run">Run scheduled pass &raquo;
+    <div class="footnote" id="modehint">binding-only: re-resolve live bindings, stamp freshness. No model call.</div>
+  </div>
+
+  <div class="stage">
+    <h4>what the scheduled pass does</h4>
+    <p class="stagesub" id="stagesub">Configure on the left, then run. In <b>agentic</b> mode you'll see the
+    prompt build layer-by-layer exactly as <code>compose_system_prompt()</code> stacks it.</p>
+    <div id="flow"></div>
+  </div>
+</div>
+
+<!-- ============ 3. TWO-TIER ============ -->
+<h2>4 · Why two refresh tiers</h2>
+<p class="sub">The whole point of the Views-vs-Research split: cheap re-hydration vs expensive re-thinking.</p>
+<div class="tier">
+  <div class="tierc cheap">
+    <h3>Tier 1 · Binding refresh</h3>
+    <div class="cost">no LLM · cents-free · every few min</div>
+    <p style="font-size:13px;margin:0 0 8px">Re-resolve each block's live binding from <code>market_data.*</code>,
+    write a fresh <code>last_updated</code> stamp. Deterministic. <b>Views only</b> — a number can be re-pulled;
+    a paragraph cannot.</p>
+    <div class="flowbadge"><span class="arrow">View bindings</span> → <span class="arrow">market_data.*</span> → <span class="arrow">re-hydrate</span> → <span class="stamp">stamp</span></div>
+  </div>
+  <div class="tierc rich">
+    <h3>Tier 2 · Agentic workflow turn</h3>
+    <div class="cost">full prompt + model · daily / on trigger</div>
+    <p style="font-size:13px;margin:0 0 8px">Builds the layered prompt from the workflow's persona/skills/rules,
+    pulls past research + metrics + user notes, then <b>rewrites blocks and re-rates the thesis</b>.
+    Needed for <b>Research</b> and for View <i>commentary</i>.</p>
+    <div class="flowbadge"><span class="arrow">compose_system_prompt</span> → <span class="arrow">agent turn</span> → <span class="arrow">save_view + save_research</span></div>
+  </div>
+</div>
+
+<h2>5 · The one wiring gap in issue #152</h2>
+<p class="sub">Today's <code>workflow</code> object carries only <code>{prompt, schedule?, model?}</code> — not enough
+to reconstruct the persona a human would pick.</p>
+<div class="grid2">
+  <div class="card">
+    <h3 style="color:var(--rose)">#152 as written — under-specified</h3>
+    <div class="kv"><span class="key">"workflow"</span>: {
+  <span class="key">"prompt"</span>: <span class="str">"..."</span>,
+  <span class="key">"schedule"</span>: <span class="str">"0 6 * * *"</span>,
+  <span class="key">"model"</span>: <span class="str">"...sonnet-4-6"</span>
+}
+<span class="cmt">// no agent, no skills, no rules →</span>
+<span class="cmt">// scheduled run can't match the</span>
+<span class="cmt">// persona a user picks interactively</span></div>
+  </div>
+  <div class="card">
+    <h3 style="color:var(--green)">What it needs — carry the selectors</h3>
+    <div class="kv"><span class="key">"workflow"</span>: {
+  <span class="key">"prompt"</span>: <span class="str">"..."</span>,
+  <span class="key">"schedule"</span>: <span class="str">"0 6 * * *"</span>,
+  <span class="key">"model"</span>: <span class="str">"...sonnet-4-6"</span>,
+  <span class="key">"agent_slug"</span>: <span class="str">"macro-strategist"</span>,
+  <span class="key">"skill_slugs"</span>: [<span class="str">"earnings-analysis"</span>],
+  <span class="key">"custom_instruction_slugs"</span>: [<span class="str">"house-style"</span>]
+}
+<span class="cmt">// runner sets these on the synthetic</span>
+<span class="cmt">// Conversation → compose_system_prompt</span>
+<span class="cmt">// does the rest for FREE.</span></div>
+  </div>
+</div>
+
+</div>
+
+<script>
+const state = {
+  agent:'macro-strategist', skills:new Set(['earnings-analysis']),
+  cis:new Set(['house-style']), model:'anthropic/claude-sonnet-4-6',
+  cron:'0 6 * * *', mode:'binding'
+};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+
+// ---- Workflows dashboard (the "separate UI") ----
+const WORKFLOWS=[
+  {name:'Weekly macro summary', target:'research', tt:'RESEARCH', schedule:'Mon 06:00',
+   last:'Jul 15, 06:00', next:'Jul 22', status:'ok', mode:'agentic',
+   prompt:'Weekly macro summary: Fed speakers, CPI/PCE/jobs prints, Treasury auctions this week. Flag anything that moves the rates thesis.',
+   agent:'macro-strategist', skills:['yield-curve-read'], cis:['no-hype'], model:'anthropic/claude-sonnet-4-6', cron:'0 6 * * 1'},
+  {name:'Semis margins dashboard', target:'view', tt:'VIEW', schedule:'every 15m',
+   last:'2m ago', next:'in 13m', status:'ok', mode:'binding',
+   prompt:'Refresh semis margin blocks and flag QoQ gross-margin moves.',
+   agent:'general-analyst', skills:['earnings-analysis'], cis:['house-style'], model:'anthropic/claude-sonnet-4-6', cron:'*/15 * * * *'},
+  {name:'Bear-case watch (NVDA)', target:'research', tt:'RESEARCH', schedule:'Daily 05:30',
+   last:'Jul 16, 05:30', next:'Jul 17', status:'ok', mode:'agentic',
+   prompt:'Re-run the bear case: what would break the long thesis this week?',
+   agent:'contrarian-bear', skills:['bear-case'], cis:['risk-limits'], model:'anthropic/claude-opus-4-8', cron:'30 5 * * *'},
+  {name:'ETF flows recap', target:'view', tt:'VIEW', schedule:'Fri 16:30',
+   last:'—', next:'paused', status:'paused', mode:'binding',
+   prompt:'Weekly ETF creation/redemption flows recap.',
+   agent:'general-analyst', skills:[], cis:[], model:'anthropic/claude-sonnet-4-6', cron:'30 16 * * 5'},
+];
+function statusBadge(s){
+  if(s==='ok') return '<span class="tag" style="background:rgba(34,197,94,.15);color:#86efac;border:1px solid rgba(34,197,94,.35)">scheduled</span>';
+  return '<span class="tag" style="background:rgba(139,146,161,.15);color:var(--muted);border:1px solid var(--border)">paused</span>';
+}
+function renderWorkflows(){
+  $('#wftbody').innerHTML = WORKFLOWS.map((w,i)=>`
+    <tr style="border-top:1px solid var(--border)">
+      <td style="padding:11px 16px"><b>${w.name}</b><div style="color:var(--muted);font-family:var(--mono);font-size:10px;margin-top:2px">${w.mode==='agentic'?'Tier-2 agentic':'Tier-1 binding'}</div></td>
+      <td><span class="tag ${w.target}">${w.tt}</span></td>
+      <td style="font-family:var(--mono);font-size:12px;color:var(--muted)">${w.schedule}</td>
+      <td style="font-family:var(--mono);font-size:12px;color:var(--muted)">${w.last}</td>
+      <td style="font-family:var(--mono);font-size:12px;color:${w.status==='paused'?'var(--muted)':'#93c5fd'}">${w.next}</td>
+      <td>${statusBadge(w.status)}</td>
+      <td style="text-align:right;padding-right:16px;white-space:nowrap">
+        <button data-run="${i}" style="background:none;border:1px solid var(--border);color:var(--fg);padding:5px 9px;border-radius:6px;cursor:pointer;font-size:11px">Run now</button>
+        <button data-edit="${i}" style="background:none;border:1px solid var(--amber);color:var(--amber);padding:5px 9px;border-radius:6px;cursor:pointer;font-size:11px;margin-left:4px">Edit</button>
+      </td></tr>`).join('');
+  $$('#wftbody [data-edit]').forEach(b=>b.onclick=()=>loadWorkflow(WORKFLOWS[+b.dataset.edit]));
+  $$('#wftbody [data-run]').forEach(b=>b.onclick=()=>{ loadWorkflow(WORKFLOWS[+b.dataset.run]); run(); });
+}
+function loadWorkflow(w){
+  $('#prompt').value=w.prompt; $('#agent').value=w.agent; state.agent=w.agent;
+  $('#model').value=w.model; state.model=w.model; $('#cron').value=w.cron; state.cron=w.cron;
+  state.skills=new Set(w.skills); state.cis=new Set(w.cis); state.mode=w.mode;
+  $$('#skills .chip').forEach(c=>c.classList.toggle('on', state.skills.has(c.dataset.v)));
+  $$('#cis .chip').forEach(c=>c.classList.toggle('on', state.cis.has(c.dataset.v)));
+  $$('#mode button').forEach(x=>x.classList.toggle('on', x.dataset.v===w.mode));
+  $('#modehint').textContent = w.mode==='binding'
+    ? 'binding-only: re-resolve live bindings, stamp freshness. No model call.'
+    : 'agentic turn: build layered prompt, pull data, rewrite View + Research.';
+  document.querySelector('.config').scrollIntoView({behavior:'smooth',block:'center'});
+}
+renderWorkflows();
+
+// pre-select defaults
+$$('#skills .chip').forEach(c=>{ if(state.skills.has(c.dataset.v)) c.classList.add('on');
+  c.onclick=()=>{ c.classList.toggle('on'); c.classList.contains('on')?state.skills.add(c.dataset.v):state.skills.delete(c.dataset.v); }; });
+$$('#cis .chip').forEach(c=>{ if(state.cis.has(c.dataset.v)) c.classList.add('on');
+  c.onclick=()=>{ c.classList.toggle('on'); c.classList.contains('on')?state.cis.add(c.dataset.v):state.cis.delete(c.dataset.v); }; });
+$('#agent').onchange=e=>state.agent=e.target.value;
+$('#model').onchange=e=>state.model=e.target.value;
+$('#cron').oninput=e=>state.cron=e.target.value;
+$$('#mode button').forEach(b=>b.onclick=()=>{
+  $$('#mode button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); state.mode=b.dataset.v;
+  $('#modehint').textContent = state.mode==='binding'
+    ? 'binding-only: re-resolve live bindings, stamp freshness. No model call.'
+    : 'agentic turn: build layered prompt, pull data, rewrite View + Research.';
+});
+
+const personaBody = {
+  'macro-strategist':'Top-down macro lens. Frame every read against rates, liquidity, and cross-asset flow.',
+  'deep-research':'Exhaustive bottom-up. Trace the filings; cite the primary source for every claim.',
+  'contrarian-bear':'Assume the thesis is wrong. Lead with what breaks it.',
+  'general-analyst':'Balanced coverage. Numbers first, opinion second.'
+};
+
+function el(cls,html){const d=document.createElement('div');d.className=cls;d.innerHTML=html;return d;}
+function show(node,delay){setTimeout(()=>node.classList.add('show'),delay);}
+
+async function run(){
+  const flow=$('#flow'); flow.innerHTML=''; $('#run').disabled=true;
+  const now=new Date().toLocaleTimeString('en-US',{hour12:false});
+
+  if(state.mode==='binding'){
+    $('#stagesub').innerHTML='<b>Tier 1 — binding-only.</b> No prompt, no model. Just re-hydrate the View.';
+    const steps=[
+      ['tool','▸ re-resolve','View bindings',"NVDA.fundamentals → gross_margin  ·  NVDA.history → 90d"],
+      ['tool','▸ market_data.*','envelope',"{ data:{gross_margin:0.751}, meta:{cached:false} }"],
+      ['out','✓ View updated','freshness stamp',null]
+    ];
+    let d=0;
+    steps.forEach((s,i)=>{
+      const [k,name,src,body]=s;
+      const node=el('layer '+k, `<div class="lh"><span class="lname">${name}</span><span class="src">${src}</span></div>`+
+        (body?`<div class="body">${body}</div>`:'')+
+        (k==='out'?`<div class="out-arti"><div class="arti"><div class="h"><span class="tag view">VIEW</span><span class="stamp">updated ${now}</span></div>
+          <div class="metric"><span>Gross Margin</span><span class="up">75.1% ▲</span></div>
+          <div class="metric"><span>Rev YoY</span><span class="up">+62% ▲</span></div></div>
+          <div class="arti" style="opacity:.45"><div class="h"><span class="tag research">RESEARCH</span><span class="src" style="font-family:var(--mono);font-size:10px">untouched — prose needs Tier 2</span></div>
+          <div class="miniprose">Thesis narrative not re-written in binding mode.</div></div></div>`:''));
+      flow.appendChild(node); show(node, d+=350);
+    });
+    setTimeout(()=>$('#run').disabled=false, d+400);
+    return;
+  }
+
+  // ---- agentic mode: layered prompt ----
+  $('#stagesub').innerHTML='<b>Tier 2 — agentic turn.</b> Building the prompt from the <code>Conversation</code> row, exactly as the harness does.';
+  const skills=[...state.skills], cis=[...state.cis];
+  const intent=($('#prompt').value||'(empty prompt)').trim();
+  const layers=[
+    ['layer system','system','fixed base','Base harness rules · tool contract · envelope discipline'],
+    ['layer persona','persona','agent_slug: '+state.agent, personaBody[state.agent] +
+        (skills.length?`\n+ skill catalog: ${skills.join(', ')}`:'')],
+    ['layer user','user','memory_facts','User notes injected:\n· "watching semis into July earnings"\n· "trim if GM slips <70%"'],
+    ['layer session','session','custom_instruction_slugs',(cis.length?cis.join(', '):'(none)')+' · session summary'],
+    ['layer out','user message','workflow.prompt  (this is what YOU specified)',intent],
+  ];
+  const tools=[
+    ['tool','fn get_research("NVDA")','pull past thesis','conviction: high · last_updated 2026-07-09 · "datacenter mix keeps GM elevated"'],
+    ['tool','fn get_view("semis-margins")','current dashboard','5 blocks · 4 live bindings'],
+    ['tool','fn market_data.fundamentals','live metrics','GM 75.1% (was 74.0%) · Rev +62% YoY'],
+  ];
+  let d=0;
+  const flowB=el('flowbadge','<span class="dot"></span> compose_system_prompt() · model: '+state.model);
+  flow.appendChild(flowB);
+  layers.forEach(([cls,name,src,body])=>{
+    const n=el(cls,`<div class="lh"><span class="lname">${name.toUpperCase()}</span><span class="src">${src}</span></div><div class="body">${body}</div>`);
+    flow.appendChild(n); show(n,d+=450);
+  });
+  const div=el('flowbadge','<span class="dot"></span> agent turn — pulling context via tools');
+  flow.appendChild(div); show(div,d+=300);
+  tools.forEach(([cls,name,src,body])=>{
+    const n=el(cls,`<div class="lh"><span class="lname">${name}</span><span class="src">${src}</span></div><div class="body">${body}</div>`);
+    flow.appendChild(n); show(n,d+=450);
+  });
+  const now2=new Date().toLocaleTimeString('en-US',{hour12:false});
+  const out=el('layer out',`<div class="lh"><span class="lname">✓ WROTE BOTH ARTIFACTS</span><span class="src">save_view + save_research</span></div>
+    <div class="out-arti">
+      <div class="arti"><div class="h"><span class="tag view">VIEW</span><span class="stamp">updated ${now2}</span></div>
+        <div class="metric"><span>Gross Margin</span><span class="up">75.1% ▲</span></div>
+        <div class="metric"><span>Rev YoY</span><span class="up">+62% ▲</span></div>
+        <div class="miniprose">+ block: "GM up 110bps QoQ on datacenter mix"</div></div>
+      <div class="arti"><div class="h"><span class="tag research">RESEARCH</span><span class="stamp">updated ${now2}</span></div>
+        <div class="miniprose"><b>conviction: high</b> (held) · re-rated vs GM floor.<br>
+        "Thesis intact — margin trend confirms datacenter mix call. Watch &lt;70% trip."</div></div>
+    </div>`);
+  flow.appendChild(out); show(out,d+=550);
+  setTimeout(()=>$('#run').disabled=false, d+500);
+}
+$('#run').onclick=run;
+</script>
+</body>
+</html>

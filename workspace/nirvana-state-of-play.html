@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nirvana — State of Play</title>
+<style>
+  :root{
+    --bg:#0d0f13; --card:#161a21; --card2:#1c212b; --border:#2a303c;
+    --fg:#e7e9ee; --muted:#9aa3b2; --amber:#f59e0b; --amber-ink:#1a1205;
+    --green:#4ade80; --blue:#60a5fa; --red:#f87171; --purple:#c084fc;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    padding:0 16px 64px; max-width:720px; margin:0 auto;
+  }
+  header{padding:28px 0 8px; border-bottom:1px solid var(--border); margin-bottom:20px}
+  h1{font-size:26px; margin:0 0 4px; letter-spacing:-.02em}
+  h1 .amber{color:var(--amber)}
+  .sub{color:var(--muted); font-size:14px; margin:0}
+  h2{font-size:19px; margin:34px 0 12px; letter-spacing:-.01em; display:flex; align-items:center; gap:8px}
+  h2 .dot{width:8px; height:8px; border-radius:50%; background:var(--amber); flex:none}
+  h3{font-size:15px; margin:18px 0 8px; color:var(--fg)}
+  p{margin:10px 0}
+  .lead{color:var(--muted); font-size:15px}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; margin:12px 0}
+  .card.tight{padding:12px 14px}
+  ul{margin:8px 0; padding-left:20px}
+  li{margin:6px 0}
+  .muted{color:var(--muted)}
+  .pill{display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; vertical-align:middle; white-space:nowrap}
+  .p-done{background:rgba(74,222,128,.15); color:var(--green)}
+  .p-wip{background:rgba(245,158,11,.18); color:var(--amber)}
+  .p-open{background:rgba(96,165,250,.15); color:var(--blue)}
+  .p-plan{background:rgba(192,132,252,.15); color:var(--purple)}
+  .p-risk{background:rgba(248,113,113,.15); color:var(--red)}
+  .num{color:var(--amber); font-weight:600; font-size:13px}
+  details{background:var(--card); border:1px solid var(--border); border-radius:14px; margin:12px 0; overflow:hidden}
+  summary{cursor:pointer; padding:14px 16px; font-weight:600; font-size:15px; list-style:none; display:flex; justify-content:space-between; align-items:center; gap:10px}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"+"; color:var(--amber); font-size:20px; font-weight:400; flex:none}
+  details[open] summary::after{content:"–"}
+  details .body{padding:0 16px 14px; border-top:1px solid var(--border)}
+  .row{display:flex; gap:10px; align-items:baseline; padding:7px 0; border-bottom:1px solid var(--card2)}
+  .row:last-child{border-bottom:none}
+  .row .id{color:var(--amber); font-weight:600; font-size:13px; min-width:44px; flex:none}
+  .row .t{flex:1}
+  .grid{display:grid; grid-template-columns:1fr; gap:10px}
+  .stat{background:var(--card2); border-radius:12px; padding:14px 16px; display:flex; justify-content:space-between; align-items:center}
+  .stat b{font-size:22px; color:var(--amber)}
+  .callout{border-left:3px solid var(--amber); background:var(--card2); border-radius:0 12px 12px 0; padding:12px 14px; margin:12px 0}
+  .callout.risk{border-color:var(--red)}
+  .next{background:linear-gradient(180deg,var(--card),var(--card2)); border:1px solid var(--amber); border-radius:14px; padding:16px; margin:14px 0}
+  .next h3{margin-top:0; color:var(--amber)}
+  code{background:var(--card2); padding:1px 6px; border-radius:6px; font-size:13px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .foot{margin-top:40px; padding-top:16px; border-top:1px solid var(--border); color:var(--muted); font-size:13px}
+  a{color:var(--amber)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span class="amber">Nirvana</span> — State of Play</h1>
+  <p class="sub">What you've committed to &amp; where to take it next · generated 2026-07-31</p>
+</header>
+
+<p class="lead">You've built a lot. This is the honest map: what's shipped, what's still open, the decisions sitting in your notes, and one recommendation for the next move.</p>
+
+<div class="grid">
+  <div class="stat"><span>Open issues</span><b>56</b></div>
+  <div class="stat"><span>Open pull requests</span><b>1</b></div>
+  <div class="stat"><span>Open epics (big bets)</span><b>9</b></div>
+  <div class="stat"><span>Design plans on file</span><b>34</b></div>
+</div>
+
+<!-- ============ THE ONE-SCREEN SUMMARY ============ -->
+<h2><span class="dot"></span>The one-screen summary</h2>
+<div class="card">
+  <p><b>What Nirvana is now:</b> a desktop research workspace where an AI agent is the main way you interact. It reads and writes your Watchlists, Portfolio, ETF and Discover pages, runs analytics, and pins results. Locked vision: <em>"an agentic harness for market research."</em></p>
+  <p><b>Where the work is right now:</b> you're on branch <code>feat/unified-scheduler-dashboard</code> — the tail end of a big <b>Workflows &amp; Scheduling</b> push (scheduled views, a workflow dashboard, recurring/event triggers). Most of that epic already merged; this branch unifies it.</p>
+  <p><b>The three frontiers still mostly unbuilt:</b> (1) the agent's <b>memory &amp; learning loop</b>, (2) a <b>market-intelligence / monitoring layer</b>, and (3) <b>tool rationalization</b> — shrinking 37 agent tools to ~9. All three have written plans; none are built.</p>
+</div>
+
+<div class="callout risk">
+  <span class="pill p-risk">NEEDS A DECISION</span>
+  <p style="margin:8px 0 0"><b>Agent execution breach in your log.</b> You noted a "rogue TSLA &amp; IBM Earnings Analysis View" that fired with no workflow, no view, and no human trigger. That's the agent acting unprompted — a trust/safety issue, not cosmetic. It's <b>not filed yet</b>. Worth root-causing before the proactive/monitoring work expands what the agent can do on its own.</p>
+</div>
+
+<!-- ============ WHAT'S DONE ============ -->
+<h2><span class="dot"></span>What you've already shipped</h2>
+<p class="lead">The recent merges. This is the base everything else builds on.</p>
+
+<details>
+  <summary>Workflows, Views &amp; Scheduling <span class="pill p-done">shipped</span></summary>
+  <div class="body">
+    <div class="row"><span class="id">#152–56</span><span class="t">View-runner + scheduler jobs (market-close, weekly, post-earnings summaries)</span></div>
+    <div class="row"><span class="id">#153</span><span class="t">Refresh button on Views (from your log)</span></div>
+    <div class="row"><span class="id">#157–60</span><span class="t">Workflow panel on views + management dashboard</span></div>
+    <div class="row"><span class="id">#171–77</span><span class="t">Workflow persists across runs; typed schedule; automation panel edits the persona</span></div>
+    <div class="row"><span class="id">now</span><span class="t"><b>Unified scheduler dashboard</b> — your current branch, the capstone</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>The Agent That Codes <span class="pill p-done">mostly shipped</span></summary>
+  <div class="body">
+    <div class="row"><span class="id">#90</span><span class="t">execute_python — sandboxed subprocess with a data bridge</span></div>
+    <div class="row"><span class="id">#91–92</span><span class="t">Persistent scripts + artifacts rendered on the canvas</span></div>
+    <div class="row"><span class="id">#96</span><span class="t">Interactive HTML artifacts</span></div>
+    <div class="row"><span class="id">#99–103</span><span class="t">MCP tool bridge + stdio transport + run_coding_task (draft-PR only)</span></div>
+    <div class="row"><span class="id">#108</span><span class="t"><span class="pill p-open">open</span> Live coding backend — the one remaining piece</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>Alerts, Briefing, Calendar &amp; Metrics <span class="pill p-done">shipped</span></summary>
+  <div class="body">
+    <div class="row"><span class="id">#77–81</span><span class="t">Alert model + scheduler eval + persistence + desktop notifications + dashboard</span></div>
+    <div class="row"><span class="id">#98</span><span class="t">Daily Market Intelligence Briefing — scheduled headless agent run</span></div>
+    <div class="row"><span class="id">#37–45</span><span class="t">Calendar dashboard — earnings + corporate events + refresh-staleness fix</span></div>
+    <div class="row"><span class="id">#189–91</span><span class="t">Stock-metrics layer — compute engine + get_stock_metrics tool + typed table</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>UI cleanup &amp; bug fixes <span class="pill p-done">shipped</span></summary>
+  <div class="body">
+    <div class="row"><span class="id">#111–16</span><span class="t">Kill launch flash · selected-state token · amber accent + one number formatter · motion policy · one header · table density</span></div>
+    <div class="row"><span class="id">#28</span><span class="t">"Approve" silently failing — the watchlist-creation bug from your log</span></div>
+    <div class="row"><span class="id">#47</span><span class="t">Log screen crash (cost.toFixed) — from your log</span></div>
+    <div class="row"><span class="id">#58 · #60</span><span class="t">Dark-mode tables readable · tool rejections fed back to the agent</span></div>
+  </div>
+</details>
+
+<!-- ============ WHAT'S OPEN ============ -->
+<h2><span class="dot"></span>What's still open — the 9 big bets</h2>
+<p class="lead">Every open epic, grouped by what it's really for. Tap to see the children.</p>
+
+<details>
+  <summary>1 · Agent memory &amp; learning loop <span class="pill p-open">not started</span></summary>
+  <div class="body">
+    <p class="muted">Epic <span class="num">#126</span> — the agent's "brain." Right now it forgets between conversations. This is the biggest gap and all of it is unbuilt.</p>
+    <div class="row"><span class="id">#127</span><span class="t">Search past conversations (cross-session recall)</span></div>
+    <div class="row"><span class="id">#128</span><span class="t">Agent-curated memory — remember / forget</span></div>
+    <div class="row"><span class="id">#129</span><span class="t">Agent-authored skills</span></div>
+    <div class="row"><span class="id">#130</span><span class="t">delegate_task — isolated subagents (ties to your "call a fact-checker" note)</span></div>
+    <div class="row"><span class="id">#131</span><span class="t">Call agent tools from inside execute_python</span></div>
+    <div class="row"><span class="id">#132</span><span class="t">Undo agent mutations from state-log snapshots</span></div>
+    <div class="row"><span class="id">#133–34</span><span class="t">Usage/cost insights · progressive tool disclosure</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>2 · Market Intelligence Layer <span class="pill p-plan">plan drafted</span></summary>
+  <div class="body">
+    <p class="muted">Epic <span class="num">#180</span> — turn the once-a-day briefing into continuous monitoring. Plan awaits your approval (digest below).</p>
+    <div class="row"><span class="id">#181</span><span class="t">A · Market "weather" — one risk-on/risk-off score (VIX, curve, breadth)</span></div>
+    <div class="row"><span class="id">#182</span><span class="t">B · Feed registry + source tiering + freshness (fixes a real bug)</span></div>
+    <div class="row"><span class="id">#183</span><span class="t">C · Link headlines to your holdings automatically</span></div>
+    <div class="row"><span class="id">#184</span><span class="t">D · Signal convergence — when several signals stack on one name</span></div>
+    <div class="row"><span class="id">#185</span><span class="t">E · Intraday breaking-news alerts with noise controls</span></div>
+    <div class="row"><span class="id">#186</span><span class="t">F · Market Radar page</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>3 · Proactive Loop <span class="pill p-open">partly done</span></summary>
+  <div class="body">
+    <p class="muted">Epic <span class="num">#86</span> — the agent keeps a living, self-updating workspace. Briefing (#98) shipped; remaining pieces overlap heavily with the Market Intelligence Layer.</p>
+    <div class="row"><span class="id">#136</span><span class="t">LEARN pass — weekly scoring of whether briefing signals were right</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>4 · Prediction Markets <span class="pill p-open">not started</span></summary>
+  <div class="body">
+    <p class="muted">Epic <span class="num">#138</span> — Polymarket + Kalshi as research inputs. Matches your log note on prediction-market trend study.</p>
+    <div class="row"><span class="id">#139</span><span class="t">Data layer — providers, cache, config</span></div>
+    <div class="row"><span class="id">#140</span><span class="t">Agent tools — search + get</span></div>
+    <div class="row"><span class="id">#141</span><span class="t">Cross-platform matching + arbitrage analytics</span></div>
+    <div class="row"><span class="id">#142–43</span><span class="t">Scheduler job + frontend page</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>5 · Derived stock-metrics <span class="pill p-wip">nearly done</span></summary>
+  <div class="body">
+    <p class="muted">Epic <span class="num">#188</span> — the core (#189–191) merged. Sourcing follow-ups remain.</p>
+    <div class="row"><span class="id">#193</span><span class="t">Warm price history on symbol-add instead of nightly full refetch</span></div>
+    <div class="row"><span class="id">#194</span><span class="t">Best source for valuation metrics (price-to-book, validate PE/mktcap)</span></div>
+    <div class="row"><span class="id">#144</span><span class="t">Bug: DuckDB cache TTL always misses (timezone mismatch)</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>6 · UI consistency &amp; motion <span class="pill p-open">tail end</span></summary>
+  <div class="body">
+    <p class="muted">Epic <span class="num">#110</span> — P0–P5 shipped; these remain.</p>
+    <div class="row"><span class="id">#121</span><span class="t">Merge TopBar into global nav, gate sidebar to agent routes</span></div>
+    <div class="row"><span class="id">#123</span><span class="t">Watchlists column system + inline view editing</span></div>
+    <div class="row"><span class="id">#148</span><span class="t">Watchlists + Calendar adopt shared PageHeader</span></div>
+    <div class="row"><span class="id">#72</span><span class="t">Symbol search + autocomplete</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>7 · App-action logging <span class="pill p-open">not started</span></summary>
+  <div class="body">
+    <p class="muted">Epic <span class="num">#29</span> — today only agent actions are logged; you want DB calls, UI clicks, errors too (from your log).</p>
+    <div class="row"><span class="id">#30</span><span class="t">Logging substrate — app-session id + shared event sink</span></div>
+    <div class="row"><span class="id">#31–34</span><span class="t">UI events · error capture · slow queries · provider-call latency</span></div>
+    <div class="row"><span class="id">#35</span><span class="t">Record scheduler job runs (start, duration, outcome)</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>8 · Engineering standards <span class="pill p-open">half done</span></summary>
+  <div class="body">
+    <p class="muted">Epic <span class="num">#49</span> — the "how Claude builds this app" rules from your log. Backend + design charter shipped; these remain.</p>
+    <div class="row"><span class="id">#52</span><span class="t">Database tables + migrations guide</span></div>
+    <div class="row"><span class="id">#53</span><span class="t">UI frontend guide</span></div>
+    <div class="row"><span class="id">#54</span><span class="t">Agent-tool guide</span></div>
+    <div class="row"><span class="id">#55</span><span class="t">Storage guide (your storage-audit note)</span></div>
+  </div>
+</details>
+
+<details>
+  <summary>9 · Performance backlog <span class="pill p-open">not started</span></summary>
+  <div class="body">
+    <div class="row"><span class="id">#4</span><span class="t">Batch token streaming — <b>this is your "chat renders too fast / flickers" note</b></span></div>
+    <div class="row"><span class="id">#3</span><span class="t">Batch securities endpoint — kill N+1 API waterfall</span></div>
+    <div class="row"><span class="id">#5–8</span><span class="t">Startup time · ETF refresh concurrency · DuckDB threads · async blocking</span></div>
+    <div class="row"><span class="id">#24</span><span class="t">Cache invalidation wipes everything</span></div>
+  </div>
+</details>
+
+<!-- ============ THE 3 PLANS ============ -->
+<h2><span class="dot"></span>The 3 latest plans, in plain terms</h2>
+
+<div class="card">
+  <h3>Tool Rationalization <span class="pill p-plan">approved, not built</span></h3>
+  <p class="muted" style="margin-top:4px">2026-07-25 · the tools track</p>
+  <p><b>The problem:</b> the agent has ~37 tools. Too many confuses the model's tool choice, bloats every prompt, and each new data source means hand-wiring a new tool.</p>
+  <p><b>The move:</b> collapse to <b>~9 composite tools</b> (watchlist, portfolio, etf, workspace, system, stocks, markets, plus web_search &amp; code). Each takes an <code>operation</code> and dispatches internally. <b>No capability is lost</b> — all 37 operations survive.</p>
+  <p><b>Why it matters:</b> it's the clean surface the whole system prompt sits on, and it makes adding crypto/macro/news cheap later. Low-risk because the plumbing already exists. This is "Track A"; a rewritten system prompt (your "constitution" note) follows it.</p>
+</div>
+
+<div class="card">
+  <h3>Derived Stock-Metrics Layer <span class="pill p-done">core shipped</span></h3>
+  <p class="muted" style="margin-top:4px">2026-07-22 · epic #188</p>
+  <p><b>The problem:</b> the agent could only see price + 200-day average, or write raw SQL, to reason about a stock.</p>
+  <p><b>The move:</b> one <code>get_stock_metrics</code> tool returning performance + technicals (RSI, volatility, ATR, drawdown) + valuation. Backed by a shared <code>compute.py</code> engine and a typed <code>stock_metrics</code> table for ranking/screening across your whole watchlist.</p>
+  <p><b>Status:</b> compute engine, tool, and typed table are all merged. Remaining: warm-on-add (#193), a better valuation source (#194), and a timezone cache bug (#144).</p>
+</div>
+
+<div class="card">
+  <h3>Market Intelligence Layer <span class="pill p-plan">awaiting your approval</span></h3>
+  <p class="muted" style="margin-top:4px">2026-07-20 · epic #180</p>
+  <p><b>The problem:</b> the briefing is news-only and runs once a day. It has no sense of market "weather" and doesn't know which headlines touch <em>your</em> holdings.</p>
+  <p><b>The move:</b> six features in three phases — a computed risk-on/risk-off score (A), a tiered news-feed registry that fixes a latent freshness bug (B), auto-linking news to your holdings (C), signal convergence (D), intraday breaking-news alerts (E), and a Market Radar page (F).</p>
+  <p><b>Why it matters:</b> it's the "monitoring" side you keep circling in your notes (index/commodity tracking, newsfeed, prediction-market trends). It extends existing machinery — not a rebuild. <b>Phases 1–2 need no new UI.</b> The plan asks you to approve the feature list before any build.</p>
+</div>
+
+<!-- ============ UNFILED ============ -->
+<h2><span class="dot"></span>In your notes, not yet filed</h2>
+<p class="lead">Decisions and questions sitting in your Issue Log with no GitHub issue behind them.</p>
+
+<div class="card tight">
+  <ul>
+    <li><b>Agent execution breach</b> — the rogue TSLA/IBM view. <span class="muted">Safety. Root-cause before expanding proactive behavior.</span></li>
+    <li><b>No error when API credits run out mid-turn</b> — the agent just stops silently. <span class="muted">Small, high-annoyance UX bug.</span></li>
+    <li><b>Chat renders too fast &amp; flickers</b> — <span class="muted">this maps to perf issue #4; worth linking and prioritizing since you hit it directly.</span></li>
+    <li><b>Highlight → call a subagent</b> (fact-checker / verifier) via keyboard. <span class="muted">Depends on delegate_task (#130).</span></li>
+    <li><b>System prompt should flow</b> app-layout → instructions → persona seamlessly. <span class="muted">This is the "constitution" that follows tool rationalization.</span></li>
+    <li><b>Cache-window compression</b> — when a turn is outside the cache limit, compress + resend prior conversation. <span class="muted">Harness/compaction refinement.</span></li>
+    <li><b>Views as agent-written HTML files</b> rendered on the dashboard. <span class="muted">Overlaps #96 (HTML artifacts).</span></li>
+    <li><b>Historical valuation-multiple charts</b> in research. <span class="muted">Natural extension of the metrics layer.</span></li>
+    <li><b>Watchlist card polish</b> — drop "Expand +n", make it scrollable; "Compact vs Board" toggle does nothing. <span class="muted">Real, unfiled UI bug.</span></li>
+    <li><b>Do we need a pending-confirmation UI?</b> <span class="muted">Open product question.</span></li>
+  </ul>
+</div>
+
+<!-- ============ NEXT ============ -->
+<h2><span class="dot"></span>Where to take it next</h2>
+
+<div class="next">
+  <h3>Recommended order</h3>
+  <p><b>1. Ship the branch you're on.</b> Finish <code>feat/unified-scheduler-dashboard</code> and merge it. Close out the Workflows epic so it stops being half-done in your head.</p>
+  <p><b>2. Do Tool Rationalization next.</b> It's approved, low-risk, and it's the foundation the next year of agent work sits on — a clean 9-tool surface makes the system prompt, the constitution, and every future data source (crypto/macro/news) cheaper. Best ROI per hour on the board.</p>
+  <p><b>3. Then pick your frontier — memory vs. monitoring.</b> Two genuinely new capabilities, both planned:</p>
+  <ul>
+    <li><b>Memory &amp; learning (#126)</b> makes the agent smarter over time — recall, curated memory, subagents. This is what makes it feel like <em>your</em> analyst.</li>
+    <li><b>Market Intelligence (#180)</b> makes it more useful day-to-day — continuous monitoring, news-on-holdings, a regime score. Just needs your sign-off on the plan.</li>
+  </ul>
+  <p style="margin-bottom:0"><b>The tie-breaker:</b> approve the Market Intelligence plan if you want to <em>use</em> Nirvana more; start the memory loop if you want the agent to <em>get better</em>. Both are teed up. Don't run them at once.</p>
+</div>
+
+<div class="callout">
+  <p style="margin:0"><b>One cleanup worth slotting in early:</b> file the execution-breach and the credits-exhausted bugs, and link your chat-flicker note to #4. They're small, they're real, and they're the kind of thing that erodes trust in the agent while you build the big stuff on top of it.</p>
+</div>
+
+<div class="foot">
+  <p>Sources: your Obsidian Issue Log · 56 open GitHub issues + recent closures · 3 latest design plans in <code>docs/plans/</code>. Nothing here was filed or changed — this is a read-only snapshot.</p>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nirvana &mdash; Alerts and Market Calendar</title>
+  <meta name="description" content="Discover Nirvana's new price alerts and market calendar experience: create precise triggers, stay ahead of earnings, and keep your workflow local-first." />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --surface-0: #0b0b10;
+      --surface-1: #111118;
+      --surface-2: #161621;
+      --surface-3: #1d1d2b;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text-primary: #f5f5f7;
+      --text-secondary: rgba(245, 245, 247, 0.68);
+      --text-muted: rgba(245, 245, 247, 0.45);
+      --accent: #f59e0b; /* Bloomberg amber */
+      --accent-soft: rgba(245, 158, 11, 0.14);
+      --success: #34c759;
+      --warning: #ff9500;
+      --card-radius: 18px;
+      --spacing-base: 24px;
+      --max-width: 1160px;
+    }
+
+    body {
+      background: radial-gradient(circle at top right, rgba(245, 158, 11, 0.08), transparent 55%), var(--surface-0);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    header {
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      margin-bottom: calc(var(--spacing-base) * 3);
+    }
+
+    .shell {
+      width: min(100%, var(--max-width));
+      margin: 0 auto;
+      padding: calc(var(--spacing-base) * 2) clamp(20px, 4vw, 40px);
+    }
+
+    .hero {
+      padding: calc(var(--spacing-base) * 3) 0 calc(var(--spacing-base) * 2.5);
+      position: relative;
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 40% -10%, rgba(245, 158, 11, 0.18), transparent 45%);
+      pointer-events: none;
+      mix-blend-mode: screen;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 0.9rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--accent);
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      font-size: clamp(2.6rem, 5vw, 3.8rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-top: 1.5rem;
+      margin-bottom: 1rem;
+      max-width: 18ch;
+    }
+
+    .lead {
+      max-width: 52ch;
+      font-size: clamp(1.05rem, 2.2vw, 1.25rem);
+      color: var(--text-secondary);
+    }
+
+    .hero-cta {
+      display: flex;
+      gap: 1rem;
+      margin-top: 2.5rem;
+      flex-wrap: wrap;
+    }
+
+    .cta-primary,
+    .cta-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.85rem 1.6rem;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font-weight: 600;
+      font-size: 0.95rem;
+      letter-spacing: 0.01em;
+      transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+    }
+
+    .cta-primary {
+      background: var(--accent);
+      color: #1a1a1f;
+      box-shadow: 0 10px 40px rgba(245, 158, 11, 0.22);
+    }
+
+    .cta-primary:hover {
+      transform: translateY(-2px);
+      border-color: rgba(0, 0, 0, 0.08);
+    }
+
+    .cta-secondary {
+      background: rgba(245, 158, 11, 0.08);
+      color: var(--accent);
+      border-color: rgba(245, 158, 11, 0.25);
+    }
+
+    .cta-secondary:hover {
+      transform: translateY(-2px);
+      background: rgba(245, 158, 11, 0.14);
+    }
+
+    section {
+      padding: calc(var(--spacing-base) * 2.5) 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    .section-heading {
+      text-transform: uppercase;
+      color: var(--text-muted);
+      font-size: 0.76rem;
+      letter-spacing: 0.16em;
+      margin-bottom: 1.5rem;
+    }
+
+    .section-title {
+      font-size: clamp(1.8rem, 4vw, 2.4rem);
+      letter-spacing: -0.02em;
+      margin-bottom: 1.2rem;
+    }
+
+    .section-copy {
+      max-width: 60ch;
+      color: var(--text-secondary);
+      font-size: 1.05rem;
+    }
+
+    .feature-grid {
+      margin-top: calc(var(--spacing-base) * 1.5);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: calc(var(--spacing-base) * 1.2);
+    }
+
+    .card {
+      background: linear-gradient(145deg, var(--surface-1), var(--surface-2));
+      border: 1px solid var(--border);
+      border-radius: var(--card-radius);
+      padding: calc(var(--spacing-base) * 1.5);
+      box-shadow: 0 18px 40px rgba(12, 12, 18, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      transition: border-color 0.2s ease;
+    }
+
+    .card:hover {
+      border-color: rgba(245, 158, 11, 0.32);
+    }
+
+    .card em {
+      font-style: normal;
+      text-transform: uppercase;
+      font-size: 0.75rem;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+    }
+
+    .card h3 {
+      font-size: 1.3rem;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      color: var(--text-secondary);
+      font-size: 0.98rem;
+    }
+
+    .meta-list {
+      list-style: none;
+      display: grid;
+      gap: 0.75rem;
+      margin-top: 0.5rem;
+      color: var(--text-secondary);
+      font-size: 0.92rem;
+    }
+
+    .meta-list li {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .chip {
+      border-radius: 999px;
+      padding: 0.25rem 0.7rem;
+      font-size: 0.72rem;
+      letter-spacing: 0.05em;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .flow {
+      margin-top: calc(var(--spacing-base) * 2);
+      background: linear-gradient(120deg, var(--surface-2), var(--surface-3));
+      border-radius: var(--card-radius);
+      border: 1px solid var(--border);
+      padding: calc(var(--spacing-base) * 2);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: calc(var(--spacing-base) * 1.5);
+    }
+
+    .flow-step {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .flow-step strong {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: rgba(245, 158, 11, 0.18);
+      color: var(--accent);
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+
+    .flow-step h4 {
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
+    }
+
+    .flow-step p {
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+    }
+
+    .dual-pane {
+      margin-top: calc(var(--spacing-base) * 1.8);
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: calc(var(--spacing-base) * 1.5);
+    }
+
+    .panel {
+      background: linear-gradient(145deg, rgba(245, 158, 11, 0.06), rgba(245, 158, 11, 0.0));
+      border-radius: var(--card-radius);
+      border: 1px solid rgba(245, 158, 11, 0.18);
+      padding: calc(var(--spacing-base) * 1.8);
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      min-height: 260px;
+    }
+
+    .panel h3 {
+      font-size: 1.2rem;
+    }
+
+    .panel p {
+      color: var(--text-secondary);
+      font-size: 0.98rem;
+    }
+
+    footer {
+      padding: calc(var(--spacing-base) * 2) 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.04);
+      color: var(--text-muted);
+      text-align: center;
+      font-size: 0.82rem;
+    }
+
+    @media (max-width: 1024px) {
+      .feature-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .flow {
+        grid-template-columns: 1fr;
+      }
+
+      .dual-pane {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 720px) {
+      header {
+        margin-bottom: calc(var(--spacing-base) * 1.5);
+      }
+
+      .hero {
+        padding: calc(var(--spacing-base) * 2) 0;
+      }
+
+      h1 {
+        font-size: clamp(2.2rem, 7vw, 2.6rem);
+      }
+
+      .feature-grid {
+        grid-template-columns: 1fr;
+      }
+
+      section {
+        padding: calc(var(--spacing-base) * 1.8) 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell hero">
+      <div class="badge">New in Nirvana 2026</div>
+      <h1>Price alerts and a smarter market calendar</h1>
+      <p class="lead">
+        Build guardrails around your portfolio, receive native notifications the moment conditions hit, and navigate upcoming earnings without leaving the desktop shell. Everything runs locally &mdash; evaluated by Nirvana&#8217;s background monitor and cached in DuckDB.
+      </p>
+      <div class="hero-cta">
+        <a class="cta-primary" href="https://github.com/OWNER/nirvana/releases/latest" target="_blank" rel="noopener">
+          Launch the Alerts dashboard
+        </a>
+        <a class="cta-secondary" href="https://github.com/OWNER/nirvana" target="_blank" rel="noopener">
+          Read the release notes
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <div class="shell">
+        <div class="section-heading">Alerts that listen</div>
+        <h2 class="section-title">Define the trigger. Nirvana handles the vigilance.</h2>
+        <p class="section-copy">
+          The new Alerts dashboard lets you create monitors in seconds. Pick a symbol, choose a registry-backed condition, and decide whether it should re-arm after firing. Every alert carries its own plain-language message so you remember why it matters when the notification lands.
+        </p>
+
+        <div class="feature-grid">
+          <article class="card">
+            <em>Status lifecycle</em>
+            <h3>Armed &rarr; Triggered &rarr; Disabled</h3>
+            <p>
+              Alerts transition automatically through&nbsp;<span class="chip">armed</span>, <span class="chip">triggered</span>, and <span class="chip">disabled</span> states. One tap re-arms a triggered alert, keeping your conditions tidy without recreating them.
+            </p>
+            <ul class="meta-list">
+              <li>&bull; Repeatable alerts re-arm instantly after firing.</li>
+              <li>&bull; Last-fired timestamps stay visible for audit trails.</li>
+              <li>&bull; Delete confirmation prevents accidental drops.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <em>Condition registry</em>
+            <h3>Param-aware inputs per evaluator</h3>
+            <p>
+              Condition schemas declare their own parameter fields &mdash; threshold prices, percentage deltas, session windows, you name it. Nirvana renders just what the evaluator expects and type-coerces values before persistence.
+            </p>
+            <ul class="meta-list">
+              <li>&bull; Configs travel with the alert in structured JSON.</li>
+              <li>&bull; Adding a new evaluator requires no migrations.</li>
+              <li>&bull; Optional personal messages surface in the feed.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <em>Native notifications</em>
+            <h3>Local-first delivery, zero polling</h3>
+            <p>
+              The background scheduler evaluates alerts alongside your DuckDB refresh jobs. When a condition trips, Nirvana raises a system notification and records the event in the dashboard, even offline.
+            </p>
+            <ul class="meta-list">
+              <li>&bull; Evaluations run on the same APScheduler cadence as data refresh.</li>
+              <li>&bull; Notifications respect macOS &amp; Windows quiet hours.</li>
+              <li>&bull; Fully private &mdash; no cloud relay, no webhooks.</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="flow">
+          <div class="flow-step">
+            <strong>1</strong>
+            <h4>Create</h4>
+            <p>
+              Choose a symbol, pick the evaluator (e.g. price above target, percent drawdown), tailor its parameters, and optionally ask Nirvana to repeat. The form eases into view without shoving the rest of your list.
+            </p>
+          </div>
+          <div class="flow-step">
+            <strong>2</strong>
+            <h4>Monitor</h4>
+            <p>
+              Alerts appear in a calm list view with status badges, mono-spaced tickers, and last-fired metadata. Edit parameters inline when the market shifts &mdash; no modal gymnastics.
+            </p>
+          </div>
+          <div class="flow-step">
+            <strong>3</strong>
+            <h4>Act</h4>
+            <p>
+              When the scheduler flags a trigger, re-arm with one click or retire it entirely. Keep a tight feedback loop without duplicating rules or leaving the desktop app.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="shell">
+        <div class="section-heading">Scheduling clarity</div>
+        <h2 class="section-title">A market calendar that knows your watchlists</h2>
+        <p class="section-copy">
+          The Calendar dashboard blends exchange events, watchlist awareness, and fast filtering into one quiet pane. Switch between month, week, and day views without layout jumps, then drill into specific sessions with a single click.
+        </p>
+
+        <div class="dual-pane">
+          <div class="panel">
+            <h3>Filter without friction</h3>
+            <p>
+              Toggle earnings, dividends, and split events independently &mdash; or search for a specific ticker. All filters are instant, with semantic color tokens and type prefixes that work for users with color vision deficiencies.
+            </p>
+            <ul class="meta-list">
+              <li>&bull; <span class="chip">E</span>arnings, <span class="chip">D</span>ividends, <span class="chip">S</span>plits cues.</li>
+              <li>&bull; Watchlist-aware reminders surface the week&#8217;s highlights.</li>
+              <li>&bull; Staleness badge warns if the cache skipped its last refresh.</li>
+            </ul>
+          </div>
+
+          <div class="panel">
+            <h3>Detail without leaving the grid</h3>
+            <p>
+              Selecting a day slides in a right-rail with full event context &mdash; time, title, ticker, and type. The layout never reflows or hides your calendar, keeping situational awareness intact.
+            </p>
+            <ul class="meta-list">
+              <li>&bull; Cross-fade transitions soften month-week height changes.</li>
+              <li>&bull; Day mode compacts into a focused chronological list.</li>
+              <li>&bull; &#8220;Today&#8221; shortcut snaps back to the current session instantly.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="shell">
+        <div class="section-heading">Under the hood</div>
+        <h2 class="section-title">Purpose-built for the local desktop architecture</h2>
+        <p class="section-copy">
+          Alerts are persisted in SQLite with structured params, evaluated on an APScheduler background loop, and exposed to the agent harness as confirmable write tools. The calendar shares the DuckDB cache, so you get instant loads after the first refresh.
+        </p>
+        <div class="feature-grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));">
+          <article class="card">
+            <em>Backend</em>
+            <h3>FastAPI + APScheduler</h3>
+            <p>
+              `/api/alerts` and `/api/calendar/events` serve the dashboards, while monitor jobs evaluate conditions without touching the request loop.
+            </p>
+          </article>
+          <article class="card">
+            <em>Agent tooling</em>
+            <h3>Write tool confirmation aware</h3>
+            <p>
+              Agents can propose alert creation through the registry-backed toolset, with user confirmation before any write executes.
+            </p>
+          </article>
+          <article class="card">
+            <em>Local-first</em>
+            <h3>No third-party webhooks</h3>
+            <p>
+              Everything &mdash; from alert evaluation to calendar caching &mdash; lives on disk under `~/.nirvana/`. Privacy stays intact.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="shell">
+      Built for the Nirvana desktop app &mdash; simplicity through thoughtfulness.
+    </div>
+  </footer>
+</body>
+</html>

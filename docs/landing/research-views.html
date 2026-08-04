@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nirvana — Research Views</title>
+  <meta name="description" content="Research Views turn Nirvana's local research docs into live dashboards with bound metrics, artifacts, and reusable JSON layouts." />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --surface-0: #0b0c12;
+      --surface-1: #12131c;
+      --surface-2: #191b26;
+      --surface-3: #202230;
+      --border: rgba(255, 255, 255, 0.12);
+      --border-soft: rgba(255, 255, 255, 0.08);
+      --text-strong: #f5f6f9;
+      --text-muted: rgba(245, 246, 249, 0.65);
+      --text-soft: rgba(245, 246, 249, 0.48);
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.16);
+      --max-width: 1160px;
+    }
+
+    body {
+      background: radial-gradient(circle at 20% -10%, rgba(245, 158, 11, 0.18), transparent 50%),
+        var(--surface-0);
+      color: var(--text-strong);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border-soft);
+      background: rgba(11, 12, 18, 0.6);
+      backdrop-filter: blur(18px);
+    }
+
+    .shell {
+      width: min(100%, var(--max-width));
+      margin: 0 auto;
+      padding: clamp(20px, 4vw, 40px);
+    }
+
+    .hero {
+      padding-block: clamp(72px, 12vh, 120px);
+      display: flex;
+      flex-direction: column;
+      gap: 2rem;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--accent);
+      padding: 0.45rem 1.05rem;
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      font-size: clamp(2.6rem, 4.6vw, 3.6rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      max-width: 20ch;
+    }
+
+    .lead {
+      max-width: 58ch;
+      color: var(--text-muted);
+      font-size: clamp(1.08rem, 2.2vw, 1.26rem);
+    }
+
+    .cta-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .cta-primary,
+    .cta-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.85rem 1.8rem;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-decoration: none;
+    }
+
+    .cta-primary {
+      background: var(--accent);
+      color: #1b1b22;
+    }
+
+    .cta-secondary {
+      border: 1px solid rgba(245, 158, 11, 0.25);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    main section {
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .section {
+      padding-block: clamp(64px, 9vh, 96px);
+    }
+
+    .section-label {
+      text-transform: uppercase;
+      font-size: 0.76rem;
+      letter-spacing: 0.16em;
+      color: var(--text-soft);
+      margin-bottom: 1.4rem;
+    }
+
+    .section-title {
+      font-size: clamp(1.9rem, 3.2vw, 2.4rem);
+      letter-spacing: -0.02em;
+      margin-bottom: 1.2rem;
+    }
+
+    .section-copy {
+      max-width: 60ch;
+      color: var(--text-muted);
+      font-size: 1.02rem;
+    }
+
+    .feature-grid {
+      margin-top: clamp(32px, 6vh, 48px);
+      display: grid;
+      gap: clamp(20px, 3vw, 28px);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .card {
+      background: linear-gradient(150deg, var(--surface-1), var(--surface-2));
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: clamp(24px, 4vw, 32px);
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      min-height: 100%;
+    }
+
+    .card em {
+      font-style: normal;
+      font-size: 0.78rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-soft);
+    }
+
+    .card h3 {
+      font-size: 1.24rem;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      color: var(--text-muted);
+      font-size: 0.98rem;
+    }
+
+    .fact-list,
+    .card ul {
+      list-style: none;
+      display: grid;
+      gap: 0.65rem;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+
+    .card ul li::before {
+      content: "•";
+      color: var(--accent);
+      margin-right: 0.4rem;
+    }
+
+    .step-list {
+      margin-top: clamp(32px, 6vh, 48px);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: clamp(20px, 3vw, 28px);
+      counter-reset: steps;
+    }
+
+    .step {
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: var(--surface-1);
+      padding: clamp(24px, 4vw, 32px);
+      display: flex;
+      flex-direction: column;
+      gap: 0.8rem;
+    }
+
+    .step::before {
+      counter-increment: steps;
+      content: counter(steps);
+      width: 40px;
+      height: 40px;
+      border-radius: 14px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+    }
+
+    .step h3 {
+      font-size: 1.12rem;
+    }
+
+    .step p {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+    }
+
+    .panels {
+      margin-top: clamp(32px, 6vh, 48px);
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: clamp(20px, 3vw, 28px);
+    }
+
+    .panel {
+      border: 1px solid rgba(245, 158, 11, 0.28);
+      border-radius: 20px;
+      background: linear-gradient(160deg, rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.02));
+      padding: clamp(28px, 5vw, 36px);
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .panel h3 {
+      font-size: 1.18rem;
+    }
+
+    .panel p {
+      color: var(--text-muted);
+      font-size: 0.96rem;
+    }
+
+    .panel ul {
+      list-style: none;
+      display: grid;
+      gap: 0.55rem;
+      color: var(--text-muted);
+      font-size: 0.92rem;
+    }
+
+    .panel ul li::before {
+      content: "—";
+      color: var(--accent);
+      margin-right: 0.4rem;
+    }
+
+    .fact-list {
+      margin-top: clamp(32px, 6vh, 48px);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    footer {
+      border-top: 1px solid var(--border-soft);
+      color: var(--text-soft);
+      text-align: center;
+      font-size: 0.82rem;
+      padding-block: 36px;
+    }
+
+    @media (max-width: 1024px) {
+      .feature-grid,
+      .step-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .panels {
+        grid-template-columns: 1fr;
+      }
+
+      .fact-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 720px) {
+      .hero {
+        padding-block: 56px;
+      }
+
+      h1 {
+        font-size: clamp(2.2rem, 8vw, 2.6rem);
+      }
+
+      .feature-grid,
+      .step-list,
+      .fact-list {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell hero">
+      <span class="badge">Workspace research</span>
+      <h1>Research Views keep thesis, metrics, and dashboards in lockstep</h1>
+      <p class="lead">
+        Research Views turn each symbol&#8217;s dossier into a live dashboard. Markdown, conviction, tags, metrics, and pinned artifacts render together in Nirvana without any cloud round-trips.
+      </p>
+      <div class="cta-group">
+        <a class="cta-primary" href="https://github.com/OWNER/nirvana/releases/latest" target="_blank" rel="noopener">
+          Upgrade to the latest desktop build
+        </a>
+        <a class="cta-secondary" href="https://github.com/OWNER/nirvana/tree/main/docs" target="_blank" rel="noopener">
+          Read the workspace guide
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="section">
+      <div class="shell">
+        <div class="section-label">Feature highlights</div>
+        <h2 class="section-title">Purpose-built research dossiers with live market context</h2>
+        <p class="section-copy">
+          Author structured Markdown per symbol, let agents keep it fresh, and surface the same data inside watchlists, the Research index, and bespoke dashboards.
+        </p>
+
+        <div class="feature-grid">
+          <article class="card">
+            <em>Per-symbol files</em>
+            <h3>One dossier per ticker, enforced</h3>
+            <p>
+              Every research file lives under <code>~/.nirvana/research</code> with strict frontmatter for symbol, conviction, tags, and metrics. Slug validation keeps one canonical doc per equity so lookups stay constant-time.
+            </p>
+            <ul>
+              <li>ResearchPanel renders the Markdown body read-only in app.</li>
+              <li>Conviction badges and tags mirror straight into watchlists.</li>
+              <li>Cache invalidation refreshes summaries immediately after save.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <em>Shared metric schema</em>
+            <h3>Live bindings without bespoke wiring</h3>
+            <p>
+              Metrics reuse the <code>metric_grid</code> item schema shared with views, mixing static values with bindings. The collector resolves them in batch so live envelopes reuse the same binding pipeline everywhere.
+            </p>
+            <ul>
+              <li>Bindings validate against the central slot spec before save.</li>
+              <li>ResearchPanel wraps metrics in collectBlockBindings for reuse.</li>
+              <li>Traces stay aligned thanks to alignResolved slot routing.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <em>Reusable dashboards</em>
+            <h3>Typed JSON views with safe fallbacks</h3>
+            <p>
+              Views are schema-versioned JSON composed of markdown, charts, tables, quote cards, and metric grids. BlockRenderer feeds each block to the proper renderer with ErrorBoundary and raw JSON fallbacks.
+            </p>
+            <ul>
+              <li>ViewsLayout lists every saved view in a tab strip.</li>
+              <li>ViewPage fetches JSON once and reuses resolved data per block.</li>
+              <li>Unknown blocks stay inspectable via the raw collapsible view.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="shell">
+        <div class="section-label">How it works</div>
+        <h2 class="section-title">From agent output to rendered dashboards in three steps</h2>
+        <div class="step-list">
+          <div class="step">
+            <h3>Author the research file</h3>
+            <p>
+              Agents call <code>save_research</code> or you edit the Markdown directly. Symbol-to-slug enforcement and conviction validation guarantee consistent filenames and metadata.
+            </p>
+          </div>
+          <div class="step">
+            <h3>Attach metrics and artifacts</h3>
+            <p>
+              Mix static values with bindings in the metrics array and pin generated charts through the artifact manifest. Assets land beside the doc under a guarded <code>_assets</code> directory.
+            </p>
+          </div>
+          <div class="step">
+            <h3>Render the Research View</h3>
+            <p>
+              The frontend batches bindings through <code>/api/bindings/resolve</code>, aligns envelopes to each block, and renders the dashboard. Cached research refreshes automatically when an agent edits the file.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="shell">
+        <div class="section-label">Supporting details</div>
+        <h2 class="section-title">Built for local-first research and repeatable analysis</h2>
+        <div class="panels">
+          <article class="panel">
+            <h3>Local-first architecture</h3>
+            <p>
+              Both research docs and views are stored on disk with cache fingerprints guarding reloads. Caches warm instantly after writes, keeping rendered pages responsive even with large libraries.
+            </p>
+            <ul>
+              <li>Research assets resolve via guarded filesystem lookups.</li>
+              <li>View cache invalidation refreshes single slugs after edits.</li>
+              <li>No network dependency beyond your chosen data providers.</li>
+            </ul>
+          </article>
+          <article class="panel">
+            <h3>Integration surface</h3>
+            <p>
+              ResearchPanel powers watchlist tabs and the standalone Research Viewer, while ViewsLayout exposes every dashboard in a tabbed surface for deeper analysis and sharing.
+            </p>
+            <ul>
+              <li>Watchlists load research lazily per symbol and cache per session.</li>
+              <li>State change events invalidate stale research automatically.</li>
+              <li>Views render with consistent block registries and fallbacks.</li>
+            </ul>
+          </article>
+        </div>
+
+        <ul class="fact-list">
+          <li>Schema versioning keeps view files forward-compatible.</li>
+          <li>Batch binding resolver caps payloads to protect the API.</li>
+          <li>Research summaries and view metadata reuse the same list endpoints.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="shell">
+      Nirvana Research Views &bull; Local-first investment research workspace
+    </div>
+  </footer>
+</body>
+</html>

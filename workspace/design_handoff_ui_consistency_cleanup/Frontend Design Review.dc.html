@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin:0; padding:0; background:#0c0d10; }
+  * { box-sizing:border-box; }
+  ::selection { background:rgba(245,158,11,.3); }
+</style>
+</helmet>
+<div style="width:1680px; margin:0 auto; padding:64px 56px 120px; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',sans-serif; color:#e7e9ee; background:#0c0d10;">
+
+  <!-- ================= COVER ================= -->
+  <div style="display:flex; align-items:flex-end; justify-content:space-between; gap:40px; margin-bottom:40px;">
+    <div style="max-width:960px;">
+      <div style="font-size:12px; font-weight:600; letter-spacing:.18em; text-transform:uppercase; color:#f59e0b; margin-bottom:18px;">Nirvana · Design Review</div>
+      <h1 style="font-size:52px; line-height:1.02; font-weight:700; letter-spacing:-.03em; margin:0 0 20px; color:#fff;">Removing friction from<br>the research terminal</h1>
+      <p style="font-size:17px; line-height:1.6; color:#9aa0ab; margin:0; max-width:760px;">An annotated audit of six surfaces — <span style="color:#e7e9ee;">Agent Hub</span>, <span style="color:#e7e9ee;">Watchlists</span>, <span style="color:#e7e9ee;">Portfolio</span>, <span style="color:#e7e9ee;">Alerts</span>, <span style="color:#e7e9ee;">Calendar</span>, and <span style="color:#e7e9ee;">Views</span>. Each screen below is a faithful recreation of what ships today, pinned with the specific frictions found in the source, and paired with a concrete fix. Focus areas: readability &amp; density, jarring motion, and cross-view consistency.</p>
+    </div>
+    <div style="flex-shrink:0; text-align:right; color:#5b606b; font-size:12px; line-height:1.7; font-family:'IBM Plex Mono',monospace;">
+      <div>milind-kulshrestha/nirvana</div>
+      <div>frontend/ · React + Tailwind</div>
+      <div>6 surfaces · 29 findings</div>
+    </div>
+  </div>
+
+  <!-- ================= EXEC SUMMARY + LEGEND ================= -->
+  <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; margin-bottom:24px;">
+    <div style="background:#141519; border:1px solid #23252c; border-radius:14px; padding:22px;">
+      <div style="display:flex; align-items:center; gap:9px; margin-bottom:10px;"><span style="width:11px; height:11px; border-radius:3px; background:#0ea5e9;"></span><span style="font-size:14px; font-weight:600; color:#fff;">Readability &amp; density</span></div>
+      <p style="margin:0; font-size:13px; line-height:1.6; color:#9aa0ab;">Off-scale one-off font sizes, 12-column tables, and decorative bars behind numbers make dense screens hard to parse at a glance.</p>
+    </div>
+    <div style="background:#141519; border:1px solid #23252c; border-radius:14px; padding:22px;">
+      <div style="display:flex; align-items:center; gap:9px; margin-bottom:10px;"><span style="width:11px; height:11px; border-radius:3px; background:#8b5cf6;"></span><span style="font-size:14px; font-weight:600; color:#fff;">Jarring motion</span></div>
+      <p style="margin:0; font-size:13px; line-height:1.6; color:#9aa0ab;">Smooth auto-scroll that yanks the view, and full-grid reflows on expand, break the sense of a stable surface.</p>
+    </div>
+    <div style="background:#141519; border:1px solid #23252c; border-radius:14px; padding:22px;">
+      <div style="display:flex; align-items:center; gap:9px; margin-bottom:10px;"><span style="width:11px; height:11px; border-radius:3px; background:#f59e0b;"></span><span style="font-size:14px; font-weight:600; color:#fff;">Consistency</span></div>
+      <p style="margin:0; font-size:13px; line-height:1.6; color:#9aa0ab;">Three "active tab" treatments, two toast systems, two confirm dialogs, and an accent color that disagrees with its own design system.</p>
+    </div>
+  </div>
+
+  <div style="display:flex; align-items:center; gap:24px; flex-wrap:wrap; padding:16px 22px; background:#101114; border:1px solid #1e2027; border-radius:12px; margin-bottom:56px;">
+    <span style="font-size:11px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:#6b7079;">Pin legend</span>
+    <div style="display:flex; align-items:center; gap:8px;"><span style="width:22px; height:22px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#fff;">#</span><span style="font-size:13px; color:#c5c9d1;">Readability / density</span></div>
+    <div style="display:flex; align-items:center; gap:8px;"><span style="width:22px; height:22px; border-radius:50%; background:#8b5cf6; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#fff;">#</span><span style="font-size:13px; color:#c5c9d1;">Motion</span></div>
+    <div style="display:flex; align-items:center; gap:8px;"><span style="width:22px; height:22px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#fff;">#</span><span style="font-size:13px; color:#c5c9d1;">Consistency</span></div>
+    <div style="display:flex; align-items:center; gap:8px;"><span style="width:22px; height:22px; border-radius:50%; background:#f43f5e; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#fff;">#</span><span style="font-size:13px; color:#c5c9d1;">Discoverability / friction</span></div>
+  </div>
+
+  <!-- ================= 00 · ACCENT DIRECTION ================= -->
+  <div style="margin-bottom:64px;">
+    <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:6px;">
+      <span style="font-family:'IBM Plex Mono',monospace; font-size:14px; color:#f59e0b; font-weight:600;">00</span>
+      <h2 style="font-size:26px; font-weight:700; letter-spacing:-.02em; margin:0; color:#fff;">The accent color disagrees with itself</h2>
+    </div>
+    <p style="font-size:15px; line-height:1.6; color:#9aa0ab; margin:0 0 26px; max-width:820px;">You asked to see both. Here they are — but the deeper issue is that the app doesn't pick one. <span style="font-family:'IBM Plex Mono',monospace; font-size:13px; color:#c5c9d1;">index.css</span> ships Apple Blue, while the Nirvana design system spec mandates Bloomberg Amber. Every screen below inherits whichever one the code happens to reference.</p>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
+      <!-- BLUE -->
+      <div style="background:#fafafa; border:1px solid #23252c; border-radius:14px; overflow:hidden;">
+        <div style="padding:16px 20px; border-bottom:1px solid #e8e8e8; display:flex; align-items:center; justify-content:space-between;">
+          <span style="font-size:13px; font-weight:700; color:#161616;">Apple Blue — as coded</span>
+          <span style="font-family:'IBM Plex Mono',monospace; font-size:12px; color:#7a7a7a;">#0071e3</span>
+        </div>
+        <div style="padding:22px 20px; display:flex; flex-direction:column; gap:16px;">
+          <div style="display:flex; gap:8px;">
+            <span style="display:inline-flex; align-items:center; gap:7px; padding:7px 13px; border-radius:12px; background:rgba(0,113,227,.15); border:1px solid rgba(0,113,227,.4); color:#0071e3; font-size:13px; font-weight:500;">● Agent</span>
+            <span style="display:inline-flex; align-items:center; gap:7px; padding:7px 13px; border-radius:12px; color:#7a7a7a; font-size:13px; font-weight:500;">○ Portfolio</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <button style="height:38px; padding:0 18px; border:none; border-radius:8px; background:#0071e3; color:#fff; font-size:14px; font-weight:500; box-shadow:0 1px 2px rgba(0,0,0,.05);">New Analysis</button>
+            <span style="padding:4px 10px; border-radius:999px; background:rgba(0,113,227,.1); color:#0071e3; font-size:12px; font-weight:600;">Selected</span>
+            <div style="flex:1; height:5px; background:#f0f0f0; border-radius:999px; overflow:hidden;"><div style="width:62%; height:100%; background:#0071e3;"></div></div>
+          </div>
+          <div style="font-size:12px; color:#7a7a7a; line-height:1.5;">Reads as an iOS default. Fine, but generic — indistinguishable from every other Apple-platform app.</div>
+        </div>
+      </div>
+      <!-- AMBER -->
+      <div style="background:#fafafa; border:2px solid #f59e0b; border-radius:14px; overflow:hidden; position:relative;">
+        <div style="position:absolute; top:14px; right:14px; background:#f59e0b; color:#1a1205; font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; padding:4px 9px; border-radius:6px;">Recommended</div>
+        <div style="padding:16px 20px; border-bottom:1px solid #e8e8e8; display:flex; align-items:center; justify-content:space-between;">
+          <span style="font-size:13px; font-weight:700; color:#161616;">Bloomberg Amber — design system spec</span>
+          <span style="font-family:'IBM Plex Mono',monospace; font-size:12px; color:#7a7a7a; margin-right:96px;">#f59e0b</span>
+        </div>
+        <div style="padding:22px 20px; display:flex; flex-direction:column; gap:16px;">
+          <div style="display:flex; gap:8px;">
+            <span style="display:inline-flex; align-items:center; gap:7px; padding:7px 13px; border-radius:12px; background:rgba(245,158,11,.15); border:1px solid rgba(245,158,11,.4); color:#b45309; font-size:13px; font-weight:500;">● Agent</span>
+            <span style="display:inline-flex; align-items:center; gap:7px; padding:7px 13px; border-radius:12px; color:#7a7a7a; font-size:13px; font-weight:500;">○ Portfolio</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <button style="height:38px; padding:0 18px; border:none; border-radius:8px; background:#f59e0b; color:#1a1205; font-size:14px; font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.05);">New Analysis</button>
+            <span style="padding:4px 10px; border-radius:999px; background:rgba(245,158,11,.12); color:#b45309; font-size:12px; font-weight:600;">Selected</span>
+            <div style="flex:1; height:5px; background:#f0f0f0; border-radius:999px; overflow:hidden;"><div style="width:62%; height:100%; background:#f59e0b;"></div></div>
+          </div>
+          <div style="font-size:12px; color:#7a7a7a; line-height:1.5;">Reads as a purpose-built market terminal. Distinct, and pairs cleanly with the green/red P&amp;L semantics.</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:14px; margin-top:20px; padding:18px 22px; background:#12140f; border:1px solid #3a3410; border-radius:12px;">
+      <span style="flex-shrink:0; width:24px; height:24px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700;">→</span>
+      <div style="font-size:14px; line-height:1.6; color:#d8dbe0;"><span style="color:#f59e0b; font-weight:600;">Fix:</span> Commit to amber. Update the <span style="font-family:'IBM Plex Mono',monospace; font-size:13px;">--primary</span> / <span style="font-family:'IBM Plex Mono',monospace; font-size:13px;">--ring</span> / <span style="font-family:'IBM Plex Mono',monospace; font-size:13px;">--chart-1</span> tokens in <span style="font-family:'IBM Plex Mono',monospace; font-size:13px;">index.css</span> from <span style="font-family:'IBM Plex Mono',monospace; font-size:13px;">211 100% 45%</span> to <span style="font-family:'IBM Plex Mono',monospace; font-size:13px;">38 92% 50%</span> so the running app matches its own system, and set <span style="font-family:'IBM Plex Mono',monospace; font-size:13px;">--primary-foreground</span> to the dark ink (<span style="font-family:'IBM Plex Mono',monospace; font-size:13px;">26 80% 8%</span>) — white text vibrates on amber. One token change re-tints every screen below.</div>
+    </div>
+  </div>
+
+  <!-- ================= 01 · AGENT HUB ================= -->
+  <div style="margin-bottom:64px;">
+    <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:6px;">
+      <span style="font-family:'IBM Plex Mono',monospace; font-size:14px; color:#f59e0b; font-weight:600;">01</span>
+      <h2 style="font-size:26px; font-weight:700; letter-spacing:-.02em; margin:0; color:#fff;">Agent Hub</h2>
+    </div>
+    <p style="font-size:15px; line-height:1.6; color:#9aa0ab; margin:0 0 26px; max-width:820px;">Two stacked header bars, a 10-item nav that scrolls sideways, and a canvas that yanks itself downward as the agent streams.</p>
+
+    <!-- FRAME -->
+    <div style="position:relative;">
+      <div style="width:1180px; background:#fafafa; border-radius:14px; border:1px solid #24262d; box-shadow:0 24px 70px rgba(0,0,0,.55); overflow:hidden;">
+        <!-- titlebar -->
+        <div style="height:36px; background:#ececec; border-bottom:1px solid #e0e0e0; display:flex; align-items:center; padding:0 14px; gap:8px;">
+          <span style="width:11px; height:11px; border-radius:50%; background:#ff5f57;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#febc2e;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#28c840;"></span>
+          <span style="margin-left:14px; font-size:11px; color:#8a8a8a; font-family:'IBM Plex Mono',monospace;">Nirvana — Agent</span>
+        </div>
+        <div style="display:flex; height:660px;">
+          <!-- SIDEBAR -->
+          <div style="width:256px; background:#fff; border-right:1px solid #e8e8e8; display:flex; flex-direction:column; flex-shrink:0;">
+            <div style="height:56px; border-bottom:1px solid #e8e8e8; display:flex; align-items:center; padding:0 16px;">
+              <span style="flex:1; font-size:16px; font-weight:700; letter-spacing:-.02em; color:#161616;">Nirvana</span>
+              <span style="color:#7a7a7a; font-size:15px;">⇤</span>
+            </div>
+            <div style="padding:8px; display:flex; flex-direction:column; gap:2px; overflow:hidden;">
+              <div style="display:flex; align-items:center; gap:12px; padding:6px 12px; border-radius:6px; color:#7a7a7a; font-size:14px;"><span style="font-size:15px;">+</span>New chat</div>
+              <div style="padding:0 8px; margin:2px 0 6px;">
+                <div style="background:rgba(0,0,0,.04); border:1px solid #ececec; border-radius:8px; padding:7px 10px 7px 28px; font-size:12px; color:#a3a3a3; position:relative;"><span style="position:absolute; left:10px; top:7px; color:#b5b5b5;">⌕</span>Search conversations</div>
+              </div>
+              <div style="padding:10px 12px 4px; font-size:10px; font-weight:600; letter-spacing:.15em; text-transform:uppercase; color:rgba(122,122,122,.6);">Pinned</div>
+              <div style="padding:0 12px 4px; font-size:12px; color:rgba(122,122,122,.5); font-style:italic;">⌾ Right-click a thread or file to pin</div>
+              <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 12px 4px;"><span style="font-size:10px; font-weight:600; letter-spacing:.15em; text-transform:uppercase; color:rgba(122,122,122,.6);">History</span><span style="font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:#0071e3;">Hide</span></div>
+              <div style="padding:2px 6px;">
+                <div style="padding:8px 12px 4px; font-size:10px; font-weight:600; letter-spacing:.15em; text-transform:uppercase; color:rgba(122,122,122,.6);">Today</div>
+                <div style="background:rgba(0,113,227,.1); border-radius:6px; padding:6px 10px; display:flex; gap:8px;">
+                  <span style="color:#0071e3; font-size:14px;">▤</span>
+                  <div style="min-width:0;">
+                    <div style="display:flex; gap:6px; align-items:center;"><span style="font-family:'IBM Plex Mono',monospace; font-size:12px; font-weight:600; color:#161616;">C12</span><span style="font-family:'IBM Plex Mono',monospace; font-size:10px; padding:1px 5px; border-radius:4px; background:rgba(0,0,0,.05); border:1px solid #ececec; color:#7a7a7a;">AAPL</span><span style="font-size:11px; color:rgba(122,122,122,.7);">2h</span></div>
+                    <div style="font-size:13px; line-height:1.3; color:#0071e3; margin-top:3px;">AAPL valuation vs 5-year median</div>
+                  </div>
+                </div>
+                <div style="padding:6px 10px; display:flex; gap:8px;">
+                  <span style="color:#7a7a7a; font-size:14px;">▤</span>
+                  <div style="min-width:0;">
+                    <div style="display:flex; gap:6px; align-items:center;"><span style="font-family:'IBM Plex Mono',monospace; font-size:12px; font-weight:600; color:#161616;">C11</span><span style="font-size:11px; color:rgba(122,122,122,.7);">5h</span></div>
+                    <div style="font-size:13px; line-height:1.3; color:#7a7a7a; margin-top:3px;">Scan semis watchlist for breakouts</div>
+                  </div>
+                </div>
+              </div>
+              <div style="padding:10px 12px 4px; font-size:10px; font-weight:600; letter-spacing:.15em; text-transform:uppercase; color:rgba(122,122,122,.6);">Library</div>
+              <div style="display:flex; align-items:center; gap:8px; padding:6px 12px; font-size:14px; color:#7a7a7a;"><span style="font-size:11px;">▸</span><span>◍</span><span style="flex:1;">Agents</span><span style="font-size:10px; color:rgba(122,122,122,.6);">3</span></div>
+              <div style="display:flex; align-items:center; gap:8px; padding:6px 12px; font-size:14px; color:#7a7a7a;"><span style="font-size:11px;">▸</span><span>✦</span><span style="flex:1;">Skills</span><span style="font-size:10px; color:rgba(122,122,122,.6);">7</span></div>
+              <div style="display:flex; align-items:center; gap:8px; padding:6px 12px; font-size:14px; color:#7a7a7a;"><span style="font-size:11px;">▸</span><span>▤</span><span style="flex:1;">Instructions</span></div>
+            </div>
+            <div style="margin-top:auto; border-top:1px solid #e8e8e8; padding:8px;">
+              <div style="display:flex; align-items:center; gap:8px; padding:8px 12px;"><span style="width:28px; height:28px; border-radius:50%; background:rgba(0,113,227,.15); color:#0071e3; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600;">M</span><span style="font-size:14px; color:#161616;">milind@…</span></div>
+            </div>
+          </div>
+          <!-- MAIN -->
+          <div style="flex:1; display:flex; flex-direction:column; min-width:0; background:rgba(250,250,250,.8);">
+            <!-- GlobalTopNav -->
+            <div style="height:56px; border-bottom:1px solid rgba(232,232,232,.7); background:rgba(255,255,255,.85); display:flex; align-items:center; padding:0 24px; gap:6px; overflow:hidden;">
+              <span style="display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; background:rgba(0,113,227,.15); border:1px solid rgba(0,113,227,.4); color:#0071e3; font-size:14px; font-weight:500; white-space:nowrap;">⬡ Agent</span>
+              <span style="display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; color:#7a7a7a; font-size:14px; font-weight:500; white-space:nowrap;">▦ Watchlists</span>
+              <span style="display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; color:#7a7a7a; font-size:14px; font-weight:500; white-space:nowrap;">▤ Portfolio</span>
+              <span style="display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; color:#7a7a7a; font-size:14px; font-weight:500; white-space:nowrap;">◔ ETF</span>
+              <span style="display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; color:#7a7a7a; font-size:14px; font-weight:500; white-space:nowrap;">▦ Calendar</span>
+              <span style="display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; color:#7a7a7a; font-size:14px; font-weight:500; white-space:nowrap;">◕ Alerts</span>
+              <span style="display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; color:#7a7a7a; font-size:14px; font-weight:500; white-space:nowrap;">▣ Views</span>
+              <span style="display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; color:#7a7a7a; font-size:14px; font-weight:500; white-space:nowrap;">▤ Research</span>
+              <span style="color:#c8c8c8; font-size:13px; white-space:nowrap;">Discover · Logs →</span>
+            </div>
+            <!-- Agent TopBar -->
+            <div style="height:48px; border-bottom:1px solid rgba(232,232,232,.6); display:flex; align-items:center; padding:0 20px; gap:16px;">
+              <div style="display:flex; align-items:center; gap:6px; padding:6px 10px; border-radius:8px; font-size:14px; font-weight:500; color:#161616;">▤ AAPL valuation ▾</div>
+              <span style="font-family:'IBM Plex Mono',monospace; font-size:11px; padding:3px 8px; border-radius:999px; background:rgba(0,113,227,.08); border:1px solid rgba(0,113,227,.2); color:#0071e3;">AAPL ✕</span>
+              <span style="font-size:12px; color:#b5b5b5;">+ context</span>
+              <div style="flex:1;"></div>
+              <div style="display:flex; align-items:center; gap:2px; background:rgba(245,245,245,.5); border:1px solid rgba(232,232,232,.4); border-radius:8px; padding:2px;">
+                <span style="padding:5px 12px; border-radius:6px; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.06); font-size:12px; font-weight:500; color:#161616;">▦ Canvas</span>
+                <span style="padding:5px 12px; border-radius:6px; font-size:12px; font-weight:500; color:#7a7a7a;">◌ Chat</span>
+              </div>
+              <div style="flex:1;"></div>
+              <div style="display:flex; align-items:center; gap:6px;"><div style="width:64px; height:4px; background:#eee; border-radius:999px; overflow:hidden;"><div style="width:34%; height:100%; background:#0071e3;"></div></div><span style="font-family:'IBM Plex Mono',monospace; font-size:10px; color:#7a7a7a;">68.4k</span></div>
+              <span style="display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:8px; font-size:12px; font-weight:500; color:#7a7a7a; opacity:.4;">◈ Memory</span>
+            </div>
+            <!-- Canvas -->
+            <div style="flex:1; overflow:hidden; padding:28px 32px;">
+              <div style="max-width:820px; margin:0 auto; position:relative; padding-left:38px;">
+                <div style="position:absolute; left:16px; top:6px; bottom:0; width:1px; background:rgba(232,232,232,.7);"></div>
+                <!-- user block -->
+                <div style="position:relative; margin-bottom:22px;">
+                  <span style="position:absolute; left:-30px; top:12px; font-size:10px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; background:#f5f5f5; color:#7a7a7a; padding:2px 8px; border-radius:999px; box-shadow:0 1px 2px rgba(0,0,0,.05);">You</span>
+                  <div style="border:1px solid #e8e8e8; border-radius:12px; background:rgba(255,255,255,.7); padding:18px 20px; font-size:14px; line-height:1.6; color:#161616;">Is AAPL cheap versus its own 5-year median on P/E and free-cash-flow yield?</div>
+                </div>
+                <!-- agent block -->
+                <div style="position:relative;">
+                  <span style="position:absolute; left:-34px; top:12px; font-size:10px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; background:rgba(0,113,227,.15); color:#0071e3; padding:2px 8px; border-radius:999px; box-shadow:0 1px 2px rgba(0,0,0,.05);">Agent</span>
+                  <div style="border:1px solid rgba(0,113,227,.2); border-radius:12px; background:rgba(255,255,255,.7); padding:20px; font-size:14px; line-height:1.65; color:#161616;">
+                    <p style="margin:0 0 14px;">On both measures AAPL sits slightly <strong>above</strong> its five-year median — it is not cheap, but not stretched either.</p>
+                    <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+                      <div style="border:1px solid #e8e8e8; border-radius:8px; padding:12px;"><div style="font-size:11px; color:#7a7a7a; margin-bottom:4px;">P/E (TTM)</div><div style="font-family:'IBM Plex Mono',monospace; font-size:18px; font-weight:600;">31.2×</div><div style="font-family:'IBM Plex Mono',monospace; font-size:11px; color:#ff9500;">+8% vs median</div></div>
+                      <div style="border:1px solid #e8e8e8; border-radius:8px; padding:12px;"><div style="font-size:11px; color:#7a7a7a; margin-bottom:4px;">FCF yield</div><div style="font-family:'IBM Plex Mono',monospace; font-size:18px; font-weight:600;">3.1%</div><div style="font-family:'IBM Plex Mono',monospace; font-size:11px; color:#ff3b30;">−0.4pt</div></div>
+                      <div style="border:1px solid #e8e8e8; border-radius:8px; padding:12px;"><div style="font-size:11px; color:#7a7a7a; margin-bottom:4px;">vs MA200</div><div style="font-family:'IBM Plex Mono',monospace; font-size:18px; font-weight:600; color:#34c759;">+6.2%</div><div style="font-size:11px; color:#34c759;">above</div></div>
+                    </div>
+                    <span style="display:inline-block; width:7px; height:15px; background:#0071e3; margin-top:12px; vertical-align:text-bottom;"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- Compose -->
+            <div style="border-top:1px solid #e8e8e8; background:rgba(255,255,255,.5); padding:12px 20px;">
+              <div style="max-width:840px; margin:0 auto;">
+                <div style="display:flex; align-items:flex-end; gap:8px; background:#fafafa; border:1px solid #e8e8e8; border-radius:12px; padding:10px 14px;">
+                  <span style="flex:1; font-size:14px; color:#a3a3a3;">Ask a follow-up about AAPL…</span>
+                  <span style="width:34px; height:34px; border-radius:8px; background:#0071e3; color:#fff; display:flex; align-items:center; justify-content:center; font-size:15px;">↑</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; margin-top:8px; font-size:10px; color:rgba(122,122,122,.6);"><span>Shift+Enter for new line · Esc clears input &amp; attachments</span><span>1 attachment ready</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- PINS -->
+      <span style="position:absolute; top:78px; left:395px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">1</span>
+      <span style="position:absolute; top:118px; left:700px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">2</span>
+      <span style="position:absolute; top:270px; left:20px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">3</span>
+      <span style="position:absolute; top:150px; left:930px; width:24px; height:24px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">4</span>
+      <span style="position:absolute; top:150px; left:1120px; width:24px; height:24px; border-radius:50%; background:#f43f5e; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">5</span>
+      <span style="position:absolute; top:360px; left:355px; width:24px; height:24px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">6</span>
+      <span style="position:absolute; top:632px; left:445px; width:24px; height:24px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">7</span>
+    </div>
+
+    <!-- FINDINGS -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:24px;">
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">1</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Two stacked header bars.</strong> The global nav (56px) and the Agent top bar (48px) eat 104px of chrome before any content, and each renders its "active" state differently.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Merge into one 56px bar — section nav left, conversation + mode + token right.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">2</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>10 ungrouped nav items</strong> overflow into a horizontal scroll (Research and Logs fall off-screen). No visual grouping.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Group into Research · Market · System, and collapse the long tail behind an overflow menu.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">3</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>The sidebar is chat-specific but always present.</strong> On Portfolio or Watchlists it still shows chat history and Library folders — and its active pills are 6px-radius while the top nav's are 12px-radius bordered pills.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Show the chat/library sidebar only on Agent; pick one nav-pill treatment for both.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#0ea5e9; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">4</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#0ea5e9; margin-bottom:6px;">Density</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>The 48px top bar carries six controls</strong> — conversation menu, context chips, "+ context", mode tabs, token meter, Memory — jammed edge to edge.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Move token usage + Memory into an overflow "•••" menu; keep only conversation + mode inline.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f43f5e; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">5</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f43f5e; margin-bottom:6px;">Friction · Motion</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Memory is a dead control</strong> — disabled at 40% opacity with a tooltip-only reason. And the canvas calls <span style="font-family:'IBM Plex Mono',monospace; font-size:12.5px;">scrollIntoView(&#123;behavior:'smooth'&#125;)</span> on every streamed block, yanking the view down mid-read.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Hide Memory until usable; only auto-scroll when the user is already pinned to the bottom.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#0ea5e9; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">6</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#0ea5e9; margin-bottom:6px;">Readability</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Decoration competes with content.</strong> Each block carries a floating role badge, a timeline rail, a tinted border, and a backdrop-blur fill — four cues for "who said this".<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Keep the badge; drop the rail, the tint, and the blur so the answer reads flat and calm.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#0ea5e9; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">7</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#0ea5e9; margin-bottom:6px;">Readability</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Compose helper text is 10px</strong> — below a comfortable reading size — and the placeholder rewrites itself as attachments change, so the input never feels stable.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Bump helper to 12px, keep one steady placeholder, surface shortcuts on focus only.</div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 02 · WATCHLISTS ================= -->
+  <div style="margin-bottom:64px;">
+    <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:6px;">
+      <span style="font-family:'IBM Plex Mono',monospace; font-size:14px; color:#f59e0b; font-weight:600;">02</span>
+      <h2 style="font-size:26px; font-weight:700; letter-spacing:-.02em; margin:0; color:#fff;">Watchlists</h2>
+    </div>
+    <p style="font-size:15px; line-height:1.6; color:#9aa0ab; margin:0 0 26px; max-width:820px;">A 12-column table where every numeric cell paints its own background bar, tab pills that use a third active-state style, and an expand interaction that reflows the entire grid.</p>
+
+    <!-- FRAME -->
+    <div style="position:relative;">
+      <div style="width:1180px; background:#fafafa; border-radius:14px; border:1px solid #24262d; box-shadow:0 24px 70px rgba(0,0,0,.55); overflow:hidden;">
+        <div style="height:36px; background:#ececec; border-bottom:1px solid #e0e0e0; display:flex; align-items:center; padding:0 14px; gap:8px;">
+          <span style="width:11px; height:11px; border-radius:50%; background:#ff5f57;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#febc2e;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#28c840;"></span>
+          <span style="margin-left:14px; font-size:11px; color:#8a8a8a; font-family:'IBM Plex Mono',monospace;">Nirvana — Watchlists</span>
+        </div>
+        <div style="background:#fff; padding:0;">
+          <!-- page header -->
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:18px 24px 0;">
+            <div>
+              <div style="font-size:22px; font-weight:700; letter-spacing:-.02em; color:#161616;">Watchlists</div>
+              <div style="font-size:12px; color:#8a8a8a; margin-top:2px;">Live market data · refreshed 10s ago</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div style="display:flex; align-items:center; gap:6px; background:#f5f5f5; border:1px solid #e8e8e8; border-radius:8px; padding:7px 12px; width:210px;"><span style="color:#b5b5b5;">⌕</span><span style="font-size:13px; color:#a3a3a3;">Add symbol (⌘K)</span></div>
+              <button style="height:34px; padding:0 14px; border:1px solid #e8e8e8; border-radius:8px; background:#fff; font-size:13px; font-weight:500; color:#161616;">⟳ Refresh</button>
+              <button style="height:34px; padding:0 14px; border:none; border-radius:8px; background:#0071e3; color:#fff; font-size:13px; font-weight:500;">+ New list</button>
+            </div>
+          </div>
+          <!-- list tabs -->
+          <div style="display:flex; align-items:center; gap:8px; padding:14px 24px 12px;">
+            <span style="padding:6px 14px; border-radius:999px; background:#0071e3; color:#fff; font-size:13px; font-weight:600;">Semis (8)</span>
+            <span style="padding:6px 14px; border-radius:999px; background:#f5f5f5; border:1px solid #e8e8e8; color:#7a7a7a; font-size:13px;">Mega-cap (12)</span>
+            <span style="padding:6px 14px; border-radius:999px; background:#f5f5f5; border:1px solid #e8e8e8; color:#7a7a7a; font-size:13px;">Dividend (9)</span>
+            <span style="padding:6px 14px; border-radius:999px; background:#f5f5f5; border:1px solid #e8e8e8; color:#7a7a7a; font-size:13px;">Spec (17)</span>
+            <span style="padding:6px 10px; border-radius:999px; color:#b5b5b5; font-size:13px;">+</span>
+          </div>
+          <!-- table -->
+          <div style="padding:0 24px 20px;">
+            <div style="border:1px solid #e8e8e8; border-radius:10px; overflow:hidden;">
+              <div style="display:grid; grid-template-columns:120px 76px 70px 70px 62px 62px 62px 66px 62px 70px 78px 56px; background:#fafafa; border-bottom:1px solid #e8e8e8; font-size:10px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:#8a8a8a;">
+                <span style="padding:9px 12px;">Symbol</span><span style="padding:9px 8px; text-align:right;">Price</span><span style="padding:9px 8px; text-align:right;">Chg%</span><span style="padding:9px 8px; text-align:right;">5D%</span><span style="padding:9px 8px; text-align:right;">1M%</span><span style="padding:9px 8px; text-align:right;">YTD%</span><span style="padding:9px 8px; text-align:right;">P/E</span><span style="padding:9px 8px; text-align:right;">Mkt Cap</span><span style="padding:9px 8px; text-align:right;">Vol</span><span style="padding:9px 8px; text-align:right;">RSI</span><span style="padding:9px 8px; text-align:right;">vs MA200</span><span style="padding:9px 8px; text-align:right;">52W</span>
+              </div>
+              <!-- row 1 NVDA (expanded) -->
+              <div style="border-bottom:1px solid #f0f0f0;">
+                <div style="display:grid; grid-template-columns:120px 76px 70px 70px 62px 62px 62px 66px 62px 70px 78px 56px; align-items:center; background:rgba(0,113,227,.04); font-family:'IBM Plex Mono',monospace; font-size:12px; color:#161616;">
+                  <span style="padding:10px 12px; font-family:-apple-system,sans-serif;"><span style="font-weight:700; font-size:13px;">NVDA</span><br><span style="font-size:10px; color:#8a8a8a;">NVIDIA Corp</span></span>
+                  <span style="padding:10px 8px; text-align:right; font-weight:600;">1,204.11</span>
+                  <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 74%, transparent 74%);">+2.41</span>
+                  <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 55%, transparent 55%);">+5.8</span>
+                  <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 66%, transparent 66%);">+11.2</span>
+                  <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 88%, transparent 88%);">+38.4</span>
+                  <span style="padding:10px 8px; text-align:right;">64.2</span>
+                  <span style="padding:10px 8px; text-align:right;">2.96T</span>
+                  <span style="padding:10px 8px; text-align:right;">41M</span>
+                  <span style="padding:10px 8px; text-align:right; color:#e6a700; background:linear-gradient(to left, rgba(230,167,0,.16) 71%, transparent 71%);">71</span>
+                  <span style="padding:10px 8px; text-align:right; color:#1db954;">+18.2%</span>
+                  <span style="padding:10px 8px;"><span style="display:block; height:4px; background:#eee; border-radius:99px; position:relative;"><span style="position:absolute; left:86%; top:-2px; width:8px; height:8px; border-radius:50%; background:#0071e3;"></span></span></span>
+                </div>
+                <!-- expanded panel -->
+                <div style="background:#fbfcfe; border-top:1px solid #eef1f5; padding:16px 20px; display:grid; grid-template-columns:2fr 1fr 1fr; gap:18px;">
+                  <div style="height:112px; border:1px solid #e8e8e8; border-radius:8px; background:#fff; position:relative; overflow:hidden;">
+                    <svg viewBox="0 0 400 100" style="position:absolute; inset:0; width:100%; height:100%;" preserveAspectRatio="none"><path d="M0,78 L30,72 L60,75 L90,62 L120,66 L150,50 L180,55 L210,42 L240,46 L270,30 L300,36 L330,22 L360,28 L400,14" fill="none" stroke="#1db954" stroke-width="2"/><path d="M0,78 L30,72 L60,75 L90,62 L120,66 L150,50 L180,55 L210,42 L240,46 L270,30 L300,36 L330,22 L360,28 L400,14 L400,100 L0,100 Z" fill="rgba(29,185,84,.07)" stroke="none"/></svg>
+                    <span style="position:absolute; top:8px; left:10px; font-size:10px; color:#8a8a8a; font-family:'IBM Plex Mono',monospace;">6M · daily</span>
+                  </div>
+                  <div style="font-size:11px; line-height:2; color:#5a5f68; font-family:'IBM Plex Mono',monospace;">
+                    <div style="display:flex; justify-content:space-between;"><span style="color:#8a8a8a;">Open</span><span>1,188.40</span></div>
+                    <div style="display:flex; justify-content:space-between;"><span style="color:#8a8a8a;">High</span><span>1,209.90</span></div>
+                    <div style="display:flex; justify-content:space-between;"><span style="color:#8a8a8a;">Low</span><span>1,181.02</span></div>
+                    <div style="display:flex; justify-content:space-between;"><span style="color:#8a8a8a;">Beta</span><span>1.68</span></div>
+                  </div>
+                  <div style="display:flex; flex-direction:column; gap:8px;">
+                    <button style="height:30px; border:1px solid #e8e8e8; border-radius:7px; background:#fff; font-size:12px; color:#161616;">Ask Agent about NVDA</button>
+                    <button style="height:30px; border:1px solid #e8e8e8; border-radius:7px; background:#fff; font-size:12px; color:#161616;">Set alert</button>
+                    <button style="height:30px; border:1px solid #fde2e2; border-radius:7px; background:#fff; font-size:12px; color:#e5484d;">Remove</button>
+                  </div>
+                </div>
+              </div>
+              <!-- row 2 -->
+              <div style="display:grid; grid-template-columns:120px 76px 70px 70px 62px 62px 62px 66px 62px 70px 78px 56px; align-items:center; border-bottom:1px solid #f0f0f0; font-family:'IBM Plex Mono',monospace; font-size:12px; color:#161616;">
+                <span style="padding:10px 12px; font-family:-apple-system,sans-serif;"><span style="font-weight:700; font-size:13px;">AMD</span><br><span style="font-size:10px; color:#8a8a8a;">Advanced Micro</span></span>
+                <span style="padding:10px 8px; text-align:right; font-weight:600;">178.62</span>
+                <span style="padding:10px 8px; text-align:right; color:#e5484d; background:linear-gradient(to left, rgba(229,72,77,.16) 38%, transparent 38%);">−1.12</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 30%, transparent 30%);">+2.1</span>
+                <span style="padding:10px 8px; text-align:right; color:#e5484d; background:linear-gradient(to left, rgba(229,72,77,.16) 44%, transparent 44%);">−4.6</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 42%, transparent 42%);">+9.8</span>
+                <span style="padding:10px 8px; text-align:right;">48.7</span>
+                <span style="padding:10px 8px; text-align:right;">288B</span>
+                <span style="padding:10px 8px; text-align:right;">62M</span>
+                <span style="padding:10px 8px; text-align:right; color:#8a8a8a; background:linear-gradient(to left, rgba(138,138,138,.12) 47%, transparent 47%);">47</span>
+                <span style="padding:10px 8px; text-align:right; color:#e5484d;">−3.1%</span>
+                <span style="padding:10px 8px;"><span style="display:block; height:4px; background:#eee; border-radius:99px; position:relative;"><span style="position:absolute; left:44%; top:-2px; width:8px; height:8px; border-radius:50%; background:#0071e3;"></span></span></span>
+              </div>
+              <!-- row 3 -->
+              <div style="display:grid; grid-template-columns:120px 76px 70px 70px 62px 62px 62px 66px 62px 70px 78px 56px; align-items:center; border-bottom:1px solid #f0f0f0; font-family:'IBM Plex Mono',monospace; font-size:12px; color:#161616;">
+                <span style="padding:10px 12px; font-family:-apple-system,sans-serif;"><span style="font-weight:700; font-size:13px;">AVGO</span><br><span style="font-size:10px; color:#8a8a8a;">Broadcom Inc</span></span>
+                <span style="padding:10px 8px; text-align:right; font-weight:600;">1,688.04</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 26%, transparent 26%);">+0.84</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 40%, transparent 40%);">+3.4</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 52%, transparent 52%);">+7.7</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 72%, transparent 72%);">+24.9</span>
+                <span style="padding:10px 8px; text-align:right;">36.1</span>
+                <span style="padding:10px 8px; text-align:right;">786B</span>
+                <span style="padding:10px 8px; text-align:right;">2.3M</span>
+                <span style="padding:10px 8px; text-align:right; color:#e6a700; background:linear-gradient(to left, rgba(230,167,0,.16) 63%, transparent 63%);">63</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954;">+11.4%</span>
+                <span style="padding:10px 8px;"><span style="display:block; height:4px; background:#eee; border-radius:99px; position:relative;"><span style="position:absolute; left:78%; top:-2px; width:8px; height:8px; border-radius:50%; background:#0071e3;"></span></span></span>
+              </div>
+              <!-- row 4 -->
+              <div style="display:grid; grid-template-columns:120px 76px 70px 70px 62px 62px 62px 66px 62px 70px 78px 56px; align-items:center; font-family:'IBM Plex Mono',monospace; font-size:12px; color:#161616;">
+                <span style="padding:10px 12px; font-family:-apple-system,sans-serif;"><span style="font-weight:700; font-size:13px;">TSM</span><br><span style="font-size:10px; color:#8a8a8a;">Taiwan Semi</span></span>
+                <span style="padding:10px 8px; text-align:right; font-weight:600;">172.30</span>
+                <span style="padding:10px 8px; text-align:right; color:#e5484d; background:linear-gradient(to left, rgba(229,72,77,.16) 22%, transparent 22%);">−0.42</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 34%, transparent 34%);">+2.8</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 48%, transparent 48%);">+6.3</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954; background:linear-gradient(to left, rgba(29,185,84,.18) 58%, transparent 58%);">+19.6</span>
+                <span style="padding:10px 8px; text-align:right;">28.4</span>
+                <span style="padding:10px 8px; text-align:right;">894B</span>
+                <span style="padding:10px 8px; text-align:right;">11M</span>
+                <span style="padding:10px 8px; text-align:right; color:#8a8a8a; background:linear-gradient(to left, rgba(138,138,138,.12) 55%, transparent 55%);">55</span>
+                <span style="padding:10px 8px; text-align:right; color:#1db954;">+8.9%</span>
+                <span style="padding:10px 8px;"><span style="display:block; height:4px; background:#eee; border-radius:99px; position:relative;"><span style="position:absolute; left:69%; top:-2px; width:8px; height:8px; border-radius:50%; background:#0071e3;"></span></span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- PINS -->
+      <span style="position:absolute; top:112px; left:180px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">8</span>
+      <span style="position:absolute; top:196px; left:660px; width:24px; height:24px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">9</span>
+      <span style="position:absolute; top:246px; left:390px; width:24px; height:24px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">10</span>
+      <span style="position:absolute; top:330px; left:210px; width:24px; height:24px; border-radius:50%; background:#8b5cf6; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">11</span>
+      <span style="position:absolute; top:246px; left:1108px; width:24px; height:24px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">12</span>
+      <span style="position:absolute; top:64px; left:1010px; width:24px; height:24px; border-radius:50%; background:#f43f5e; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">13</span>
+    </div>
+
+    <!-- FINDINGS -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:24px;">
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">8</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>A third active-state style.</strong> List tabs use solid-fill pills; the top nav uses tinted bordered pills; the sidebar uses tinted rectangles. Three answers to "where am I?"<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> One selected-state token (tinted fill + accent text) used by all three.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#0ea5e9; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">9</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#0ea5e9; margin-bottom:6px;">Density</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>12 columns, all always on.</strong> 5D/1M/YTD/RSI/vs-MA200 compete with the two columns people actually scan (price, day change). Header labels are 10px.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Default to 7 columns; put the rest behind a per-list "Columns" popover. Headers at 11px minimum.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#0ea5e9; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">10</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#0ea5e9; margin-bottom:6px;">Readability</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Every % cell paints a background bar.</strong> With 5 bar-filled columns per row, the table reads as a heatmap collage; the actual digits lose contrast against their own tint.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Color the text only. Reserve bars for one designated "focus" column the user picks.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#8b5cf6; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">11</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#8b5cf6; margin-bottom:6px;">Motion</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Expanding a row reflows the whole grid.</strong> The inline panel pushes every row below it down with no height animation, and collapsing another open row at the same time makes content jump in two directions at once.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Animate height with a 180ms ease-out; or show details in a right-side inspector so rows never move.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#0ea5e9; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">12</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#0ea5e9; margin-bottom:6px;">Readability</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>52W range dots are 8px targets</strong> with no label — the only way to read the value is hovering a tooltip, and the dot is Apple Blue, colliding with the "selected" semantic elsewhere.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Neutral-gray marker + min/max labels on hover of the whole cell, not the dot.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f43f5e; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">13</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f43f5e; margin-bottom:6px;">Friction · Motion</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Refresh flashes the table to a spinner.</strong> The 10s auto-poll swaps all rows through a loading state, so prices you're reading vanish and re-render — the single most jarring moment in the app.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Update in place — keep stale rows, briefly tint changed cells, never unmount the table.</div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 03 · PORTFOLIO ================= -->
+  <div style="margin-bottom:64px;">
+    <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:6px;">
+      <span style="font-family:'IBM Plex Mono',monospace; font-size:14px; color:#f59e0b; font-weight:600;">03</span>
+      <h2 style="font-size:26px; font-weight:700; letter-spacing:-.02em; margin:0; color:#fff;">Portfolio</h2>
+    </div>
+    <p style="font-size:15px; line-height:1.6; color:#9aa0ab; margin:0 0 26px; max-width:820px;">The strongest layout of the three — but its summary cards, currency precision, and empty-state treatment diverge from Watchlists in ways that make the two data views feel like different apps.</p>
+
+    <!-- FRAME -->
+    <div style="position:relative;">
+      <div style="width:1180px; background:#fafafa; border-radius:14px; border:1px solid #24262d; box-shadow:0 24px 70px rgba(0,0,0,.55); overflow:hidden;">
+        <div style="height:36px; background:#ececec; border-bottom:1px solid #e0e0e0; display:flex; align-items:center; padding:0 14px; gap:8px;">
+          <span style="width:11px; height:11px; border-radius:50%; background:#ff5f57;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#febc2e;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#28c840;"></span>
+          <span style="margin-left:14px; font-size:11px; color:#8a8a8a; font-family:'IBM Plex Mono',monospace;">Nirvana — Portfolio</span>
+        </div>
+        <div style="background:#fff; padding:18px 24px 22px;">
+          <!-- header -->
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
+            <div>
+              <div style="font-size:22px; font-weight:700; letter-spacing:-.02em; color:#161616;">Portfolio</div>
+              <div style="font-size:12px; color:#8a8a8a; margin-top:2px;">3 accounts · synced 2m ago</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div style="display:flex; align-items:center; gap:2px; background:#f5f5f5; border:1px solid #e8e8e8; border-radius:8px; padding:2px;">
+                <span style="padding:5px 12px; border-radius:6px; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.06); font-size:12px; font-weight:500; color:#161616;">All</span>
+                <span style="padding:5px 12px; border-radius:6px; font-size:12px; color:#7a7a7a;">Taxable</span>
+                <span style="padding:5px 12px; border-radius:6px; font-size:12px; color:#7a7a7a;">IRA</span>
+              </div>
+              <button style="height:34px; padding:0 14px; border:none; border-radius:8px; background:#0071e3; color:#fff; font-size:13px; font-weight:500;">+ Add transaction</button>
+            </div>
+          </div>
+          <!-- summary cards -->
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:12px; margin-bottom:16px;">
+            <div style="border:1px solid #e8e8e8; border-radius:12px; padding:16px; background:linear-gradient(135deg, rgba(0,113,227,.05), rgba(0,113,227,.01));">
+              <div style="font-size:11px; color:#8a8a8a; margin-bottom:6px;">Total value</div>
+              <div style="font-family:'IBM Plex Mono',monospace; font-size:24px; font-weight:700; color:#161616;">$482,916.4271</div>
+              <div style="font-size:11px; color:#1db954; margin-top:4px;">▲ +$3,204.11 today</div>
+            </div>
+            <div style="border:1px solid #e8e8e8; border-radius:12px; padding:16px;">
+              <div style="font-size:11px; color:#8a8a8a; margin-bottom:6px;">Day P&amp;L</div>
+              <div style="font-family:'IBM Plex Mono',monospace; font-size:24px; font-weight:700; color:#1db954;">+0.67%</div>
+              <div style="font-size:11px; color:#8a8a8a; margin-top:4px;">vs SPX +0.41%</div>
+            </div>
+            <div style="border:1px solid #e8e8e8; border-radius:12px; padding:16px;">
+              <div style="font-size:11px; color:#8a8a8a; margin-bottom:6px;">Total return</div>
+              <div style="font-family:'IBM Plex Mono',monospace; font-size:24px; font-weight:700; color:#1db954;">+41.2%</div>
+              <div style="font-size:11px; color:#8a8a8a; margin-top:4px;">since inception</div>
+            </div>
+            <div style="border:1px solid #e8e8e8; border-radius:12px; padding:16px;">
+              <div style="font-size:11px; color:#8a8a8a; margin-bottom:6px;">Cash</div>
+              <div style="font-family:'IBM Plex Mono',monospace; font-size:24px; font-weight:700; color:#161616;">$28,414</div>
+              <div style="font-size:11px; color:#8a8a8a; margin-top:4px;">5.9% of portfolio</div>
+            </div>
+          </div>
+          <!-- holdings table -->
+          <div style="border:1px solid #e8e8e8; border-radius:10px; overflow:hidden;">
+            <div style="display:grid; grid-template-columns:130px 1fr 90px 90px 100px 100px 90px; background:#fafafa; border-bottom:1px solid #e8e8e8; font-size:11px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:#8a8a8a;">
+              <span style="padding:9px 12px;">Symbol</span><span style="padding:9px 8px;">Allocation</span><span style="padding:9px 8px; text-align:right;">Shares</span><span style="padding:9px 8px; text-align:right;">Avg cost</span><span style="padding:9px 8px; text-align:right;">Price</span><span style="padding:9px 8px; text-align:right;">Value</span><span style="padding:9px 8px; text-align:right;">P&amp;L %</span>
+            </div>
+            <div style="display:grid; grid-template-columns:130px 1fr 90px 90px 100px 100px 90px; align-items:center; border-bottom:1px solid #f0f0f0; font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:#161616;">
+              <span style="padding:11px 12px; font-family:-apple-system,sans-serif; font-weight:700; font-size:13px;">AAPL</span>
+              <span style="padding:11px 8px;"><span style="display:flex; align-items:center; gap:8px;"><span style="flex:1; height:6px; background:#f0f0f0; border-radius:99px; overflow:hidden;"><span style="display:block; width:31%; height:100%; background:#0071e3;"></span></span><span style="font-size:11px; color:#8a8a8a; width:38px;">31.2%</span></span></span>
+              <span style="padding:11px 8px; text-align:right;">640</span>
+              <span style="padding:11px 8px; text-align:right;">$142.11</span>
+              <span style="padding:11px 8px; text-align:right;">$235.42</span>
+              <span style="padding:11px 8px; text-align:right; font-weight:600;">$150,668.80</span>
+              <span style="padding:11px 8px; text-align:right; color:#1db954; font-weight:600;">+65.7%</span>
+            </div>
+            <div style="display:grid; grid-template-columns:130px 1fr 90px 90px 100px 100px 90px; align-items:center; border-bottom:1px solid #f0f0f0; font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:#161616;">
+              <span style="padding:11px 12px; font-family:-apple-system,sans-serif; font-weight:700; font-size:13px;">MSFT</span>
+              <span style="padding:11px 8px;"><span style="display:flex; align-items:center; gap:8px;"><span style="flex:1; height:6px; background:#f0f0f0; border-radius:99px; overflow:hidden;"><span style="display:block; width:24%; height:100%; background:#5aa9f0;"></span></span><span style="font-size:11px; color:#8a8a8a; width:38px;">24.0%</span></span></span>
+              <span style="padding:11px 8px; text-align:right;">262</span>
+              <span style="padding:11px 8px; text-align:right;">$301.55</span>
+              <span style="padding:11px 8px; text-align:right;">$442.18</span>
+              <span style="padding:11px 8px; text-align:right; font-weight:600;">$115,851.16</span>
+              <span style="padding:11px 8px; text-align:right; color:#1db954; font-weight:600;">+46.6%</span>
+            </div>
+            <div style="display:grid; grid-template-columns:130px 1fr 90px 90px 100px 100px 90px; align-items:center; border-bottom:1px solid #f0f0f0; font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:#161616;">
+              <span style="padding:11px 12px; font-family:-apple-system,sans-serif; font-weight:700; font-size:13px;">NVDA</span>
+              <span style="padding:11px 8px;"><span style="display:flex; align-items:center; gap:8px;"><span style="flex:1; height:6px; background:#f0f0f0; border-radius:99px; overflow:hidden;"><span style="display:block; width:19%; height:100%; background:#8ec6f7;"></span></span><span style="font-size:11px; color:#8a8a8a; width:38px;">18.7%</span></span></span>
+              <span style="padding:11px 8px; text-align:right;">75</span>
+              <span style="padding:11px 8px; text-align:right;">$412.90</span>
+              <span style="padding:11px 8px; text-align:right;">$1,204.11</span>
+              <span style="padding:11px 8px; text-align:right; font-weight:600;">$90,308.25</span>
+              <span style="padding:11px 8px; text-align:right; color:#1db954; font-weight:600;">+191.6%</span>
+            </div>
+            <div style="display:grid; grid-template-columns:130px 1fr 90px 90px 100px 100px 90px; align-items:center; font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:#161616;">
+              <span style="padding:11px 12px; font-family:-apple-system,sans-serif; font-weight:700; font-size:13px;">SCHD</span>
+              <span style="padding:11px 8px;"><span style="display:flex; align-items:center; gap:8px;"><span style="flex:1; height:6px; background:#f0f0f0; border-radius:99px; overflow:hidden;"><span style="display:block; width:14%; height:100%; background:#bcdcfa;"></span></span><span style="font-size:11px; color:#8a8a8a; width:38px;">14.2%</span></span></span>
+              <span style="padding:11px 8px; text-align:right;">2,410</span>
+              <span style="padding:11px 8px; text-align:right;">$24.88</span>
+              <span style="padding:11px 8px; text-align:right;">$28.45</span>
+              <span style="padding:11px 8px; text-align:right; font-weight:600;">$68,564.50</span>
+              <span style="padding:11px 8px; text-align:right; color:#e5484d; font-weight:600;">−2.4%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- PINS -->
+      <span style="position:absolute; top:172px; left:262px; width:24px; height:24px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">14</span>
+      <span style="position:absolute; top:172px; left:560px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">15</span>
+      <span style="position:absolute; top:64px; left:880px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">16</span>
+      <span style="position:absolute; top:328px; left:330px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">17</span>
+      <span style="position:absolute; top:394px; left:1108px; width:24px; height:24px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">18</span>
+    </div>
+
+    <!-- FINDINGS -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:24px;">
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#0ea5e9; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">14</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#0ea5e9; margin-bottom:6px;">Readability</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Four decimal places on total value.</strong> $482,916.4271 — sub-cent precision on a half-million figure adds noise, and the widest card gets a gradient fill the other three don't.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Round currency to cents (whole dollars above $100k). Same flat card treatment for all four.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">15</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Mixed units across cards.</strong> Card 1 leads with dollars, card 2 leads with percent, card 3 percent, card 4 dollars — the eye can't compare across the row.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Lead every card with dollars; show percent as the secondary line, always in the same position.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">16</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Account filter is a segmented control here, pills on Watchlists.</strong> Same job — switching the active data scope — two different components, two different heights (30px vs 33px).<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Standardize scope-switching on one component; reserve segmented controls for view modes (Canvas/Chat).</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">17</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Allocation bars use a 4-step blue ramp</strong> unrelated to any token — while Watchlists uses green/red bars for the same "magnitude inside a row" idea.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> One neutral bar color at varying width; magnitude is already encoded by length.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#0ea5e9; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">18</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#0ea5e9; margin-bottom:6px;">Readability</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Loss rows whisper.</strong> SCHD's −2.4% renders identically to gains except hue — no shape cue. Red/green alone fails ~8% of male users.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Add ▲/▼ arrows (already used on summary cards — another inconsistency: arrows there, none here).</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#8b5cf6; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">19</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#8b5cf6; margin-bottom:6px;">Motion</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Route changes hard-cut between layouts.</strong> Portfolio, Watchlists, and Agent each mount with different page paddings (24px / 24px / 32px) and no shared transition, so switching sections visibly "snaps."<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Shared page container (same max-width + padding) and a 120ms fade on route mount.</div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 05 · ALERTS ================= -->
+  <div style="margin-bottom:64px;">
+    <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:6px;">
+      <span style="font-family:'IBM Plex Mono',monospace; font-size:14px; color:#f59e0b; font-weight:600;">05</span>
+      <h2 style="font-size:26px; font-weight:700; letter-spacing:-.02em; margin:0; color:#fff;">Alerts</h2>
+    </div>
+    <p style="font-size:15px; line-height:1.6; color:#9aa0ab; margin:0 0 26px; max-width:820px;">A fourth page-header pattern, a delete button with no confirmation, and a create form that shoves the whole list down when it opens.</p>
+
+    <!-- FRAME -->
+    <div style="position:relative;">
+      <div style="width:1180px; background:#fafafa; border-radius:14px; border:1px solid #24262d; box-shadow:0 24px 70px rgba(0,0,0,.55); overflow:hidden;">
+        <div style="height:36px; background:#ececec; border-bottom:1px solid #e0e0e0; display:flex; align-items:center; padding:0 14px; gap:8px;">
+          <span style="width:11px; height:11px; border-radius:50%; background:#ff5f57;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#febc2e;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#28c840;"></span>
+          <span style="margin-left:14px; font-size:11px; color:#8a8a8a; font-family:'IBM Plex Mono',monospace;">Nirvana — Alerts</span>
+        </div>
+        <!-- header -->
+        <div style="background:#fafafa; border-bottom:1px solid #e8e8e8; padding:16px 24px; display:flex; align-items:center; gap:12px;">
+          <span style="color:#0071e3; font-size:18px;">◔</span>
+          <span style="font-size:18px; font-weight:600; color:#161616;">Alerts</span>
+          <div style="flex:1;"></div>
+          <button style="height:32px; padding:0 12px; border:1px solid #e8e8e8; border-radius:8px; background:#fff; font-size:13px; font-weight:500; color:#161616;">⟳ Refresh</button>
+          <button style="height:32px; padding:0 12px; border:none; border-radius:8px; background:#0071e3; color:#fff; font-size:13px; font-weight:500;">+ New Alert</button>
+        </div>
+        <div style="background:#fafafa; padding:24px;">
+          <!-- create form (open, pushing list) -->
+          <div style="border:1px solid #e8e8e8; border-radius:10px; background:#fff; padding:16px; margin-bottom:16px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+              <span style="font-size:14px; font-weight:600; color:#161616;">New alert</span>
+              <span style="color:#7a7a7a;">✕</span>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
+              <label style="display:flex; flex-direction:column; gap:4px;"><span style="font-size:13px; color:#7a7a7a;">Symbol</span><span style="height:32px; border:1px solid #d9d9d9; border-radius:6px; background:#fff; padding:0 10px; display:flex; align-items:center; font-size:13px; color:#a3a3a3;">AAPL</span></label>
+              <label style="display:flex; flex-direction:column; gap:4px;"><span style="font-size:13px; color:#7a7a7a;">Condition</span><span style="height:32px; border:1px solid #d9d9d9; border-radius:6px; background:#fff; padding:0 10px; display:flex; align-items:center; justify-content:space-between; font-size:13px; color:#161616;">Price crosses above <span style="color:#7a7a7a;">▾</span></span></label>
+              <label style="display:flex; flex-direction:column; gap:4px;"><span style="font-size:13px; color:#7a7a7a;">Threshold</span><span style="height:32px; border:1px solid #d9d9d9; border-radius:6px; background:#fff; padding:0 10px; display:flex; align-items:center; font-size:13px; color:#161616; font-family:'IBM Plex Mono',monospace;">240</span></label>
+              <label style="display:flex; flex-direction:column; gap:4px;"><span style="font-size:13px; color:#7a7a7a;">Message (optional)</span><span style="height:32px; border:1px solid #d9d9d9; border-radius:6px; background:#fff;"></span></label>
+            </div>
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:#161616;"><span style="width:15px; height:15px; border:1.5px solid #d9d9d9; border-radius:3px; background:#fff;"></span>Repeat (re-arm after firing)</label>
+              <div style="display:flex; gap:8px;"><button style="height:30px; padding:0 12px; border:none; border-radius:7px; background:transparent; font-size:13px; color:#7a7a7a;">Cancel</button><button style="height:30px; padding:0 14px; border:none; border-radius:7px; background:#0071e3; color:#fff; font-size:13px; font-weight:500;">Create</button></div>
+            </div>
+          </div>
+          <!-- alert rows -->
+          <div style="display:flex; flex-direction:column; gap:12px; max-width:768px;">
+            <div style="border:1px solid #e8e8e8; border-radius:10px; background:#fff; padding:16px;">
+              <div style="display:flex; align-items:center; gap:12px;">
+                <span style="font-family:'IBM Plex Mono',monospace; font-size:13px; font-weight:600; color:#161616;">NVDA</span>
+                <span style="padding:2px 10px; border-radius:999px; background:rgba(52,199,89,.1); border:1px solid rgba(52,199,89,.3); color:#1a9a42; font-size:12px; font-weight:500;">Armed</span>
+                <span style="font-size:13px; color:#7a7a7a;">Price crosses above · threshold 1250</span>
+                <div style="flex:1;"></div>
+                <button style="height:28px; padding:0 10px; border:none; border-radius:6px; background:transparent; font-size:13px; color:#7a7a7a;">Edit</button>
+                <button style="height:28px; padding:0 10px; border:none; border-radius:6px; background:transparent; font-size:13px; color:#e5484d;">🗑 Delete</button>
+              </div>
+              <div style="margin-top:8px; font-size:12px; color:#7a7a7a;">Last fired: Never</div>
+            </div>
+            <div style="border:1px solid #e8e8e8; border-radius:10px; background:#fff; padding:16px;">
+              <div style="display:flex; align-items:center; gap:12px;">
+                <span style="font-family:'IBM Plex Mono',monospace; font-size:13px; font-weight:600; color:#161616;">SCHD</span>
+                <span style="padding:2px 10px; border-radius:999px; background:rgba(255,149,0,.1); border:1px solid rgba(255,149,0,.3); color:#c77700; font-size:12px; font-weight:500;">Triggered</span>
+                <span style="font-size:13px; color:#7a7a7a;">Price drops below · threshold 27.5</span>
+                <div style="flex:1;"></div>
+                <button style="height:28px; padding:0 10px; border:1px solid #e8e8e8; border-radius:6px; background:#fff; font-size:13px; color:#161616;">Re-arm</button>
+                <button style="height:28px; padding:0 10px; border:none; border-radius:6px; background:transparent; font-size:13px; color:#7a7a7a;">Edit</button>
+                <button style="height:28px; padding:0 10px; border:none; border-radius:6px; background:transparent; font-size:13px; color:#e5484d;">🗑 Delete</button>
+              </div>
+              <div style="margin-top:8px; font-size:12px; color:#7a7a7a;">Last fired: 7/2/2026, 9:47:13 AM · Repeats · <span style="font-style:italic;">“Trim if it breaks support”</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- PINS -->
+      <span style="position:absolute; top:56px; left:130px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">20</span>
+      <span style="position:absolute; top:150px; left:590px; width:24px; height:24px; border-radius:50%; background:#8b5cf6; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">21</span>
+      <span style="position:absolute; top:420px; left:715px; width:24px; height:24px; border-radius:50%; background:#f43f5e; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">22</span>
+    </div>
+
+    <!-- FINDINGS -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:24px;">
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">20</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>A fourth page-header pattern.</strong> Alerts uses an icon + 18px title in a bordered header bar; Portfolio and Watchlists use 22px in-body titles with subtitles; Calendar packs its title into a toolbar. Status badges here also add a border, breaking the system's tint-only chip idiom.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> One PageHeader component (title, subtitle, actions) used by every section; chips revert to tint + text, no border.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#8b5cf6; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">21</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#8b5cf6; margin-bottom:6px;">Motion</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>The create form shoves the list down.</strong> "New Alert" toggles a ~230px form above the rows with no transition; the alert you were reading jumps below the fold. Inline edit does the same inside a row.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Use the existing Dialog component (as Watchlists does for Create Watchlist), or animate the form's height at 180ms.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f43f5e; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">22</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f43f5e; margin-bottom:6px;">Friction</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Delete fires immediately — no confirmation.</strong> One click on the trash button permanently removes an alert; Watchlists at least asks via <span style="font-family:'IBM Plex Mono',monospace; font-size:12.5px;">confirm()</span>. Two destructive patterns, one of them silent.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> One shared destructive-confirm dialog; or delete optimistically with a 5s "Undo" toast.</div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 06 · CALENDAR ================= -->
+  <div style="margin-bottom:64px;">
+    <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:6px;">
+      <span style="font-family:'IBM Plex Mono',monospace; font-size:14px; color:#f59e0b; font-weight:600;">06</span>
+      <h2 style="font-size:26px; font-weight:700; letter-spacing:-.02em; margin:0; color:#fff;">Calendar</h2>
+    </div>
+    <p style="font-size:15px; line-height:1.6; color:#9aa0ab; margin:0 0 26px; max-width:820px;">Two more selected-state variants in one toolbar, a day-detail panel that reflows the entire grid when it opens, and event pills at 11px.</p>
+
+    <!-- FRAME -->
+    <div style="position:relative;">
+      <div style="width:1180px; background:#fafafa; border-radius:14px; border:1px solid #24262d; box-shadow:0 24px 70px rgba(0,0,0,.55); overflow:hidden;">
+        <div style="height:36px; background:#ececec; border-bottom:1px solid #e0e0e0; display:flex; align-items:center; padding:0 14px; gap:8px;">
+          <span style="width:11px; height:11px; border-radius:50%; background:#ff5f57;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#febc2e;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#28c840;"></span>
+          <span style="margin-left:14px; font-size:11px; color:#8a8a8a; font-family:'IBM Plex Mono',monospace;">Nirvana — Calendar</span>
+        </div>
+        <div style="display:flex;">
+          <div style="flex:1; min-width:0;">
+            <!-- toolbar -->
+            <div style="border-bottom:1px solid #e8e8e8; background:#fafafa; padding:12px 16px; display:flex; flex-direction:column; gap:10px;">
+              <div style="display:flex; align-items:center; gap:12px;">
+                <span style="font-size:18px; font-weight:600; color:#161616; margin-right:8px;">Calendar</span>
+                <span style="display:inline-flex; border:1px solid #e8e8e8; border-radius:6px; overflow:hidden;">
+                  <span style="padding:5px 12px; font-size:13px; background:rgba(0,113,227,.1); color:#0071e3; font-weight:500;">Month</span>
+                  <span style="padding:5px 12px; font-size:13px; color:#7a7a7a;">Week</span>
+                  <span style="padding:5px 12px; font-size:13px; color:#7a7a7a;">Day</span>
+                </span>
+                <span style="display:inline-flex; align-items:center; gap:4px;"><span style="color:#7a7a7a; padding:4px;">‹</span><span style="font-size:13px; color:#161616; min-width:144px; text-align:center;">July 2026</span><span style="color:#7a7a7a; padding:4px;">›</span><span style="font-size:13px; color:#7a7a7a; padding:4px 10px;">Today</span></span>
+                <div style="flex:1;"></div>
+                <span style="font-size:12px; color:#c77700; display:inline-flex; align-items:center; gap:4px;">⚠ Refreshed 26h ago</span>
+                <button style="height:30px; padding:0 12px; border:1px solid #e8e8e8; border-radius:8px; background:#fff; font-size:13px; color:#161616;">⟳ Refresh</button>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="padding:4px 11px; border-radius:999px; background:rgba(0,113,227,.1); border:1px solid rgba(0,113,227,.3); color:#0071e3; font-size:12px; font-weight:500;">Earnings</span>
+                <span style="padding:4px 11px; border-radius:999px; background:rgba(0,113,227,.1); border:1px solid rgba(0,113,227,.3); color:#0071e3; font-size:12px; font-weight:500;">Dividends</span>
+                <span style="padding:4px 11px; border-radius:999px; border:1px solid #e8e8e8; color:#7a7a7a; font-size:12px;">Splits</span>
+                <span style="padding:4px 11px; border-radius:999px; border:1px solid #e8e8e8; color:#7a7a7a; font-size:12px;">Economic</span>
+                <div style="flex:1;"></div>
+                <span style="display:flex; align-items:center; gap:6px; height:30px; border:1px solid #d9d9d9; border-radius:6px; background:#fff; padding:0 10px; width:176px; font-size:13px; color:#a3a3a3;">⌕ Search ticker…</span>
+              </div>
+            </div>
+            <!-- grid -->
+            <div style="padding:16px;">
+              <div style="display:grid; grid-template-columns:repeat(7,1fr); margin-bottom:4px;">
+                <span style="padding:4px 8px; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:.05em; color:#7a7a7a;">Sun</span><span style="padding:4px 8px; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:.05em; color:#7a7a7a;">Mon</span><span style="padding:4px 8px; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:.05em; color:#7a7a7a;">Tue</span><span style="padding:4px 8px; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:.05em; color:#7a7a7a;">Wed</span><span style="padding:4px 8px; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:.05em; color:#7a7a7a;">Thu</span><span style="padding:4px 8px; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:.05em; color:#7a7a7a;">Fri</span><span style="padding:4px 8px; font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:.05em; color:#7a7a7a;">Sat</span>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(7,1fr); gap:1px; background:#e8e8e8; border-radius:6px; overflow:hidden;">
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">5</span></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">6</span><div style="margin-top:4px;"><span style="display:block; font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(0,113,227,.1); border:1px solid rgba(0,113,227,.25); color:#0071e3; margin-bottom:2px;">AAPL</span></div></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">7</span></div>
+                <div style="background:#fafafa; padding:6px; height:112px; box-shadow:inset 0 0 0 2px #0071e3;"><span style="font-size:12px; font-weight:700; color:#0071e3;">8</span><div style="margin-top:4px;"><span style="display:block; font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(0,113,227,.1); border:1px solid rgba(0,113,227,.25); color:#0071e3; margin-bottom:2px;">NVDA</span><span style="display:block; font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(52,199,89,.1); border:1px solid rgba(52,199,89,.25); color:#1a9a42; margin-bottom:2px;">SCHD</span><span style="display:block; font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(0,113,227,.1); border:1px solid rgba(0,113,227,.25); color:#0071e3;">MSFT</span><span style="display:block; font-size:10px; color:#7a7a7a; padding:2px 4px;">+4 more</span></div></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">9</span><div style="margin-top:4px;"><span style="display:block; font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(255,149,0,.1); border:1px solid rgba(255,149,0,.25); color:#c77700;">CPI</span></div></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">10</span><div style="margin-top:4px;"><span style="display:block; font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(0,113,227,.1); border:1px solid rgba(0,113,227,.25); color:#0071e3;">AVGO</span></div></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">11</span></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">12</span></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">13</span></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">14</span><div style="margin-top:4px;"><span style="display:block; font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(52,199,89,.1); border:1px solid rgba(52,199,89,.25); color:#1a9a42;">TSM</span></div></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">15</span></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">16</span><div style="margin-top:4px;"><span style="display:block; font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(255,149,0,.1); border:1px solid rgba(255,149,0,.25); color:#c77700;">FOMC</span></div></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">17</span></div>
+                <div style="background:#fafafa; padding:6px; height:112px;"><span style="font-size:12px; color:#161616;">18</span></div>
+              </div>
+            </div>
+          </div>
+          <!-- day detail aside -->
+          <div style="width:280px; flex-shrink:0; border-left:1px solid #e8e8e8; background:#fff; display:flex; flex-direction:column;">
+            <div style="height:48px; border-bottom:1px solid #e8e8e8; display:flex; align-items:center; justify-content:space-between; padding:0 16px;">
+              <span style="font-size:13px; font-weight:500; color:#161616;">Wednesday, July 8, 2026</span>
+              <span style="color:#7a7a7a;">✕</span>
+            </div>
+            <div style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+              <div style="border:1px solid rgba(0,113,227,.25); background:rgba(0,113,227,.06); border-radius:8px; padding:10px;">
+                <div style="display:flex; justify-content:space-between;"><span style="font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:#0071e3;">Earnings</span><span style="font-size:11px; color:#7a7a7a;">AMC</span></div>
+                <div style="margin-top:4px; font-size:13px; font-weight:500; color:#161616;">NVIDIA Q2 FY27 earnings</div>
+                <div style="font-size:12px; font-family:'IBM Plex Mono',monospace; color:#7a7a7a;">NVDA</div>
+              </div>
+              <div style="border:1px solid rgba(52,199,89,.25); background:rgba(52,199,89,.06); border-radius:8px; padding:10px;">
+                <div style="display:flex; justify-content:space-between;"><span style="font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:#1a9a42;">Dividend</span></div>
+                <div style="margin-top:4px; font-size:13px; font-weight:500; color:#161616;">SCHD ex-dividend date</div>
+                <div style="font-size:12px; font-family:'IBM Plex Mono',monospace; color:#7a7a7a;">SCHD</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- PINS -->
+      <span style="position:absolute; top:52px; left:290px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">23</span>
+      <span style="position:absolute; top:180px; left:888px; width:24px; height:24px; border-radius:50%; background:#8b5cf6; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">24</span>
+      <span style="position:absolute; top:230px; left:450px; width:24px; height:24px; border-radius:50%; background:#0ea5e9; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">25</span>
+    </div>
+
+    <!-- FINDINGS -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:24px;">
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">23</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Two more selected-state variants in one toolbar.</strong> The view toggle uses a joined segmented group with tint; the filter pills use bordered rounded-full tint. That's five active-state treatments app-wide now.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Same <span style="font-family:'IBM Plex Mono',monospace; font-size:12.5px;">.is-selected</span> token as P1; filters and view toggles are the exact components it exists for.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#8b5cf6; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">24</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#8b5cf6; margin-bottom:6px;">Motion</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>The day-detail panel reflows the whole grid.</strong> Clicking any day mounts a 320px aside with no transition — all seven columns re-measure and every event pill re-wraps. Switching Month↔Week also jumps row heights 112→256px instantly.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Overlay the panel (absolute, 200ms slide) so the grid never re-measures; cross-fade view switches.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#0ea5e9; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">25</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#0ea5e9; margin-bottom:6px;">Readability</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Event pills are 11px and ticker-only.</strong> "+N more" is 10px. Event type is encoded only by tint color, so Earnings vs Dividends is unreadable for color-blind users and at a glance.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> 12px floor; prefix a 1-letter type glyph (E / D / S / ▸) so type survives without color.</div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 07 · VIEWS ================= -->
+  <div style="margin-bottom:64px;">
+    <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:6px;">
+      <span style="font-family:'IBM Plex Mono',monospace; font-size:14px; color:#f59e0b; font-weight:600;">07</span>
+      <h2 style="font-size:26px; font-weight:700; letter-spacing:-.02em; margin:0; color:#fff;">Views</h2>
+    </div>
+    <p style="font-size:15px; line-height:1.6; color:#9aa0ab; margin:0 0 26px; max-width:820px;">A fifth tab style, a full-page spinner on every tab switch, and an Edit button that drops users into raw JSON.</p>
+
+    <!-- FRAME -->
+    <div style="position:relative;">
+      <div style="width:1180px; background:#fafafa; border-radius:14px; border:1px solid #24262d; box-shadow:0 24px 70px rgba(0,0,0,.55); overflow:hidden;">
+        <div style="height:36px; background:#ececec; border-bottom:1px solid #e0e0e0; display:flex; align-items:center; padding:0 14px; gap:8px;">
+          <span style="width:11px; height:11px; border-radius:50%; background:#ff5f57;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#febc2e;"></span>
+          <span style="width:11px; height:11px; border-radius:50%; background:#28c840;"></span>
+          <span style="margin-left:14px; font-size:11px; color:#8a8a8a; font-family:'IBM Plex Mono',monospace;">Nirvana — Views</span>
+        </div>
+        <!-- tab strip -->
+        <div style="display:flex; align-items:center; gap:6px; border-bottom:1px solid #eee; background:rgba(250,250,250,.85); padding:8px 16px;">
+          <span style="display:inline-flex; align-items:center; gap:6px; border-radius:8px; padding:6px 12px; font-size:13px; font-weight:500; background:rgba(0,113,227,.15); border:1px solid rgba(0,113,227,.4); color:#0071e3;">Semis momentum</span>
+          <span style="display:inline-flex; align-items:center; gap:6px; border-radius:8px; padding:6px 12px; font-size:13px; font-weight:500; border:1px solid transparent; color:#7a7a7a;">Dividend income</span>
+          <span style="display:inline-flex; align-items:center; gap:6px; border-radius:8px; padding:6px 12px; font-size:13px; font-weight:500; border:1px solid transparent; color:#7a7a7a;">Macro dashboard</span>
+        </div>
+        <!-- content -->
+        <div style="background:#fafafa; padding:24px 0 28px;">
+          <div style="max-width:768px; margin:0 auto; padding:0 24px;">
+            <div style="display:flex; align-items:flex-start; gap:8px; margin-bottom:16px;">
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:18px; font-weight:600; color:#161616;">Semis momentum</div>
+                <div style="font-size:13px; color:#7a7a7a; margin-top:2px;">Relative strength and earnings proximity for the semis watchlist</div>
+                <div style="display:flex; gap:6px; margin-top:6px;">
+                  <span style="padding:2px 6px; border-radius:4px; background:#f0f0f0; font-size:10px; font-family:'IBM Plex Mono',monospace; color:#7a7a7a;">NVDA</span>
+                  <span style="padding:2px 6px; border-radius:4px; background:#f0f0f0; font-size:10px; font-family:'IBM Plex Mono',monospace; color:#7a7a7a;">AMD</span>
+                  <span style="padding:2px 6px; border-radius:4px; background:#f0f0f0; font-size:10px; font-family:'IBM Plex Mono',monospace; color:#7a7a7a;">AVGO</span>
+                </div>
+              </div>
+              <button style="display:flex; align-items:center; gap:6px; padding:6px 12px; border:none; border-radius:6px; background:transparent; font-size:13px; font-weight:500; color:#161616;">✎ Edit</button>
+            </div>
+            <div style="border:1px solid #e8e8e8; border-radius:10px; background:#fff; padding:16px; margin-bottom:12px;">
+              <div style="font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:#7a7a7a; margin-bottom:10px;">Relative strength vs SOXX · 20D</div>
+              <div style="display:flex; align-items:flex-end; gap:14px; height:64px;">
+                <div style="flex:1; display:flex; align-items:flex-end; gap:3px;"><span style="width:8px; height:22px; background:#1db954; border-radius:2px;"></span><span style="width:8px; height:30px; background:#1db954; border-radius:2px;"></span><span style="width:8px; height:26px; background:#1db954; border-radius:2px;"></span><span style="width:8px; height:38px; background:#1db954; border-radius:2px;"></span><span style="width:8px; height:46px; background:#1db954; border-radius:2px;"></span><span style="width:8px; height:41px; background:#1db954; border-radius:2px;"></span><span style="width:8px; height:52px; background:#1db954; border-radius:2px;"></span><span style="font-size:12px; font-family:'IBM Plex Mono',monospace; color:#161616; margin-left:6px;">NVDA +12.4</span></div>
+                <div style="flex:1; display:flex; align-items:flex-end; gap:3px;"><span style="width:8px; height:30px; background:#e5484d; border-radius:2px;"></span><span style="width:8px; height:24px; background:#e5484d; border-radius:2px;"></span><span style="width:8px; height:28px; background:#e5484d; border-radius:2px;"></span><span style="width:8px; height:18px; background:#e5484d; border-radius:2px;"></span><span style="width:8px; height:14px; background:#e5484d; border-radius:2px;"></span><span style="width:8px; height:20px; background:#e5484d; border-radius:2px;"></span><span style="width:8px; height:11px; background:#e5484d; border-radius:2px;"></span><span style="font-size:12px; font-family:'IBM Plex Mono',monospace; color:#161616; margin-left:6px;">AMD −4.1</span></div>
+              </div>
+            </div>
+            <div style="border:1px solid #e8e8e8; border-radius:10px; background:#fff; padding:16px; display:flex; align-items:center; justify-content:center; height:88px;">
+              <span style="display:inline-flex; align-items:center; gap:8px; color:#7a7a7a; font-size:13px;"><span style="width:16px; height:16px; border:2px solid #d9d9d9; border-top-color:#0071e3; border-radius:50%; display:inline-block;"></span>Loading block…</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- PINS -->
+      <span style="position:absolute; top:48px; left:170px; width:24px; height:24px; border-radius:50%; background:#f59e0b; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#1a1205; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">26</span>
+      <span style="position:absolute; top:508px; left:578px; width:24px; height:24px; border-radius:50%; background:#8b5cf6; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">27</span>
+      <span style="position:absolute; top:110px; left:900px; width:24px; height:24px; border-radius:50%; background:#f43f5e; border:2px solid rgba(255,255,255,.85); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; box-shadow:0 3px 8px rgba(0,0,0,.5); z-index:10;">28</span>
+    </div>
+
+    <!-- FINDINGS -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:24px;">
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f59e0b; color:#1a1205; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">26</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f59e0b; margin-bottom:6px;">Consistency</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>A fifth tab style.</strong> View tabs use <span style="font-family:'IBM Plex Mono',monospace; font-size:12.5px;">bg-primary/15 + border-primary/40</span> at 8px radius — close to, but not the same as, the top nav's 12px pills, and different again from Watchlists' solid pills and Calendar's two variants.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Same P1 token. This screen is proof the drift compounds: it copied an existing style and mutated it.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#8b5cf6; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">27</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#8b5cf6; margin-bottom:6px;">Motion</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>Every tab switch blanks the page to a spinner.</strong> <span style="font-family:'IBM Plex Mono',monospace; font-size:12.5px;">setView(undefined)</span> on slug change unmounts everything, shows a centered spinner, then hard-swaps content in. Error, 404, and empty states are also three unrelated treatments.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Keep the previous view mounted while fetching (dim to 60%); one shared empty/error-state component.</div></div></div>
+      </div>
+      <div style="background:#141519; border:1px solid #23252c; border-radius:12px; padding:18px; display:flex; gap:14px;">
+        <span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:#f43f5e; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700;">28</span>
+        <div><div style="font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:#f43f5e; margin-bottom:6px;">Friction</div><div style="font-size:14px; line-height:1.55; color:#d8dbe0;"><strong>"Edit" drops users into raw JSON.</strong> The pencil button navigates to the file browser's JSON editor — there is no in-place way to rename, reorder blocks, or change subjects. The empty state's fix ("ask the agent") lives on a different screen.<div style="margin-top:8px; color:#7fd4a3;"><strong>Fix:</strong> Inline rename + block reorder on the view itself; keep "Edit JSON" as a secondary action in an overflow menu.</div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 04 · SYSTEMIC FIXES ================= -->
+  <div>
+    <div style="display:flex; align-items:baseline; gap:14px; margin-bottom:6px;">
+      <span style="font-family:'IBM Plex Mono',monospace; font-size:14px; color:#f59e0b; font-weight:600;">08</span>
+      <h2 style="font-size:26px; font-weight:700; letter-spacing:-.02em; margin:0; color:#fff;">Fix the system, not the screens</h2>
+    </div>
+    <p style="font-size:15px; line-height:1.6; color:#9aa0ab; margin:0 0 26px; max-width:820px;">Most findings above are symptoms of a few missing shared primitives. Fixing these once fixes every screen — ordered by effort-to-impact.</p>
+
+    <div style="display:flex; flex-direction:column; gap:12px; max-width:1180px;">
+      <div style="display:flex; gap:18px; align-items:flex-start; background:#141519; border:1px solid #23252c; border-radius:12px; padding:20px 22px;">
+        <span style="flex-shrink:0; font-family:'IBM Plex Mono',monospace; font-size:13px; font-weight:700; color:#f59e0b; width:24px; padding-top:2px;">P1</span>
+        <div style="flex:1;">
+          <div style="font-size:15px; font-weight:600; color:#fff; margin-bottom:4px;">One selected-state token</div>
+          <div style="font-size:13.5px; line-height:1.6; color:#9aa0ab;">Define <span style="font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:#c5c9d1;">.is-selected</span> (tinted accent fill, accent text, no border) and apply it to top nav, sidebar threads, list tabs, and account filters. Kills findings 1, 3, 8, 16, 23, 26 in one change.</div>
+        </div>
+        <span style="flex-shrink:0; font-size:11px; font-weight:600; padding:4px 10px; border-radius:999px; background:rgba(52,199,89,.12); color:#4ade80;">Low effort · High impact</span>
+      </div>
+      <div style="display:flex; gap:18px; align-items:flex-start; background:#141519; border:1px solid #23252c; border-radius:12px; padding:20px 22px;">
+        <span style="flex-shrink:0; font-family:'IBM Plex Mono',monospace; font-size:13px; font-weight:700; color:#f59e0b; width:24px; padding-top:2px;">P2</span>
+        <div style="flex:1;">
+          <div style="font-size:15px; font-weight:600; color:#fff; margin-bottom:4px;">Resolve the accent token &amp; number formatting once</div>
+          <div style="font-size:13.5px; line-height:1.6; color:#9aa0ab;">Commit amber in <span style="font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:#c5c9d1;">index.css</span>; add a single <span style="font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:#c5c9d1;">fmtCurrency / fmtPct</span> util (cents max, ▲/▼ arrows, tabular-nums) used by every row and card. Kills 0, 14, 15, 18.</div>
+        </div>
+        <span style="flex-shrink:0; font-size:11px; font-weight:600; padding:4px 10px; border-radius:999px; background:rgba(52,199,89,.12); color:#4ade80;">Low effort · High impact</span>
+      </div>
+      <div style="display:flex; gap:18px; align-items:flex-start; background:#141519; border:1px solid #23252c; border-radius:12px; padding:20px 22px;">
+        <span style="flex-shrink:0; font-family:'IBM Plex Mono',monospace; font-size:13px; font-weight:700; color:#f59e0b; width:24px; padding-top:2px;">P3</span>
+        <div style="flex:1;">
+          <div style="font-size:15px; font-weight:600; color:#fff; margin-bottom:4px;">A motion policy: nothing moves unless the user moved it</div>
+          <div style="font-size:13.5px; line-height:1.6; color:#9aa0ab;">Auto-scroll only when pinned to bottom; update tables in place (no spinner swaps); animate row expansion height at 180ms; 120ms fade on route mount. Kills 5, 11, 13, 19, 21, 24, 27 — the entire "jarriness" cluster.</div>
+        </div>
+        <span style="flex-shrink:0; font-size:11px; font-weight:600; padding:4px 10px; border-radius:999px; background:rgba(52,199,89,.12); color:#4ade80;">Medium effort · High impact</span>
+      </div>
+      <div style="display:flex; gap:18px; align-items:flex-start; background:#141519; border:1px solid #23252c; border-radius:12px; padding:20px 22px;">
+        <span style="flex-shrink:0; font-family:'IBM Plex Mono',monospace; font-size:13px; font-weight:700; color:#f59e0b; width:24px; padding-top:2px;">P4</span>
+        <div style="flex:1;">
+          <div style="font-size:15px; font-weight:600; color:#fff; margin-bottom:4px;">One header, one page container</div>
+          <div style="font-size:13.5px; line-height:1.6; color:#9aa0ab;">Merge GlobalTopNav + per-page TopBar into a single 56px bar with grouped nav (Research · Market · System) and an overflow menu; standardize page padding/max-width. Kills 1, 2, 4, and the layout snap in 19.</div>
+        </div>
+        <span style="flex-shrink:0; font-size:11px; font-weight:600; padding:4px 10px; border-radius:999px; background:rgba(245,158,11,.12); color:#fbbf24;">Medium effort · Medium impact</span>
+      </div>
+      <div style="display:flex; gap:18px; align-items:flex-start; background:#141519; border:1px solid #23252c; border-radius:12px; padding:20px 22px;">
+        <span style="flex-shrink:0; font-family:'IBM Plex Mono',monospace; font-size:13px; font-weight:700; color:#f59e0b; width:24px; padding-top:2px;">P5</span>
+        <div style="flex:1;">
+          <div style="font-size:15px; font-weight:600; color:#fff; margin-bottom:4px;">Progressive density for tables</div>
+          <div style="font-size:13.5px; line-height:1.6; color:#9aa0ab;">Default 7 columns with a "Columns" popover; text-only coloring (bars opt-in for one focus column); 11px header floor. Kills 9, 10, 12 and makes Watchlists scannable at a glance.</div>
+        </div>
+        <span style="flex-shrink:0; font-size:11px; font-weight:600; padding:4px 10px; border-radius:999px; background:rgba(245,158,11,.12); color:#fbbf24;">Medium effort · Medium impact</span>
+      </div>
+    </div>
+
+    <div style="margin-top:40px; padding-top:24px; border-top:1px solid #1e2027; display:flex; justify-content:space-between; align-items:center;">
+      <span style="font-size:13px; color:#5b606b;">Next step: want me to mock the "after" versions of any of these screens with the fixes applied?</span>
+      <span style="font-family:'IBM Plex Mono',monospace; font-size:12px; color:#5b606b;">Nirvana design review · 29 findings · 5 systemic fixes</span>
+    </div>
+  </div>
+</div>
+
+</x-dc>
+</body>
+</html>

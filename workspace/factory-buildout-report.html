@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nirvana · /factory — buildout report for review</title>
+<style>
+  :root{
+    --bg:#0b0d10; --card:#14171c; --card2:#1a1e24; --border:#272c34;
+    --fg:#e6e9ef; --muted:#8b93a1; --amber:#f59e0b; --amber-ink:#1a1205;
+    --green:#22c55e; --blue:#3b82f6; --violet:#8b5cf6; --rose:#f43f5e;
+    --mono:'SF Mono',ui-monospace,'Cascadia Code',Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.5;
+    background-image:radial-gradient(circle at 15% -10%,rgba(245,158,11,.06),transparent 40%);}
+  .wrap{max-width:1120px;margin:0 auto;padding:32px 24px 120px}
+  header h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}
+  header h1 .amber{color:var(--amber)}
+  header p{color:var(--muted);margin:0 0 8px;max-width:820px}
+  .pill{display:inline-block;font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;
+    border:1px solid var(--border);color:var(--muted);margin-right:6px}
+  h2{font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:var(--amber);margin:44px 0 8px;
+    border-bottom:1px solid var(--border);padding-bottom:8px}
+  h2 .n{color:var(--muted);font-family:var(--mono);font-size:12px;margin-right:8px}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 16px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;margin:14px 0}
+  .card h3{margin:0 0 6px;font-size:15px;display:flex;align-items:center;gap:8px}
+  p.body{font-size:14px;margin:8px 0}
+  ul.tight{margin:8px 0 0;padding-left:18px}
+  ul.tight li{margin:5px 0;font-size:13.5px}
+  ul.tight li b{color:var(--fg)}
+  code{font-family:var(--mono);font-size:12px;background:var(--card2);border:1px solid var(--border);
+    border-radius:5px;padding:1px 5px;color:#c7cdd6}
+  .kv{font-family:var(--mono);font-size:12px;background:var(--card2);border:1px solid var(--border);
+    border-radius:8px;padding:14px;margin-top:10px;overflow-x:auto;white-space:pre;color:#c7cdd6;line-height:1.55}
+  .key{color:var(--amber)}.str{color:#7dd3a8}.num{color:#93c5fd}.cmt{color:#6b7280}
+  .rail{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 2px}
+  .rail .step{flex:1;min-width:150px;background:var(--card2);border:1px solid var(--border);border-radius:10px;
+    padding:12px 14px}
+  .rail .step .t{font-size:13px;font-weight:600}
+  .rail .step .g{font-family:var(--mono);font-size:10px;color:var(--rose);letter-spacing:.05em}
+  .rail .step .a{font-family:var(--mono);font-size:10px;color:var(--green);letter-spacing:.05em}
+  .rail .step small{color:var(--muted);font-size:12px;display:block;margin-top:4px}
+  .cmp{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .cmp .col{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:14px}
+  .cmp .col h4{margin:0 0 8px;font-size:13px;font-family:var(--mono)}
+  .cmp .col.fac{border-color:rgba(245,158,11,.4);box-shadow:0 0 0 1px rgba(245,158,11,.15)}
+  .cmp .col.fac h4{color:var(--amber)}
+  .cmp .col ul{margin:0;padding-left:16px}.cmp .col li{font-size:12.5px;margin:4px 0;color:var(--muted)}
+  /* decision block */
+  .dec{border-left:3px solid var(--amber);background:rgba(245,158,11,.05);border-radius:0 10px 10px 0;
+    padding:14px 16px;margin:14px 0}
+  .dec .id{font-family:var(--mono);font-size:11px;color:var(--amber);font-weight:700}
+  .dec .q{font-size:14px;font-weight:600;margin:2px 0 8px}
+  .dec .opts{font-size:13px;color:var(--muted);margin:0}
+  .dec .rec{margin-top:8px;font-size:13px}
+  .dec .rec b{color:var(--green)}
+  .risk{border-left:3px solid var(--rose);background:rgba(244,63,94,.05)}
+  .risk .id{color:var(--rose)}
+  /* feedback surface */
+  .fb{margin-top:12px}
+  .fb label{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
+    display:flex;align-items:center;gap:6px}
+  .fb label .dot{width:7px;height:7px;border-radius:50%;background:var(--border);flex:none}
+  .fb label .dot.on{background:var(--amber)}
+  .fb textarea{width:100%;margin-top:6px;background:var(--card2);color:var(--fg);border:1px solid var(--border);
+    border-radius:8px;padding:10px 12px;font-family:var(--sans);font-size:13.5px;line-height:1.5;resize:vertical;min-height:52px}
+  .fb textarea:focus{outline:none;border-color:var(--amber)}
+  .fb textarea::placeholder{color:#4b5563}
+  /* toolbar */
+  .bar{position:sticky;top:0;z-index:20;background:rgba(11,13,16,.82);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border);margin:0 -24px 8px;padding:12px 24px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .bar .count{font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .bar .count b{color:var(--amber)}
+  button.act{font-family:var(--mono);font-size:12px;border:1px solid var(--border);background:var(--card2);
+    color:var(--fg);border-radius:8px;padding:7px 12px;cursor:pointer}
+  button.act:hover{border-color:var(--amber)}
+  button.primary{background:var(--amber);color:var(--amber-ink);border-color:var(--amber);font-weight:600}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);opacity:0;
+    background:var(--amber);color:var(--amber-ink);font-family:var(--mono);font-size:12px;font-weight:600;
+    padding:10px 16px;border-radius:8px;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  a.src{color:var(--blue);text-decoration:none;font-family:var(--mono);font-size:11px}
+  table.impact{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px}
+  table.impact th{text-align:left;font-family:var(--mono);font-size:10.5px;letter-spacing:.05em;
+    text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--border);padding:8px 10px}
+  table.impact td{border-bottom:1px solid var(--border);padding:10px;vertical-align:top;color:var(--fg);font-size:13px}
+  table.impact td code{font-size:11.5px}
+  table.impact tr:last-child td{border-bottom:none}
+  table.impact td .why{color:var(--muted);font-size:12.5px;display:block;margin-top:3px}
+  .badge{font-family:var(--mono);font-size:10px;padding:1px 6px;border-radius:5px;font-weight:600;white-space:nowrap}
+  .badge.new{background:rgba(34,197,94,.15);color:#86efac;border:1px solid rgba(34,197,94,.35)}
+  .badge.mod{background:rgba(59,130,246,.15);color:#93c5fd;border:1px solid rgba(59,130,246,.35)}
+  .badge.none{background:rgba(139,146,161,.12);color:var(--muted);border:1px solid var(--border)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <span class="pill">design report · for review</span>
+  <span class="pill">2026-07-31</span>
+  <span class="pill">status: proposal</span>
+  <h1><span class="amber">/factory</span> — the epic-scoped software factory</h1>
+  <p>One command that takes a <b>whole epic</b> from vision-alignment to a stack of reviewable PRs.
+     Two human gates at the front (lock the vision↔epic↔story chain, then approve the domain/business-logic
+     test cases), then an autonomous swarm drains every story under the epic via TDD. This report lays out
+     the full buildout. <b>Leave feedback in any box below</b> — it saves as you type; hit
+     <b>Copy feedback</b> in the toolbar to hand your notes back to me as markdown, then I build it.</p>
+</header>
+
+<div class="bar">
+  <span class="count"><b id="fbCount">0</b> feedback notes · <span id="savedAt">autosaved</span></span>
+  <button class="act primary" onclick="copyFeedback()">Copy feedback → markdown</button>
+  <button class="act" onclick="downloadFeedback()">Download .md</button>
+  <button class="act" onclick="clearFeedback()">Clear all</button>
+  <span class="count" style="margin-left:auto">edit the report itself via <code>docs/templates/factory-report-prompt.md</code></span>
+</div>
+
+<!-- 1 -->
+<h2><span class="n">01</span> What it is &amp; where it sits</h2>
+<p class="sub">A third workflow shape, alongside the two that already exist.</p>
+<div class="cmp">
+  <div class="col">
+    <h4>/flow</h4>
+    <ul>
+      <li>ONE item</li>
+      <li>human gate at every stage</li>
+      <li>grill → file → build → review → ship</li>
+      <li>careful single-item work</li>
+    </ul>
+  </div>
+  <div class="col">
+    <h4>/loop</h4>
+    <ul>
+      <li>WHOLE open backlog</li>
+      <li>fully autonomous, no gates</li>
+      <li>≤3 worktree agents → draft PRs</li>
+      <li>drain a backlog fast</li>
+    </ul>
+  </div>
+  <div class="col fac">
+    <h4>/factory ← new</h4>
+    <ul>
+      <li>ONE epic's stories</li>
+      <li>2 gates up front, then autonomous</li>
+      <li>vision-lock → test-approval → swarm → PRs</li>
+      <li>ship a coherent epic as a factory line</li>
+    </ul>
+  </div>
+</div>
+<p class="body">Invocation: <code>/factory &lt;epic#&gt;</code>. It reuses the same substrate as the others —
+   GitHub issues + git worktrees + the <code>analyzing-*</code> and <code>test-driven-development</code> skills —
+   and de-dupes against any story already claimed by <code>/flow</code> or <code>/loop</code> (open PR or branch),
+   so the three never collide.</p>
+<div class="fb" data-fb="s1"><label><span class="dot"></span> your feedback — scope &amp; positioning</label>
+  <textarea placeholder="e.g. 'yes, /factory is the right home' — or 'should it also accept a milestone, not just an epic?'"></textarea></div>
+
+<!-- 2 -->
+<h2><span class="n">02</span> The line — four phases</h2>
+<div class="rail">
+  <div class="step"><div class="t">1 · Vision-lock</div><div class="g">◆ HUMAN GATE</div>
+    <small>grill: does the epic serve the locked vision, and each story the epic?</small></div>
+  <div class="step"><div class="t">2 · Test design</div><div class="g">◆ HUMAN GATE</div>
+    <small>propose domain/business test cases per story; you approve/edit.</small></div>
+  <div class="step"><div class="t">3 · Swarm drain</div><div class="a">▶ AUTONOMOUS</div>
+    <small>≤3 worktree agents, TDD against the approved tests → draft PRs.</small></div>
+  <div class="step"><div class="t">4 · Review</div><div class="a">▶ SUMMARY</div>
+    <small>epic burndown: PRs opened, stories blocked, red tests.</small></div>
+</div>
+<p class="body">Everything before phase 3 is deliberate and gated. Once both gates pass, the swarm runs
+   fire-and-forget to <b>draft</b> PRs — nothing merges without you.</p>
+<div class="fb" data-fb="s2"><label><span class="dot"></span> your feedback — the four-phase shape</label>
+  <textarea placeholder="Right number of gates? Too many / too few? Anything missing between phases?"></textarea></div>
+
+<!-- 3 -->
+<h2><span class="n">03</span> Phase 1 — Vision-lock grill <span style="color:var(--rose);font-size:12px">◆ gate</span></h2>
+<p class="sub">The vision is already locked; this grill checks <i>alignment</i>, it doesn't re-derive it.</p>
+<div class="card">
+  <p class="body"><b>Inputs I read first:</b> the locked brand/vision doc
+    <a class="src">docs/plans/2026-07-06-vision-and-brand.md</a> + memory <code>project_vision.md</code>
+    ("an agentic harness for market research"; three layers: <i>runs agents / runs code / keeps state &amp; learns</i>),
+    then the epic <code>gh issue view &lt;epic#&gt;</code> and its child stories.</p>
+  <p class="body"><b>I grill you on:</b></p>
+  <ul class="tight">
+    <li><b>Epic ↔ vision:</b> which of the three layers does this epic advance? If none cleanly, why does it exist?</li>
+    <li><b>Story ↔ epic:</b> for each child, does it serve the epic goal — or is it a stray, a duplicate, or scope creep?</li>
+    <li><b>Gaps:</b> is a story <i>missing</i> to make the epic coherent? (candidate to file before draining)</li>
+    <li><b>Non-goals:</b> what is explicitly out of scope for this run, so agents don't wander.</li>
+  </ul>
+  <p class="body"><b>Output — the locked "factory brief"</b> (written to state + optionally a plan doc):</p>
+  <div class="kv"><span class="key">brief</span>: {
+  <span class="key">vision_tie</span>:  <span class="str">"advances layer 2 — runs code: cross-sectional screening"</span>,
+  <span class="key">epic_goal</span>:  <span class="str">"typed metrics → rank/screen across the universe"</span>,
+  <span class="key">in_scope</span>:   [<span class="num">201</span>, <span class="num">202</span>, <span class="num">203</span>],
+  <span class="key">non_goals</span>:  [<span class="str">"no new provider integrations"</span>],
+  <span class="key">locked_at</span>: <span class="str">"2026-07-31T..."</span>
+}</div>
+</div>
+<div class="fb" data-fb="s3"><label><span class="dot"></span> your feedback — vision-lock grill</label>
+  <textarea placeholder="What must the grill force you to answer? Where should the locked brief live — state only, or a docs/plans/ file too?"></textarea></div>
+
+<!-- 4 -->
+<h2><span class="n">04</span> Phase 2 — Test-case design <span style="color:var(--rose);font-size:12px">◆ gate</span></h2>
+<p class="sub">The behavioral contract each agent must build against. Domain/business logic first, not plumbing.</p>
+<div class="card">
+  <p class="body">For every in-scope story I draft the test cases and present them for approval. The emphasis is
+    <b>domain &amp; business-logic</b> cases — the ones that encode what the feature must mean for an investor —
+    not just "renders without crashing". Example, for a metrics-ranking story:</p>
+  <div class="kv"><span class="cmt"># story #202 — rank stocks by composite factor score</span>
+<span class="key">domain</span>:
+  - ranks are dense &amp; stable: ties share a rank, next rank skips
+  - a stock missing a factor is excluded, never scored as 0
+  - sector-neutral mode ranks within sector, not across
+  - z-score winsorizes at ±3σ before compositing
+<span class="key">business</span>:
+  - top-decile screen returns ≤10% of a &gt;100 universe
+  - screen is reproducible: same asof-date ⇒ same ranks
+<span class="key">plumbing</span>:
+  - empty universe ⇒ empty result, not error</div>
+  <p class="body">These become the <b>RED</b> tests the agent writes first. Approving them here means the PR you
+    review later is measured against tests <i>you</i> shaped.</p>
+</div>
+<div class="dec">
+  <div class="id">DECISION D1 — the big one</div>
+  <div class="q">When do you approve the test cases?</div>
+  <p class="opts"><b>a) Batch upfront</b> — approve all stories' tests in one review, then the swarm runs
+     uninterrupted. · <b>b) Per-story JIT</b> — each agent proposes its tests and waits; more control,
+     but the swarm stops at every story. · <b>c) No gate</b> — agents write their own tests, you review them
+     in the PR.</p>
+  <div class="rec">My rec: <b>(a) batch upfront.</b> It's the only option that keeps the "gate then autonomous"
+     promise — one review, then fire-and-forget. (b) turns the swarm back into stop-start; (c) drops your
+     influence over the contract, which was the whole point of the feature.</div>
+</div>
+<div class="fb" data-fb="s4"><label><span class="dot"></span> your feedback — test-case gate (answer D1 here)</label>
+  <textarea placeholder="D1: a / b / c? And how much do you want to shape tests vs just sign off? Any domain areas the tests MUST cover?"></textarea></div>
+
+<!-- 5 -->
+<h2><span class="n">05</span> Phase 3 — The swarm drain <span style="color:var(--green);font-size:12px">▶ autonomous</span></h2>
+<p class="sub">Mechanically the same engine as <code>/loop</code>, but the queue is the epic's stories, not the backlog.</p>
+<div class="card">
+  <p class="body"><b>Dispatch:</b> up to <code>concurrency</code> (default 3) background agents, one per story, each in its
+    own git worktree. Each starts <b>cold</b> with a scoped brief; the conductor holds only a thin manifest so its
+    context stays flat no matter how big the epic.</p>
+  <p class="body"><b>The build brief each agent gets:</b></p>
+  <ul class="tight">
+    <li>"You are in an isolated worktree on a fresh branch off <code>main</code>. Work <b>only</b> on story #N."</li>
+    <li>Full story title + body + acceptance criteria, <b>plus the approved test cases from phase 2</b>.</li>
+    <li><b>TDD:</b> write the approved cases as failing tests (RED) → implement (GREEN) → refactor. Commit each slice.</li>
+    <li>Tests green before any PR: <code>pytest</code> from <code>backend/</code> w/ <code>SINGLE_USER_MODE=true</code>;
+        <code>npx vitest run</code> from <code>frontend/</code>.</li>
+    <li>Open a <b>draft</b> PR, <code>/ship</code> format, ending <code>Closes #N</code>, reviewer = repo owner.</li>
+    <li>Stay scoped — no "while I'm here". If blocked (ambiguous, no repro, unrelated red tests) <b>STOP &amp; report
+        <code>BLOCKED: reason</code></b> — never guess.</li>
+    <li>Return exactly one line: <code>#N → branch · PR url · tests green</code> or <code>#N → BLOCKED: reason</code>.</li>
+  </ul>
+</div>
+<div class="dec">
+  <div class="id">DECISION D2 — where do "stories" come from?</div>
+  <div class="q">Existing child issues, or does /factory decompose the epic first?</div>
+  <div class="rec">My rec: <b>use existing open child issues of the epic.</b> If the epic has none (or a gap surfaced
+     in phase 1), <code>/factory</code> offers a <i>decompose</i> step — grill + file the missing stories — before
+     draining. Keeps issues the single source of truth; no shadow story list.</div>
+</div>
+<div class="dec">
+  <div class="id">DECISION D3 — draft or ready PRs?</div>
+  <div class="q">Do the PRs open as drafts?</div>
+  <div class="rec">My rec: <b>draft, always</b> (mirror <code>/loop</code>). The gates are at the front; merge stays a
+     separate human act. You review the stack, mark ready, merge in order.</div>
+</div>
+<div class="fb" data-fb="s5"><label><span class="dot"></span> your feedback — swarm, brief, D2, D3</label>
+  <textarea placeholder="D2: existing issues vs decompose? D3: draft ok? Concurrency other than 3? Anything to add to the agent brief?"></textarea></div>
+
+<!-- 6 -->
+<h2><span class="n">06</span> State &amp; command surface</h2>
+<div class="card">
+  <p class="body">Conductor-owned, repo root, git-ignored: <code>.nirvana-factory.json</code>.</p>
+  <div class="kv">{
+  <span class="key">phase</span>:       <span class="str">"vision|tests|swarming|review|idle"</span>,
+  <span class="key">epic</span>:        <span class="num">200</span>,
+  <span class="key">brief</span>:       { <span class="cmt">/* locked factory brief from phase 1 */</span> },
+  <span class="key">concurrency</span>: <span class="num">3</span>,
+  <span class="key">queue</span>:       [<span class="num">203</span>],
+  <span class="key">items</span>: {
+    <span class="str">"201"</span>: {
+      <span class="key">title</span>: <span class="str">"typed stock_metrics table"</span>,
+      <span class="key">tests</span>: [ <span class="cmt">/* approved cases */</span> ],
+      <span class="key">status</span>: <span class="str">"pr-open"</span>,   <span class="cmt">// queued|building|tests-green|pr-open|blocked|merged</span>
+      <span class="key">worktree</span>: <span class="str">".claude/worktrees/factory-201"</span>,
+      <span class="key">branch</span>: <span class="str">"feat/..."</span>, <span class="key">pr</span>: <span class="num">210</span>, <span class="key">note</span>: <span class="str">null</span>
+    }
+  },
+  <span class="key">updated</span>: <span class="str">"2026-07-31T..."</span>
+}</div>
+  <p class="body"><b>Commands:</b>
+    <code>/factory &lt;epic#&gt;</code> run the line ·
+    <code>/factory</code> orient (dashboard + one NEXT) ·
+    <code>/factory status</code> poll the swarm ·
+    <code>/factory done</code> reconcile merged PRs, prune worktrees/branches ·
+    <code>/factory set key=value</code> override.</p>
+  <p class="body">A <code>SessionStart</code> hook (sibling of <code>flow_status</code>/<code>loop_status</code>) renders the
+    epic burndown at the top of every session, so a <code>/clear</code> never loses the line.</p>
+</div>
+<div class="fb" data-fb="s6"><label><span class="dot"></span> your feedback — state &amp; commands</label>
+  <textarea placeholder="Missing a command? Want the brief in a docs/plans file too? Want a burndown banner?"></textarea></div>
+
+<!-- 7 -->
+<h2><span class="n">07</span> Known risks &amp; open decisions</h2>
+<div class="dec risk">
+  <div class="id">RISK R1 — worktree isolation has bitten us before</div>
+  <div class="q">The swarm reuses /loop's model, and /loop's worktree isolation was broken.</div>
+  <p class="opts">Per memory <code>project_loop_worktree_isolation_broken.md</code>: <code>isolation:"worktree"</code>
+     silently shared the main checkout; a <code>reset --hard</code> ate uncommitted work. <b>/factory must inherit
+     the fix:</b> pre-create explicit worktrees + <code>cd</code> into them, and run <code>python -m pytest</code>.
+     This is a hard requirement in the build, not a nice-to-have.</p>
+</div>
+<div class="dec">
+  <div class="id">DECISION D4 — concurrency</div>
+  <div class="q">How many stories in flight at once?</div>
+  <div class="rec">My rec: <b>3</b> (match <code>/loop</code>). Tune via <code>/factory set concurrency=N</code>.</div>
+</div>
+<div class="dec">
+  <div class="id">DECISION D5 — dependent stories</div>
+  <div class="q">What if story #202 depends on #201's code?</div>
+  <div class="rec">My rec (v1): <b>ignore ordering; each branches off <code>main</code>.</b> If two PRs touch the same
+     files you resolve at merge. A real dependency DAG is a v2 feature — flag it, don't build it now. (ponytail: YAGNI
+     until an epic actually needs it.)</div>
+</div>
+<div class="dec">
+  <div class="id">DECISION D6 — the vision-lock artifact</div>
+  <div class="q">Does the locked brief also get written to docs/plans/ as a durable record?</div>
+  <div class="rec">My rec: <b>state file is the source of truth; offer</b> to also write
+     <code>docs/plans/YYYY-MM-DD-factory-epic-&lt;N&gt;.md</code> for the record. Don't force it.</div>
+</div>
+<div class="fb" data-fb="s7"><label><span class="dot"></span> your feedback — risks &amp; D4/D5/D6</label>
+  <textarea placeholder="R1 fix mandatory — agreed? D4 concurrency? D5 dependencies now or v2? D6 durable brief doc?"></textarea></div>
+
+<!-- 8 -->
+<h2><span class="n">08</span> Build plan (what I'll actually do)</h2>
+<div class="card">
+  <ul class="tight">
+    <li><b>1.</b> Write <code>.claude/commands/factory.md</code> — the command spec (phases, gates, briefs, state, rules), voiced to match <code>/flow</code> &amp; <code>/loop</code>.</li>
+    <li><b>2.</b> Add <code>.claude/hooks/factory_status.py</code> — SessionStart burndown banner (sibling of the other two).</li>
+    <li><b>3.</b> Register the hook + gitignore <code>.nirvana-factory.json</code>.</li>
+    <li><b>4.</b> Update <code>CLAUDE.md</code> "Workflow" section to name the third command (one paragraph).</li>
+    <li><b>5.</b> Dry-run on a real epic to validate the two gates + a 1-story swarm before trusting it on a full epic.</li>
+  </ul>
+  <p class="body" style="color:var(--muted)">No app code changes — this is workflow tooling (commands + one hook),
+    same footprint as <code>/flow</code> and <code>/loop</code>.</p>
+</div>
+<div class="fb" data-fb="s8"><label><span class="dot"></span> your feedback — build plan &amp; anything else</label>
+  <textarea placeholder="Green-light to build once feedback is in? Anything above I've got wrong or missing?"></textarea></div>
+
+<!-- 9 -->
+<h2><span class="n">09</span> Code impact — files, classes, methods, routes</h2>
+<p class="sub">Descriptive footprint of the /factory buildout. It is workflow tooling — a command spec, one
+   SessionStart hook, and one small Pydantic state module. No app/backend feature code.</p>
+<div class="card">
+  <table class="impact">
+    <thead><tr><th style="width:34%">File</th><th>What changes &amp; why</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><span class="badge new">NEW</span><br><code>.claude/commands/factory.md</code></td>
+        <td>The command spec — LLM instructions, not Python, so no classes/methods. Defines the four phases, the
+            two gates, dispatch rules, and the agent build brief. Voiced to match <code>flow.md</code> / <code>loop.md</code>.
+            <span class="why">This is the brain of /factory; everything else is plumbing that serves it.</span></td>
+      </tr>
+      <tr>
+        <td><span class="badge new">NEW</span><br><code>.claude/hooks/factory_status.py</code></td>
+        <td><b>Functions:</b> <code>main()</code>, <code>render_banner(state)</code>. Reads
+            <code>.nirvana-factory.json</code> with <code>json.load</code> + defensive <code>.get()</code> defaults
+            (raw JSON, no Pydantic — consistent with <code>flow_status.py</code> / <code>loop_status.py</code>), prints
+            the epic burndown for the SessionStart banner.
+            <span class="why">Keeps the active factory line in view after every <code>/clear</code>. The manifest is
+            LLM-written per <code>factory.md</code>, so there is no Python writer for a model to guard — see §10 / D7.</span></td>
+      </tr>
+      <tr>
+        <td><span class="badge mod">MODIFIED</span><br><code>.claude/settings.json</code></td>
+        <td>Register <code>factory_status.py</code> on the <code>SessionStart</code> hook array, next to the other two.
+            <span class="why">One-line wiring; no logic.</span></td>
+      </tr>
+      <tr>
+        <td><span class="badge mod">MODIFIED</span><br><code>.gitignore</code></td>
+        <td>Ignore <code>.nirvana-factory.json</code> (personal swarm state, like the flow/loop manifests).</td>
+      </tr>
+      <tr>
+        <td><span class="badge mod">MODIFIED</span><br><code>CLAUDE.md</code></td>
+        <td>One paragraph in the Workflow section naming the third command and when to reach for it vs
+            <code>/flow</code> / <code>/loop</code>.</td>
+      </tr>
+      <tr>
+        <td><span class="badge none">API ROUTES</span><br><code>—</code></td>
+        <td><b>None.</b> /factory orchestrates agents that write app code; /factory itself adds no FastAPI routes,
+            no <code>@router</code> decorators, no DB models. The routes/classes/schemas that <i>land</i> come from
+            each story's own PR, not from this buildout.
+            <span class="why">Called out explicitly so the "code impact" picture isn't mistaken for a backend feature.</span></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<div class="fb" data-fb="s9"><label><span class="dot"></span> your feedback — code impact</label>
+  <textarea placeholder="Want the state module in the backend app instead of .claude/hooks? Different file layout? More/less detail per file?"></textarea></div>
+
+<!-- 10 -->
+<h2><span class="n">10</span> Data schema — the manifest, field by field</h2>
+<p class="sub">Stored as raw JSON at <code>.nirvana-factory.json</code>, LLM-written per <code>factory.md</code> and read
+   defensively by the status hook — same pattern as <code>/flow</code> &amp; <code>/loop</code>. This is the
+   authoritative field spec; the shape below is the contract, prose is not.</p>
+<div class="card">
+  <p class="body" style="margin:0 0 8px"><b><code>FactoryState</code></b> — top level</p>
+  <table class="impact">
+    <thead><tr><th style="width:22%">Field</th><th style="width:22%">Type</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>phase</code></td><td><code>enum</code></td><td><code>vision · tests · swarming · review · idle</code> — which stage of the line.</td></tr>
+      <tr><td><code>epic</code></td><td><code>int | null</code></td><td>the epic number being drained.</td></tr>
+      <tr><td><code>brief</code></td><td><code>FactoryBrief | null</code></td><td>the locked phase-1 alignment (below).</td></tr>
+      <tr><td><code>concurrency</code></td><td><code>int</code> (default 3)</td><td>max stories in flight at once.</td></tr>
+      <tr><td><code>queue</code></td><td><code>int[]</code></td><td>story issue #s not yet dispatched.</td></tr>
+      <tr><td><code>items</code></td><td><code>{ "issue#": StoryItem }</code></td><td>per-story state, keyed by issue number.</td></tr>
+      <tr><td><code>updated</code></td><td><code>ISO-8601</code></td><td>last write.</td></tr>
+    </tbody>
+  </table>
+  <p class="body" style="margin:16px 0 8px"><b><code>StoryItem</code></b> — one per story</p>
+  <table class="impact">
+    <thead><tr><th style="width:22%">Field</th><th style="width:22%">Type</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>title</code></td><td><code>str</code></td><td>short human label.</td></tr>
+      <tr><td><code>tests</code></td><td><code>TestCase[]</code></td><td>the phase-2 approved cases; handed to the agent as its RED contract.</td></tr>
+      <tr><td><code>status</code></td><td><code>enum</code></td><td><code>queued · building · tests-green · pr-open · blocked · merged</code></td></tr>
+      <tr><td><code>worktree</code></td><td><code>str | null</code></td><td>abs path to the isolated checkout.</td></tr>
+      <tr><td><code>branch</code></td><td><code>str | null</code></td><td>working branch.</td></tr>
+      <tr><td><code>pr</code></td><td><code>int | null</code></td><td>draft PR number once opened.</td></tr>
+      <tr><td><code>note</code></td><td><code>str | null</code></td><td>blocker reason / last summary line.</td></tr>
+    </tbody>
+  </table>
+  <p class="body" style="margin:16px 0 8px"><b><code>TestCase</code></b> <span style="color:var(--muted)">·
+    <code>{ kind: "domain"|"business"|"plumbing", given: str, expect: str }</code></span> — the same shape shown at
+    the phase-2 gate, so approved tests travel as structured data, not prose.<br>
+    <b style="margin-top:6px;display:inline-block"><code>FactoryBrief</code></b> <span style="color:var(--muted)">·
+    <code>{ vision_tie: str, epic_goal: str, in_scope: int[], non_goals: str[], locked_at: ISO-8601 }</code></span>
+    — the locked phase-1 output.</p>
+</div>
+<div class="dec" style="border-left-color:var(--green);background:rgba(34,197,94,.05)">
+  <div class="id" style="color:var(--green)">DECISION D7 — RESOLVED: raw JSON</div>
+  <div class="q">Pydantic model, or hand-written JSON like /flow &amp; /loop?</div>
+  <div class="rec"><b>Raw JSON.</b> The manifest is LLM-written from <code>factory.md</code>; that path never executes
+     a model, so Pydantic could only guard the one read (the banner hook) — cheap, but not load-bearing, and it
+     overstates itself as a "single source of truth". The hook reads defensively (<code>json.load</code> +
+     <code>.get()</code> defaults), matching <code>/flow</code> &amp; <code>/loop</code>. Revisit only if real Python
+     ever reads/writes this manifest, or the same shapes get shared with backend app code — then Pydantic earns it.</div>
+</div>
+<div class="fb" data-fb="s10"><label><span class="dot"></span> your feedback — data schema</label>
+  <textarea placeholder="Fields to add/drop on TestCase / StoryItem / FactoryBrief? Anything the manifest should track that it doesn't?"></textarea></div>
+
+</div>
+
+<div class="toast" id="toast">copied</div>
+
+<script>
+const KEY = 'factory-report-feedback-v1';
+const boxes = [...document.querySelectorAll('.fb')];
+const meta = {
+  s1:'01 Scope & positioning', s2:'02 Four-phase shape', s3:'03 Vision-lock grill',
+  s4:'04 Test-case gate (D1)', s5:'05 Swarm / D2 / D3', s6:'06 State & commands',
+  s7:'07 Risks / D4 / D5 / D6', s8:'08 Build plan',
+  s9:'09 Code impact', s10:'10 Data schema (manifest, D7 → raw JSON)'
+};
+function load(){
+  const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+  boxes.forEach(b => {
+    const id = b.dataset.fb, ta = b.querySelector('textarea');
+    if (saved[id]) ta.value = saved[id];
+    ta.addEventListener('input', save);
+  });
+  refresh();
+}
+function save(){
+  const data = {};
+  boxes.forEach(b => { const v = b.querySelector('textarea').value.trim(); if (v) data[b.dataset.fb] = v; });
+  localStorage.setItem(KEY, JSON.stringify(data));
+  document.getElementById('savedAt').textContent = 'saved ' + new Date().toLocaleTimeString();
+  refresh();
+}
+function refresh(){
+  let n = 0;
+  boxes.forEach(b => {
+    const has = b.querySelector('textarea').value.trim().length > 0;
+    b.querySelector('.dot').classList.toggle('on', has);
+    if (has) n++;
+  });
+  document.getElementById('fbCount').textContent = n;
+}
+function asMarkdown(){
+  let md = '# /factory report — feedback\\n\\n';
+  let any = false;
+  boxes.forEach(b => {
+    const v = b.querySelector('textarea').value.trim();
+    if (v) { any = true; md += '## ' + meta[b.dataset.fb] + '\\n\\n' + v + '\\n\\n'; }
+  });
+  return any ? md : '# /factory report — feedback\\n\\n(no notes entered)\\n';
+}
+function toast(msg){
+  const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 1400);
+}
+async function copyFeedback(){
+  try { await navigator.clipboard.writeText(asMarkdown()); toast('feedback copied → paste to Claude'); }
+  catch { downloadFeedback(); }
+}
+function downloadFeedback(){
+  const blob = new Blob([asMarkdown()], {type:'text/markdown'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'factory-feedback.md'; a.click();
+  toast('downloaded factory-feedback.md');
+}
+function clearFeedback(){
+  if (!confirm('Clear all feedback notes?')) return;
+  localStorage.removeItem(KEY);
+  boxes.forEach(b => b.querySelector('textarea').value = '');
+  refresh(); toast('cleared');
+}
+load();
+</script>
+</body>
+</html>
