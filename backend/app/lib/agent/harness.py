@@ -22,7 +22,7 @@ from app.lib.agent.prompts import (
     build_iteration_prompt,
 )
 from app.lib.agent.scratchpad import Scratchpad
-from app.lib.agent.builtin_tools import build_builtin_registry
+from app.lib.agent.builtin_tools import build_builtin_registry, resolve_activity_text
 from app.lib.agent.tool_protocol import ToolContext
 from app.lib.agent.tool_executor import execute_tool_batch
 from app.lib.agent.permissions import resolve as resolve_permission, Allow, Ask, Deny
@@ -582,16 +582,13 @@ class InvestmentAgent:
 
             # ── Emit tool_call events for all calls up front ─────────
             for pc in parsed_calls:
-                # Resolve activity template (F-L1)
+                # Resolve activity template (F-L1). resolve_activity_text handles
+                # both the single-string form and a composite's per-operation
+                # dict (keyed by ``operation``).
                 activity_text = None
                 tool_obj = self.registry.get(pc["tool_name"])
-                if tool_obj and tool_obj.activity_template:
-                    try:
-                        activity_text = tool_obj.activity_template.format(
-                            **pc["tool_input"]
-                        )
-                    except (KeyError, IndexError):
-                        activity_text = tool_obj.activity_template
+                if tool_obj:
+                    activity_text = resolve_activity_text(tool_obj, pc["tool_input"])
 
                 yield {
                     "type": "tool_call",

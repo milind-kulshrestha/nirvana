@@ -1,14 +1,20 @@
 """Tests for layered prompt architecture (F-M3)."""
+
 import pytest
 
-from app.lib.agent.prompts import system_layer, session_layer, turn_layer, build_system_prompt
+from app.lib.agent.prompts import (
+    system_layer,
+    session_layer,
+    turn_layer,
+    build_system_prompt,
+)
 
 
 class TestSystemLayer:
     def test_contains_tool_descriptions(self):
         prompt = system_layer()
         assert "get_quote" in prompt
-        assert "get_watchlists" in prompt
+        assert "watchlist" in prompt  # composite tool (epic #217)
 
     def test_contains_policies(self):
         prompt = system_layer()

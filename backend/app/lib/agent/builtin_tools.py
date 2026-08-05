@@ -6,11 +6,13 @@ via build_builtin_registry().
 
 import logging
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from app.lib.agent.tool_protocol import (
     Tool,
+    ToolHandler,
     ToolResult,
     ToolClassification,
     ToolContext,
@@ -1297,7 +1299,6 @@ async def handle_record_signals(input: dict, ctx: ToolContext) -> ToolResult:
 RENDER_HINTS = {
     "query_market_data": "table",
     "get_portfolio_positions": "table",
-    "get_watchlist_items": "table",
     "get_price_history": "chart",
     "get_quote": "quote_card",
     "search_prediction_markets": "table",
@@ -1310,10 +1311,9 @@ RENDER_HINTS = {
 # event carries these so pages subscribe by resource name without re-deriving it
 # from the tool name. Tools absent here mutate no agent-visible view.
 TOOL_AFFECTED_RESOURCES: dict[str, tuple[str, ...]] = {
-    "create_watchlist": ("watchlists",),
-    "add_to_watchlist": ("watchlists",),
-    "remove_from_watchlist": ("watchlists",),
-    "delete_watchlist": ("watchlists",),
+    # The watchlist composite (create/add/remove/delete ops) confirms under
+    # action_type="watchlist", so the refresh contract keys on the tool name.
+    "watchlist": ("watchlists",),
     "add_etf_symbol": ("etf",),
     "remove_etf_symbol": ("etf",),
     "create_monitor": ("monitors",),
@@ -1325,6 +1325,119 @@ TOOL_AFFECTED_RESOURCES: dict[str, tuple[str, ...]] = {
 def resources_for_tool(tool_name: str | None) -> list[str]:
     """Resources a tool mutates, as a list (empty for reads/unknown tools)."""
     return list(TOOL_AFFECTED_RESOURCES.get(tool_name or "", ()))
+
+
+@dataclass
+class Op:
+    """One operation of a composite domain tool.
+
+    ``activity_template`` is this op's activity string (interpolated with the
+    tool_input like the tool-level one). ``required`` lists params the handler
+    needs; a missing one yields a clear handler-validated error rather than a
+    JSON-schema rejection, keeping the composite schema flat and cacheable.
+    """
+
+    handler: ToolHandler
+    classification: ToolClassification
+    activity_template: str | None = None
+    required: tuple[str, ...] = ()
+
+
+def register_domain(
+    registry: ToolRegistry,
+    *,
+    name: str,
+    description: str,
+    params: dict[str, dict],
+    operations: dict[str, Op],
+    render_hint: str | None = None,
+    affects_resources: tuple[str, ...] = (),
+) -> None:
+    """Register ONE composite ``Tool`` from a set of per-operation specs.
+
+    Derives, in one place: the ``operation`` enum, the merged flat input schema
+    (a required ``operation`` plus a superset of the shared ``params``), the
+    dispatch handler (switch on ``operation`` -> the op's handler, with
+    handler-validated required-param checks), a per-operation
+    ``activity_template`` dict, and a ``dynamic_classification`` (op -> class,
+    failing closed to WRITE on an unknown/missing operation).
+
+    This one call is the whole extension path for a new domain (epic #217).
+    """
+    # Deterministic enum: sort so dict insertion order can't leak into the
+    # emitted tool schema (prompt-cache invariant).
+    op_names = sorted(operations)
+
+    input_schema = {
+        "type": "object",
+        "properties": {
+            "operation": {
+                "type": "string",
+                "enum": op_names,
+                "description": "Which operation to perform.",
+            },
+            **params,
+        },
+        "required": ["operation"],
+    }
+
+    async def _dispatch(inp: dict, ctx: ToolContext) -> ToolResult:
+        op_name = inp.get("operation")
+        op = operations.get(op_name)
+        if op is None:
+            return ToolResult(
+                error=(
+                    f"Unknown operation '{op_name}' for {name}. "
+                    f"Expected one of: {', '.join(op_names)}."
+                )
+            )
+        missing = [p for p in op.required if not inp.get(p)]
+        if missing:
+            return ToolResult(
+                error=(f"{name} operation '{op_name}' requires {', '.join(missing)}.")
+            )
+        return await op.handler(inp, ctx)
+
+    def _classify(inp: dict) -> ToolClassification:
+        op = operations.get(inp.get("operation"))
+        # Fail closed: an unknown/missing op is treated as WRITE so it resolves
+        # to Ask rather than silently auto-allowing.
+        return op.classification if op is not None else ToolClassification.WRITE
+
+    registry.register(
+        Tool(
+            name=name,
+            description=description,
+            input_schema=input_schema,
+            classification=ToolClassification.WRITE,  # static fallback; hook decides
+            handler=_dispatch,
+            display_name=name.capitalize(),
+            activity_template={
+                op: spec.activity_template for op, spec in operations.items()
+            },
+            render_hint=render_hint,
+            affects_resources=affects_resources,
+            dynamic_classification=_classify,
+        )
+    )
+
+
+def resolve_activity_text(tool: Tool, tool_input: dict) -> str | None:
+    """Resolve a tool's activity string for a given invocation.
+
+    Handles both the single-string ``activity_template`` and the per-operation
+    dict form used by composites (keyed by ``operation``). Missing interpolation
+    keys fall back to the raw template, matching the legacy harness behavior.
+    """
+    template = tool.activity_template
+    if isinstance(template, dict):
+        template = template.get(tool_input.get("operation"))
+    if not template:
+        return None
+    try:
+        return template.format(**tool_input)
+    except (KeyError, IndexError):
+        return template
 
 
 def build_builtin_registry() -> ToolRegistry:
@@ -1345,20 +1458,6 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.READ,
             "Stock Quote",
             "Fetching quote for {symbol}",
-        ),
-        (
-            "get_watchlists",
-            handle_get_watchlists,
-            ToolClassification.READ,
-            "Watchlists",
-            "Loading your watchlists",
-        ),
-        (
-            "get_watchlist_items",
-            handle_get_watchlist_items,
-            ToolClassification.READ,
-            "Watchlist Items",
-            "Fetching watchlist stocks",
         ),
         (
             "get_price_history",
@@ -1444,34 +1543,6 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.WRITE,
             "Export Report",
             "Exporting report: {title}",
-        ),
-        (
-            "create_watchlist",
-            handle_create_watchlist,
-            ToolClassification.WRITE,
-            "Create Watchlist",
-            "Creating watchlist: {name}",
-        ),
-        (
-            "add_to_watchlist",
-            handle_add_to_watchlist,
-            ToolClassification.WRITE,
-            "Add to Watchlist",
-            "Adding {symbol} to watchlist",
-        ),
-        (
-            "remove_from_watchlist",
-            handle_remove_from_watchlist,
-            ToolClassification.WRITE,
-            "Remove from Watchlist",
-            "Removing {symbol} from watchlist",
-        ),
-        (
-            "delete_watchlist",
-            handle_delete_watchlist,
-            ToolClassification.DESTRUCTIVE,
-            "Delete Watchlist",
-            "Deleting watchlist",
         ),
         (
             "get_etf_snapshot",
@@ -1602,6 +1673,90 @@ def build_builtin_registry() -> ToolRegistry:
                 affects_resources=TOOL_AFFECTED_RESOURCES.get(name, ()),
             )
         )
+
+    # watchlist composite: one operation-dispatch tool folding the six legacy
+    # per-op watchlist tools (epic #217 / #218). Each op routes to its original
+    # handle_* function unchanged; dynamic_classification maps op -> class so
+    # reads auto-allow and writes/destructive resolve to Ask.
+    register_domain(
+        registry,
+        name="watchlist",
+        description=(
+            "Manage the user's watchlists. Pass an `operation`:\n"
+            "- `list`: the user's watchlists with IDs and item counts. Call "
+            "first whenever the user references 'my watchlist' to map a name "
+            "to a watchlist_id.\n"
+            "- `items`: the stocks in one watchlist with live quotes "
+            "(requires watchlist_id).\n"
+            "- `create`: a new watchlist by name; optionally seed it with "
+            "symbols[] in one step.\n"
+            "- `add`: add a symbol to an existing watchlist "
+            "(requires watchlist_id, symbol).\n"
+            "- `remove`: remove a symbol from a watchlist "
+            "(requires watchlist_id, symbol).\n"
+            "- `delete`: permanently delete a watchlist and its items "
+            "(requires watchlist_id)."
+        ),
+        params={
+            "watchlist_id": {
+                "type": "integer",
+                "description": "Target watchlist ID (items/add/remove/delete).",
+            },
+            "symbol": {
+                "type": "string",
+                "description": "Ticker symbol, e.g. AAPL (add/remove).",
+            },
+            "name": {
+                "type": "string",
+                "description": "Name for a new watchlist (create).",
+            },
+            "symbols": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Optional seed tickers for create, e.g. "
+                "['AAPL', 'MSFT'].",
+            },
+        },
+        operations={
+            "list": Op(
+                handle_get_watchlists,
+                ToolClassification.READ,
+                "Loading your watchlists",
+            ),
+            "items": Op(
+                handle_get_watchlist_items,
+                ToolClassification.READ,
+                "Fetching watchlist stocks",
+                required=("watchlist_id",),
+            ),
+            "create": Op(
+                handle_create_watchlist,
+                ToolClassification.WRITE,
+                "Creating watchlist: {name}",
+                required=("name",),
+            ),
+            "add": Op(
+                handle_add_to_watchlist,
+                ToolClassification.WRITE,
+                "Adding {symbol} to watchlist",
+                required=("watchlist_id", "symbol"),
+            ),
+            "remove": Op(
+                handle_remove_from_watchlist,
+                ToolClassification.WRITE,
+                "Removing {symbol} from watchlist",
+                required=("watchlist_id", "symbol"),
+            ),
+            "delete": Op(
+                handle_delete_watchlist,
+                ToolClassification.DESTRUCTIVE,
+                "Deleting watchlist",
+                required=("watchlist_id",),
+            ),
+        },
+        render_hint="table",
+        affects_resources=("watchlists",),
+    )
 
     # execute_python carries a per-invocation classification hook (Tier A auto-
     # runs, Tier B escalates to Ask), so it is registered outside the static-
