@@ -61,7 +61,7 @@ async def test_rejects_copy(ctx):
 
 @pytest.mark.asyncio
 async def test_uses_read_only_connection(ctx):
-    with patch("app.lib.agent.builtin_tools._get_readonly_connection") as mock_conn:
+    with patch("app.lib.agent.builtin_tools._get_market_query_connection") as mock_conn:
         mock_result = MagicMock()
         mock_result.fetchall.return_value = []
         mock_conn.return_value.execute.return_value = mock_result

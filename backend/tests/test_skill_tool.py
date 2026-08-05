@@ -45,7 +45,9 @@ def ctx():
 
 
 def _run(coro):
-    return asyncio.get_event_loop().run_until_complete(coro)
+    # `asyncio.get_event_loop()` no longer auto-creates a loop in the main
+    # thread on Python 3.14+; `asyncio.run` makes a fresh one each call.
+    return asyncio.run(coro)
 
 
 def test_skill_returns_body_verbatim(ctx):
