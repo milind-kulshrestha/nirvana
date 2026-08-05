@@ -15,8 +15,7 @@ def test_registry_has_all_tools():
     reg = build_builtin_registry()
     expected = {
         "get_quote",
-        "get_watchlists",
-        "get_watchlist_items",
+        "watchlist",  # composite folds the 6 legacy watchlist tools (epic #217)
         "get_price_history",
         "get_stock_metrics",
         "search_symbol",
@@ -35,8 +34,6 @@ def test_read_tools_classified_correctly():
     reg = build_builtin_registry()
     read_tools = {
         "get_quote",
-        "get_watchlists",
-        "get_watchlist_items",
         "get_price_history",
         "get_stock_metrics",
         "search_symbol",
@@ -50,26 +47,20 @@ def test_read_tools_classified_correctly():
         assert tool.classification == ToolClassification.READ, f"{name} should be READ"
 
 
-def test_new_watchlist_tools_in_registry():
+def test_watchlist_composite_registered():
+    """The six legacy watchlist tools are folded into one composite (epic #217).
+    Per-operation classification is asserted in test_register_domain.py."""
     reg = build_builtin_registry()
-    for name in (
+    assert reg.get("watchlist") is not None
+    for legacy in (
+        "get_watchlists",
+        "get_watchlist_items",
         "create_watchlist",
-        "delete_watchlist",
         "add_to_watchlist",
         "remove_from_watchlist",
+        "delete_watchlist",
     ):
-        assert reg.get(name) is not None, f"Missing tool: {name}"
-
-
-def test_delete_watchlist_is_destructive():
-    reg = build_builtin_registry()
-    assert reg.get("delete_watchlist").classification == ToolClassification.DESTRUCTIVE
-
-
-def test_watchlist_write_tools_classified():
-    reg = build_builtin_registry()
-    for name in ("create_watchlist", "add_to_watchlist", "remove_from_watchlist"):
-        assert reg.get(name).classification == ToolClassification.WRITE
+        assert reg.get(legacy) is None, f"legacy {legacy} should be folded away"
 
 
 def test_write_tools_classified_correctly():
@@ -137,7 +128,7 @@ async def test_get_watchlists_handler(ctx):
     ctx.db.query.return_value.filter.return_value.all.return_value = [mock_watchlist]
 
     reg = build_builtin_registry()
-    result = await reg.get("get_watchlists").handler({}, ctx)
+    result = await reg.get("watchlist").handler({"operation": "list"}, ctx)
     assert not result.is_error
     assert result.output[0]["name"] == "Tech"
     assert result.output[0]["item_count"] == 2
@@ -153,7 +144,9 @@ async def test_create_watchlist_handler(ctx):
     ctx.db.query.side_effect = [existing_query, count_query]
     ctx.db.refresh = MagicMock(side_effect=lambda x: setattr(x, "id", 1))
 
-    result = await reg.get("create_watchlist").handler({"name": "Tech"}, ctx)
+    result = await reg.get("watchlist").handler(
+        {"operation": "create", "name": "Tech"}, ctx
+    )
     assert not result.is_error
     assert result.output["status"] == "created"
     ctx.db.add.assert_called_once()
@@ -170,7 +163,9 @@ async def test_create_watchlist_is_idempotent_for_existing_name(ctx):
     existing_query.filter.return_value.first.return_value = existing
     ctx.db.query.return_value = existing_query
 
-    result = await reg.get("create_watchlist").handler({"name": " tech "}, ctx)
+    result = await reg.get("watchlist").handler(
+        {"operation": "create", "name": " tech "}, ctx
+    )
     assert not result.is_error
     assert result.output == {"id": 7, "name": "Tech", "status": "exists"}
     ctx.db.add.assert_not_called()
@@ -180,9 +175,12 @@ async def test_create_watchlist_is_idempotent_for_existing_name(ctx):
 @pytest.mark.asyncio
 async def test_create_watchlist_rejects_empty_name(ctx):
     reg = build_builtin_registry()
-    result = await reg.get("create_watchlist").handler({"name": ""}, ctx)
+    result = await reg.get("watchlist").handler(
+        {"operation": "create", "name": ""}, ctx
+    )
     assert result.is_error
-    assert "required" in result.error.lower()
+    # Empty (or missing) name → clear handler-validated error naming the param.
+    assert "name" in result.error.lower()
 
 
 @pytest.mark.asyncio
@@ -204,8 +202,12 @@ async def test_create_watchlist_seeds_optional_symbols():
 
     reg = build_builtin_registry()
     local_ctx = ToolContext(db=session, user_id=1, conversation_id=1)
-    result = await reg.get("create_watchlist").handler(
-        {"name": "Memory Stocks", "symbols": ["mu", "sk hynix", "MU", "WDC", ""]},
+    result = await reg.get("watchlist").handler(
+        {
+            "operation": "create",
+            "name": "Memory Stocks",
+            "symbols": ["mu", "sk hynix", "MU", "WDC", ""],
+        },
         local_ctx,
     )
     assert not result.is_error
@@ -246,7 +248,9 @@ async def test_create_watchlist_has_no_count_cap():
 
     reg = build_builtin_registry()
     local_ctx = ToolContext(db=session, user_id=1, conversation_id=1)
-    result = await reg.get("create_watchlist").handler({"name": "Eleventh"}, local_ctx)
+    result = await reg.get("watchlist").handler(
+        {"operation": "create", "name": "Eleventh"}, local_ctx
+    )
 
     assert not result.is_error
     assert result.output["status"] == "created"

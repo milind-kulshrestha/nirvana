@@ -125,11 +125,13 @@ async def test_resume_after_action_executes_and_resumes(db, tmp_path, monkeypatc
     db.commit()
     db.refresh(conv)
 
+    # The watchlist composite confirms under action_type="watchlist" with the
+    # operation carried in tool_input (epic #217 / #218).
     action = PendingAction(
         user_id=1,
         conversation_id=conv.id,
-        action_type="create_watchlist",
-        action_payload={"tool_input": {"name": "Semis"}},
+        action_type="watchlist",
+        action_payload={"tool_input": {"operation": "create", "name": "Semis"}},
         status="pending",
     )
     db.add(action)
@@ -157,7 +159,7 @@ async def test_resume_after_action_executes_and_resumes(db, tmp_path, monkeypatc
     # 1. action_executed emitted first (frontend refresh signal).
     assert "action_executed" in types
     executed = next(e for e in events if e["type"] == "action_executed")
-    assert executed["action_type"] == "create_watchlist"
+    assert executed["action_type"] == "watchlist"
     assert executed["action_id"] == action.id
 
     # 2. The mutation actually committed.
@@ -168,7 +170,7 @@ async def test_resume_after_action_executes_and_resumes(db, tmp_path, monkeypatc
     # 3. A StateLog row records the confirmed action.
     logs = db.query(StateLog).filter(StateLog.user_id == 1).all()
     assert len(logs) == 1
-    assert logs[0].action_type == "create_watchlist"
+    assert logs[0].action_type == "watchlist"
     assert logs[0].pending_action_id == action.id
 
     # 4. The action is no longer pending.
@@ -199,10 +201,10 @@ async def test_resume_after_action_rejects_unknown_action(db):
 async def test_resume_add_to_watchlist_routes_to_tool_not_legacy_handler(
     db, tmp_path, monkeypatch
 ):
-    """``add_to_watchlist`` collides with a legacy ``_execute_add_to_watchlist``
-    method whose payload shape differs. Confirming an agent-proposed
-    ``add_to_watchlist`` must run the builtin tool, not the legacy handler, or
-    the action dead-ends (GH #19)."""
+    """A confirmed watchlist ``add`` must run through the builtin tool registry
+    (GH #19). The composite confirms under action_type="watchlist" with the op
+    in tool_input, which routes to ``handle_add_to_watchlist`` and persists —
+    the legacy ``_execute_*`` collision path no longer applies (epic #217)."""
     monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / ".nirvana").mkdir()
 
@@ -219,8 +221,14 @@ async def test_resume_add_to_watchlist_routes_to_tool_not_legacy_handler(
     action = PendingAction(
         user_id=1,
         conversation_id=conv.id,
-        action_type="add_to_watchlist",
-        action_payload={"tool_input": {"watchlist_id": wl.id, "symbol": "AAPL"}},
+        action_type="watchlist",
+        action_payload={
+            "tool_input": {
+                "operation": "add",
+                "watchlist_id": wl.id,
+                "symbol": "AAPL",
+            }
+        },
         status="pending",
     )
     db.add(action)
@@ -280,8 +288,14 @@ async def test_resume_tool_error_feeds_failure_back_to_agent(db, tmp_path, monke
     action = PendingAction(
         user_id=1,
         conversation_id=conv.id,
-        action_type="add_to_watchlist",
-        action_payload={"tool_input": {"watchlist_id": 99999, "symbol": "AAPL"}},
+        action_type="watchlist",
+        action_payload={
+            "tool_input": {
+                "operation": "add",
+                "watchlist_id": 99999,
+                "symbol": "AAPL",
+            }
+        },
         status="pending",
     )
     db.add(action)
@@ -316,7 +330,7 @@ async def test_resume_tool_error_feeds_failure_back_to_agent(db, tmp_path, monke
     assert "action_failed" in types
     failed = next(e for e in events if e["type"] == "action_failed")
     assert failed["action_id"] == action.id
-    assert failed["action_type"] == "add_to_watchlist"
+    assert failed["action_type"] == "watchlist"
     assert failed["message"] == "Watchlist not found"
 
     # 2. No bare dead-end error event.

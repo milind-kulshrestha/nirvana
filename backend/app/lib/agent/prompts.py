@@ -16,18 +16,21 @@ TOOL_PROSE: dict[str, str] = {
         "For bulk symbol lookups that are already cached, prefer query_market_data instead. "
         "Always upper-case the symbol before calling."
     ),
-    "get_watchlists": (
-        "Returns the user's watchlists with their IDs and item counts. "
-        "Use this first whenever the user references 'my watchlist' or 'my stocks' "
-        "so you can map a name to a watchlist_id. "
-        "Do not call this more than once per query — the response is stable for the session. "
-        "If you already know the watchlist_id from context, skip this call."
-    ),
-    "get_watchlist_items": (
-        "Retrieves all stocks in a specific watchlist along with their current quotes. "
-        "Use this when the user asks about the stocks in a named watchlist after you have the watchlist_id. "
-        "This is a heavier call that fetches live quotes for every item — avoid calling it repeatedly. "
-        "For pure SQL aggregations over cached price data, query_market_data is more efficient."
+    "watchlist": (
+        "Manage the user's watchlists via a required `operation` param:\n"
+        "- `list`: the user's watchlists with IDs and item counts. Call first "
+        "whenever the user references 'my watchlist' or 'my stocks' to map a "
+        "name to a watchlist_id; the response is stable for the session.\n"
+        "- `items`: the stocks in one watchlist with live quotes (needs "
+        "watchlist_id). A heavier call — avoid repeating it; for SQL "
+        "aggregations over cached prices, query_market_data is more efficient.\n"
+        "- `create`: a new watchlist by name; pass symbols[] to seed it in one "
+        "step. Use descriptive names ('Tech Stocks').\n"
+        "- `add` / `remove`: add or remove a symbol (needs watchlist_id + "
+        "symbol; upper-case the symbol).\n"
+        "- `delete`: permanently delete a watchlist and its items (needs "
+        "watchlist_id). Confirm the name with the user first — it cannot be "
+        "undone."
     ),
     "get_price_history": (
         "Returns 6 months of daily closing prices for a symbol. "
@@ -54,7 +57,7 @@ TOOL_PROSE: dict[str, str] = {
     ),
     "propose_action": (
         "Creates a pending action that requires explicit user confirmation before executing. "
-        "Most write tools (create_watchlist, add_to_watchlist, etc.) now automatically propose "
+        "Most write tools (e.g. watchlist create/add, add_etf_symbol) now automatically propose "
         "actions for confirmation — you only need propose_action for custom actions like "
         "create_alert that don't have a dedicated tool. "
         "Always explain what the action will do in plain language before calling this tool."
@@ -102,27 +105,6 @@ TOOL_PROSE: dict[str, str] = {
         "Do not invoke a skill that has already been invoked for the current query. "
         "After receiving the skill content, follow its instructions exactly — "
         "the skill may direct you to call other tools in a specific order."
-    ),
-    "create_watchlist": (
-        "Creates a new watchlist with the given name. "
-        "Use this when the user asks to create, make, or start a new watchlist. "
-        "Watchlist names should be descriptive (e.g., 'Tech Stocks', 'Dividend Portfolio')."
-    ),
-    "add_to_watchlist": (
-        "Adds a stock symbol to an existing watchlist. "
-        "Use this when the user says 'add X to my watchlist' or 'track X'. "
-        "You need the watchlist_id — call get_watchlists first if you don't have it. "
-        "Always upper-case the symbol before calling."
-    ),
-    "delete_watchlist": (
-        "Permanently deletes a watchlist and all its items. "
-        "Use this only when the user explicitly asks to delete or remove an entire watchlist. "
-        "Always confirm the watchlist name with the user before calling this — it cannot be undone."
-    ),
-    "remove_from_watchlist": (
-        "Removes a stock symbol from a watchlist. "
-        "Use this when the user says 'remove X from my watchlist' or 'stop tracking X'. "
-        "You need the watchlist_id — call get_watchlists first if you don't have it."
     ),
     "get_etf_snapshot": (
         "Returns the ETF dashboard snapshot with all tracked ETFs grouped by category. "
@@ -200,16 +182,16 @@ Example: "watch AAPL for me", "what's my heartbeat doing?", "add TSLA to my watc
 
 ## Actions (Require User Confirmation)
 
-- Use propose_action to suggest: create_alert, add_to_watchlist, remove_stock.
+- Use propose_action to suggest custom actions like create_alert that lack a dedicated tool.
 - Always explain what the action will do before proposing it.
 - The user must approve before any action executes.
 
 ## Write Tool Behavior
 
-When you call a tool that modifies user data (create_watchlist, add_to_watchlist,
-delete_watchlist, remove_from_watchlist, add_etf_symbol, remove_etf_symbol,
-create_monitor, export_report, heartbeat update), the action is automatically
-proposed for user confirmation. You do not need to call propose_action separately.
+When you call a tool that modifies user data (watchlist create/add/remove/delete,
+add_etf_symbol, remove_etf_symbol, create_monitor, export_report, heartbeat
+update), the action is automatically proposed for user confirmation. You do not
+need to call propose_action separately.
 
 Explain what you intend to do before calling the write tool. The user will see
 a confirmation prompt and can approve or reject the action.

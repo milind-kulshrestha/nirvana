@@ -115,18 +115,22 @@ class TestBuiltinToolsHaveMetadata:
         from app.lib.agent.builtin_tools import build_builtin_registry
 
         reg = build_builtin_registry()
-        for name in ("get_quote", "get_price_history", "get_watchlist_items"):
+        for name in ("get_quote", "get_price_history"):
             tool = reg.get(name)
             assert tool is not None
             assert tool.activity_template is not None, (
                 f"{name} should have activity_template"
             )
+        # The watchlist composite carries a per-operation activity_template dict.
+        wl = reg.get("watchlist")
+        assert isinstance(wl.activity_template, dict)
+        assert wl.activity_template["items"] is not None
 
     def test_write_tools_have_display_names(self):
         from app.lib.agent.builtin_tools import build_builtin_registry
 
         reg = build_builtin_registry()
-        for name in ("create_watchlist", "add_to_watchlist", "delete_watchlist"):
+        for name in ("create_monitor", "export_report", "watchlist"):
             tool = reg.get(name)
             assert tool is not None
             assert tool.display_name != name, (
@@ -142,14 +146,14 @@ class TestBuiltinToolsHaveMetadata:
         expected = {
             "query_market_data": "table",
             "get_portfolio_positions": "table",
-            "get_watchlist_items": "table",
+            "watchlist": "table",  # composite renders items as a table
             "get_price_history": "chart",
             "get_quote": "quote_card",
         }
         for name, hint in expected.items():
             assert reg.get(name).render_hint == hint, f"{name} should hint {hint}"
         # An unhinted tool must stay None.
-        assert reg.get("get_watchlists").render_hint is None
+        assert reg.get("get_user_memory").render_hint is None
 
 
 class TestToolAffectedResources:
@@ -162,10 +166,9 @@ class TestToolAffectedResources:
 
         reg = build_builtin_registry()
         expected = {
-            "create_watchlist": ("watchlists",),
-            "add_to_watchlist": ("watchlists",),
-            "remove_from_watchlist": ("watchlists",),
-            "delete_watchlist": ("watchlists",),
+            # The watchlist composite (create/add/remove/delete ops) declares the
+            # watchlists resource once at the tool level (epic #217).
+            "watchlist": ("watchlists",),
             "add_etf_symbol": ("etf",),
             "remove_etf_symbol": ("etf",),
             "save_research": ("research",),
@@ -179,7 +182,8 @@ class TestToolAffectedResources:
     def test_resources_for_tool_helper_maps_known_and_unknown(self):
         from app.lib.agent.builtin_tools import resources_for_tool
 
-        assert resources_for_tool("add_to_watchlist") == ["watchlists"]
+        # The watchlist composite confirms under action_type="watchlist".
+        assert resources_for_tool("watchlist") == ["watchlists"]
         assert resources_for_tool("save_research") == ["research"]
         # An unmapped / non-mutating tool yields no resources (caller refreshes
         # nothing rather than a bogus resource name).

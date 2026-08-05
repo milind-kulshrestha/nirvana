@@ -60,7 +60,10 @@ class Tool:
     handler: ToolHandler
     max_result_tokens: int = 4000
     display_name: str | None = None
-    activity_template: str | None = None
+    # str for a simple tool; dict[op, str] for a composite domain tool whose
+    # activity text varies per operation (resolve via
+    # builtin_tools.resolve_activity_text).
+    activity_template: "str | dict[str, str | None] | None" = None
     render_hint: str | None = None  # "table" | "chart" | "quote_card" | "metric" | None
     # Optional per-invocation classification hook. When set, the permission
     # pipeline calls it with the tool_input to derive an *effective*
