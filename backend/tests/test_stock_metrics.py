@@ -208,7 +208,11 @@ def test_get_financial_ratios_fully_removed():
 
     reg = build_builtin_registry()
     assert "get_financial_ratios" not in reg.names
-    assert "get_stock_metrics" in reg.names
+    # get_stock_metrics folded into the stocks composite as the `metrics` op (#220);
+    # the capability lives on, the standalone tool does not.
+    assert "get_stock_metrics" not in reg.names
+    enum = reg.get("stocks").input_schema["properties"]["operation"]["enum"]
+    assert "metrics" in enum
     assert all(d["name"] != "get_financial_ratios" for d in TOOL_DEFINITIONS)
     assert "get_financial_ratios" not in prompts.TOOL_PROSE
     # no dangling cross-reference in any tool description

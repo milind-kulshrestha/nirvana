@@ -8,13 +8,24 @@ from datetime import date
 # Rich tool descriptions injected into the system prompt.
 # Each entry covers: what it does, when to use it, when NOT to, and batching tips.
 TOOL_PROSE: dict[str, str] = {
-    "get_quote": (
-        "Fetches a real-time quote for a single stock symbol, including price, "
-        "change, percent change, volume, and 200-day moving average. "
-        "Use this when you need the current market price or intraday performance for a specific ticker. "
-        "Do not call this repeatedly for the same symbol within one query — the data won't change. "
-        "For bulk symbol lookups that are already cached, prefer query_market_data instead. "
-        "Always upper-case the symbol before calling."
+    "stocks": (
+        "Single-symbol market data and cache queries via a required `operation` param:\n"
+        "- `quote`: real-time price, change, %, volume, and 200-day MA for one "
+        "symbol (needs symbol). Upper-case the ticker; don't repeat it within one "
+        "query — the data won't change.\n"
+        "- `history`: 6 months of daily closes for trend, YTD, or charting (needs "
+        "symbol). Don't call it just for today's price — use `quote`.\n"
+        "- `metrics`: one call returns performance (multi-period returns), "
+        "technicals (30d vol, RSI-14, ATR%, distance from MA-200, % off 52-week "
+        "high), and valuation (P/E, market cap, dividend yield) for a single "
+        'symbol (needs symbol). Pass `sections` (e.g. ["technicals"]) to fetch '
+        "only part. The result is cached — one call per symbol per query.\n"
+        "- `search`: resolve a company name or partial ticker to symbols (needs "
+        "query). Skip for well-known tickers like AAPL — use `quote` directly.\n"
+        "- `sql`: read-only SELECT/WITH/EXPLAIN over the DuckDB cache (needs sql) "
+        "— tables daily_prices, quotes_cache, fundamentals. Prefer this for "
+        "cross-symbol aggregations, ranking, or YTD math over repeating `quote`/"
+        "`history` per symbol."
     ),
     "watchlist": (
         "Manage the user's watchlists via a required `operation` param:\n"
@@ -23,7 +34,7 @@ TOOL_PROSE: dict[str, str] = {
         "name to a watchlist_id; the response is stable for the session.\n"
         "- `items`: the stocks in one watchlist with live quotes (needs "
         "watchlist_id). A heavier call — avoid repeating it; for SQL "
-        "aggregations over cached prices, query_market_data is more efficient.\n"
+        "aggregations over cached prices, the stocks `sql` op is more efficient.\n"
         "- `create`: a new watchlist by name; pass symbols[] to seed it in one "
         "step. Use descriptive names ('Tech Stocks').\n"
         "- `add` / `remove`: add or remove a symbol (needs watchlist_id + "
@@ -31,29 +42,6 @@ TOOL_PROSE: dict[str, str] = {
         "- `delete`: permanently delete a watchlist and its items (needs "
         "watchlist_id). Confirm the name with the user first — it cannot be "
         "undone."
-    ),
-    "get_price_history": (
-        "Returns 6 months of daily closing prices for a symbol. "
-        "Use this for trend analysis, YTD performance calculations, or charting requests. "
-        "Do not call this just to get today's price — use get_quote for that. "
-        "You can batch multiple symbols by calling this tool once per symbol; "
-        "but for cross-symbol comparisons on already-cached data, query_market_data is faster."
-    ),
-    "get_stock_metrics": (
-        "Returns composite per-stock metrics in one call: performance (multi-period "
-        "returns), technicals (30-day vol, RSI-14, ATR%, distance from MA-200, % off "
-        "52-week high), and valuation (P/E, market cap, dividend yield). "
-        "Use this for a single-symbol snapshot of momentum, risk, and valuation, or when "
-        "the user asks whether a stock is cheap/expensive, overbought, or extended. "
-        'Pass `sections` (e.g. ["technicals"]) to fetch only what you need. '
-        "The result is cached — one call per symbol per query is sufficient."
-    ),
-    "search_symbol": (
-        "Searches for a stock or ETF by company name or partial ticker. "
-        "Use this when the user gives you a company name but not a ticker, "
-        "or when you are unsure whether a ticker is valid. "
-        "Do not search for well-known tickers like AAPL, MSFT, TSLA — use get_quote directly. "
-        "Limit searches to one per unknown symbol; if the first search returns results, use them."
     ),
     "propose_action": (
         "Creates a pending action that requires explicit user confirmation before executing. "
@@ -86,16 +74,6 @@ TOOL_PROSE: dict[str, str] = {
         "The report is formatted with a title and timestamp automatically. "
         "Do not export reports unless the user explicitly requests a saved file. "
         "Call this once at the end of an analysis workflow, not mid-stream."
-    ),
-    "query_market_data": (
-        "Executes a read-only SQL SELECT query against the local DuckDB market data cache. "
-        "Available tables: daily_prices (symbol, date, open, high, low, close, volume), "
-        "quotes_cache (symbol, data, fetched_at), fundamentals (symbol, data, fetched_at). "
-        "Use this for cross-symbol aggregations, YTD return calculations, ranking, "
-        "or any analysis that benefits from set-based SQL operations on cached data. "
-        "Only SELECT/WITH/EXPLAIN queries are allowed. "
-        "Prefer this over calling get_quote or get_price_history multiple times "
-        "when the data is already in the cache."
     ),
     "skill": (
         "Invokes a registered skill workflow by name, returning step-by-step instructions "
@@ -141,7 +119,7 @@ TOOL_PROSE: dict[str, str] = {
         "or any query where freshness matters. "
         "Supports category filters: 'news', 'company', 'research paper', 'financial report'. "
         "Use 'financial report' for SEC filings and earnings. Use 'news' for recent articles. "
-        "Do not use this for basic stock data (price, ratios) — use get_quote or get_stock_metrics instead. "
+        "Do not use this for basic stock data (price, ratios) — use the stocks tool (quote / metrics) instead. "
         "Keep num_results low (3-5) unless the user needs a comprehensive survey."
     ),
 }
@@ -169,8 +147,8 @@ def system_layer() -> str:
 ## Tool Usage Policy
 
 - Only use tools when the query requires external data.
-- For real-time quotes, use get_quote once per symbol per query.
-- For cross-symbol analysis on cached data, use query_market_data.
+- For real-time quotes, use the stocks `quote` op once per symbol per query.
+- For cross-symbol analysis on cached data, use the stocks `sql` op.
 - Do not repeat a tool call with identical inputs — the result will be the same.
 - When you have gathered sufficient data to answer the query, write your answer directly without calling more tools.
 

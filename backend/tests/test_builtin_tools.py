@@ -14,16 +14,12 @@ def ctx():
 def test_registry_has_all_tools():
     reg = build_builtin_registry()
     expected = {
-        "get_quote",
+        "stocks",  # composite folds the 5 single-symbol market tools (#220)
         "watchlist",  # composite folds the 6 legacy watchlist tools (epic #217)
-        "get_price_history",
-        "get_stock_metrics",
-        "search_symbol",
         "propose_action",
         "get_user_memory",
         "create_monitor",
         "export_report",
-        "query_market_data",
         "heartbeat",
         "skill",
     }
@@ -31,14 +27,11 @@ def test_registry_has_all_tools():
 
 
 def test_read_tools_classified_correctly():
+    # The single-symbol market tools fold into the stocks composite, whose per-op
+    # READ classification is asserted in test_register_domain.py (all ops -> Allow).
     reg = build_builtin_registry()
     read_tools = {
-        "get_quote",
-        "get_price_history",
-        "get_stock_metrics",
-        "search_symbol",
         "get_user_memory",
-        "query_market_data",
         "skill",
     }
     for name in read_tools:
@@ -77,7 +70,7 @@ def test_write_tools_classified_correctly():
 @pytest.mark.asyncio
 async def test_get_quote_handler(ctx):
     reg = build_builtin_registry()
-    tool = reg.get("get_quote")
+    tool = reg.get("stocks")
     quote_env = {
         "data": {
             "price": 150.0,
@@ -109,7 +102,7 @@ async def test_get_quote_handler(ctx):
         with patch(
             "app.lib.agent.builtin_tools.market_data.get_ma_200", return_value=ma_env
         ):
-            result = await tool.handler({"symbol": "AAPL"}, ctx)
+            result = await tool.handler({"operation": "quote", "symbol": "AAPL"}, ctx)
     assert not result.is_error
     assert result.output["data"]["price"] == 150.0
     assert result.output["data"]["ma_200"] == 145.0

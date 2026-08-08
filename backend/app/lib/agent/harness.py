@@ -898,12 +898,20 @@ class InvestmentAgent:
                         pass
 
                 tool_def = self.registry.get(tool_name)
+                # A composite tool resolves its render hint per operation; a
+                # simple tool falls through to its static render_hint.
+                dyn_hint = getattr(tool_def, "dynamic_render_hint", None)
+                render_hint = (
+                    dyn_hint(tool_input)
+                    if dyn_hint is not None
+                    else getattr(tool_def, "render_hint", None)
+                )
                 yield {
                     "type": "tool_result",
                     "tool": tool_name,
                     "output": result,
                     "tool_use_id": tool_use_id,
-                    "render_hint": getattr(tool_def, "render_hint", None),
+                    "render_hint": render_hint,
                 }
 
             # Circuit breaker check after processing all tool calls

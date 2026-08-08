@@ -3,12 +3,10 @@ import { Database, Globe, FileText } from 'lucide-react';
 
 // Map tool names to source types
 const TOOL_SOURCE_MAP = {
-  get_quote: { type: 'market', label: 'Market Data', icon: Database },
+  // quote/history/metrics/search/sql folded into the stocks composite (#220).
+  stocks: { type: 'market', label: 'Market Data', icon: Database },
   get_watchlists: { type: 'local', label: 'Watchlists', icon: FileText },
   get_watchlist_items: { type: 'local', label: 'Watchlist Items', icon: FileText },
-  get_price_history: { type: 'market', label: 'Price History', icon: Database },
-  query_market_data: { type: 'market', label: 'DuckDB Cache', icon: Database },
-  search_symbol: { type: 'market', label: 'Symbol Search', icon: Database },
   get_financial_ratios: { type: 'market', label: 'Fundamentals', icon: Database },
   export_report: { type: 'local', label: 'Export', icon: FileText },
   skill: { type: 'skill', label: 'Skill', icon: Globe },

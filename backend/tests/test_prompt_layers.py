@@ -13,7 +13,7 @@ from app.lib.agent.prompts import (
 class TestSystemLayer:
     def test_contains_tool_descriptions(self):
         prompt = system_layer()
-        assert "get_quote" in prompt
+        assert "stocks" in prompt  # composite folds the single-symbol tools (#220)
         assert "watchlist" in prompt  # composite tool (epic #217)
 
     def test_contains_policies(self):
@@ -76,7 +76,7 @@ class TestBuildSystemPromptBackcompat:
     def test_build_system_prompt_still_works(self):
         """build_system_prompt must still return a complete prompt for backward compat."""
         prompt = build_system_prompt()
-        assert "get_quote" in prompt
+        assert "stocks" in prompt
         assert "Tool Usage Policy" in prompt
 
     def test_build_system_prompt_includes_memory(self):
