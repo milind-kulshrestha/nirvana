@@ -115,12 +115,12 @@ class TestBuiltinToolsHaveMetadata:
         from app.lib.agent.builtin_tools import build_builtin_registry
 
         reg = build_builtin_registry()
-        for name in ("get_quote", "get_price_history"):
-            tool = reg.get(name)
-            assert tool is not None
-            assert tool.activity_template is not None, (
-                f"{name} should have activity_template"
-            )
+        # The single-symbol market tools fold into the stocks composite, which
+        # carries a per-operation activity_template dict (#220).
+        stocks = reg.get("stocks")
+        assert isinstance(stocks.activity_template, dict)
+        assert stocks.activity_template["quote"] is not None
+        assert stocks.activity_template["history"] is not None
         # The watchlist composite carries a per-operation activity_template dict.
         wl = reg.get("watchlist")
         assert isinstance(wl.activity_template, dict)
@@ -139,19 +139,26 @@ class TestBuiltinToolsHaveMetadata:
 
     def test_render_hints_wired_for_typed_tools(self):
         """Epic #18 P1: tools that emit structured data carry a render_hint;
-        unhinted tools fall through to None (raw-JSON fallback on the frontend)."""
+        unhinted tools fall through to None (raw-JSON fallback on the frontend).
+        The stocks composite resolves its hint per operation (#220)."""
         from app.lib.agent.builtin_tools import build_builtin_registry
 
         reg = build_builtin_registry()
         expected = {
-            "query_market_data": "table",
             "get_portfolio_positions": "table",
             "watchlist": "table",  # composite renders items as a table
-            "get_price_history": "chart",
-            "get_quote": "quote_card",
         }
         for name, hint in expected.items():
             assert reg.get(name).render_hint == hint, f"{name} should hint {hint}"
+        # The stocks composite keeps per-op rendering via dynamic_render_hint —
+        # quote_card / chart / table for quote / history / sql, None otherwise —
+        # rather than a single static hint.
+        stocks = reg.get("stocks")
+        assert stocks.render_hint is None
+        assert stocks.dynamic_render_hint({"operation": "quote"}) == "quote_card"
+        assert stocks.dynamic_render_hint({"operation": "history"}) == "chart"
+        assert stocks.dynamic_render_hint({"operation": "sql"}) == "table"
+        assert stocks.dynamic_render_hint({"operation": "metrics"}) is None
         # An unhinted tool must stay None.
         assert reg.get("get_user_memory").render_hint is None
 

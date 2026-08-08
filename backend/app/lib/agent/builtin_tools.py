@@ -1297,10 +1297,9 @@ async def handle_record_signals(input: dict, ctx: ToolContext) -> ToolResult:
 # Tools not listed fall through to None (rendered as raw-JSON fallback). "metric" is
 # reserved in the artifact vocabulary but emitted by no tool until the P2/P3 metric spine.
 RENDER_HINTS = {
-    "query_market_data": "table",
+    # get_quote/get_price_history/query_market_data now render per-op inside the
+    # `stocks` composite (quote_card/chart/table via dynamic_render_hint, #220).
     "get_portfolio_positions": "table",
-    "get_price_history": "chart",
-    "get_quote": "quote_card",
     "search_prediction_markets": "table",
     "get_prediction_market": "table",
     "scan_prediction_arbitrage": "table",
@@ -1335,12 +1334,15 @@ class Op:
     tool_input like the tool-level one). ``required`` lists params the handler
     needs; a missing one yields a clear handler-validated error rather than a
     JSON-schema rejection, keeping the composite schema flat and cacheable.
+    ``render_hint`` is this op's frontend artifact hint (e.g. quote_card / chart
+    / table); it lets a heterogeneous domain keep per-op rendering under one tool.
     """
 
     handler: ToolHandler
     classification: ToolClassification
     activity_template: str | None = None
     required: tuple[str, ...] = ()
+    render_hint: str | None = None
 
 
 def register_domain(
@@ -1404,6 +1406,16 @@ def register_domain(
         # to Ask rather than silently auto-allowing.
         return op.classification if op is not None else ToolClassification.WRITE
 
+    def _render(inp: dict) -> str | None:
+        op = operations.get(inp.get("operation"))
+        # Unknown/missing op -> no hint (raw-JSON fallback), never an error.
+        return op.render_hint if op is not None else None
+
+    # Only install the per-op hook when an op actually declares a hint; a domain
+    # with uniform rendering (e.g. watchlist) keeps its static composite-level
+    # render_hint instead of every op resolving to None.
+    per_op_render = any(op.render_hint for op in operations.values())
+
     registry.register(
         Tool(
             name=name,
@@ -1418,6 +1430,7 @@ def register_domain(
             render_hint=render_hint,
             affects_resources=affects_resources,
             dynamic_classification=_classify,
+            dynamic_render_hint=_render if per_op_render else None,
         )
     )
 
@@ -1440,6 +1453,18 @@ def resolve_activity_text(tool: Tool, tool_input: dict) -> str | None:
         return template
 
 
+async def _handle_stocks_sql(input: dict, ctx: ToolContext) -> ToolResult:
+    """Bridge the stocks ``sql`` op to ``handle_query_market_data``.
+
+    The composite exposes a distinct ``sql`` param — kept separate from the
+    ``search`` op's ``query`` so the model never conflates a ticker search with
+    a SQL statement — but the legacy handler reads ``query``. Remap the key here
+    and delegate to the handler unchanged; the SELECT-only write-block still runs
+    inside it (#220).
+    """
+    return await handle_query_market_data({**input, "query": input.get("sql", "")}, ctx)
+
+
 def build_builtin_registry() -> ToolRegistry:
     """Build and return a ToolRegistry with all builtin tools registered."""
     registry = ToolRegistry()
@@ -1452,34 +1477,6 @@ def build_builtin_registry() -> ToolRegistry:
 
     # (name, handler, classification, display_name, activity_template) tuples
     tool_specs = [
-        (
-            "get_quote",
-            handle_get_quote,
-            ToolClassification.READ,
-            "Stock Quote",
-            "Fetching quote for {symbol}",
-        ),
-        (
-            "get_price_history",
-            handle_get_price_history,
-            ToolClassification.READ,
-            "Price History",
-            "Loading price history for {symbol}",
-        ),
-        (
-            "get_stock_metrics",
-            handle_get_stock_metrics,
-            ToolClassification.READ,
-            "Stock Metrics",
-            "Computing metrics for {symbol}",
-        ),
-        (
-            "search_symbol",
-            handle_search_symbol,
-            ToolClassification.READ,
-            "Symbol Search",
-            "Searching for {query}",
-        ),
         (
             "search_prediction_markets",
             handle_search_prediction_markets,
@@ -1507,13 +1504,6 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.READ,
             "User Memory",
             "Recalling your preferences",
-        ),
-        (
-            "query_market_data",
-            handle_query_market_data,
-            ToolClassification.READ,
-            "Market Data Query",
-            "Running market data query",
         ),
         (
             "skill",
@@ -1756,6 +1746,90 @@ def build_builtin_registry() -> ToolRegistry:
         },
         render_hint="table",
         affects_resources=("watchlists",),
+    )
+
+    # stocks composite: the five single-symbol market-data tools folded into one
+    # operation-dispatch tool (epic #217 / #220). Each op routes to its original
+    # handle_* unchanged; all ops are READ so they auto-allow. Per-op render_hint
+    # keeps quote_card/chart/table rendering under the single tool.
+    register_domain(
+        registry,
+        name="stocks",
+        description=(
+            "Single-symbol market data and cache queries. Pass an `operation`:\n"
+            "- `quote`: real-time price, change, volume, 200-day MA for one "
+            "symbol (requires symbol). Upper-case the ticker; don't repeat it in "
+            "one query.\n"
+            "- `history`: 6 months of daily closes for trend/charting "
+            "(requires symbol).\n"
+            "- `metrics`: composite per-stock performance (multi-period returns), "
+            "technicals (vol, RSI-14, ATR%, dist MA-200, 52w), and valuation "
+            "(P/E, mktcap, div yield) in one call (requires symbol). Pass "
+            "`sections` to trim to a subset.\n"
+            "- `search`: resolve a company name or partial ticker to symbols "
+            "(requires query). Skip for well-known tickers.\n"
+            "- `sql`: read-only SELECT/WITH/EXPLAIN over the DuckDB market cache "
+            "(requires sql) — tables daily_prices, quotes_cache, fundamentals, "
+            "prediction_markets_cache, prediction_market_snapshots. Prefer this "
+            "for cross-symbol aggregations over repeated per-symbol calls."
+        ),
+        params={
+            "symbol": {
+                "type": "string",
+                "description": "Ticker symbol, e.g. AAPL (quote/history/metrics).",
+            },
+            "sections": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": ["performance", "technicals", "valuation"],
+                },
+                "description": "Optional subset of metrics sections; omit for all.",
+            },
+            "query": {
+                "type": "string",
+                "description": "Company name or partial ticker to search (search).",
+            },
+            "sql": {
+                "type": "string",
+                "description": "Read-only SELECT/WITH/EXPLAIN query over the cache (sql).",
+            },
+        },
+        operations={
+            "quote": Op(
+                handle_get_quote,
+                ToolClassification.READ,
+                "Fetching quote for {symbol}",
+                required=("symbol",),
+                render_hint="quote_card",
+            ),
+            "history": Op(
+                handle_get_price_history,
+                ToolClassification.READ,
+                "Loading price history for {symbol}",
+                required=("symbol",),
+                render_hint="chart",
+            ),
+            "metrics": Op(
+                handle_get_stock_metrics,
+                ToolClassification.READ,
+                "Computing metrics for {symbol}",
+                required=("symbol",),
+            ),
+            "search": Op(
+                handle_search_symbol,
+                ToolClassification.READ,
+                "Searching for {query}",
+                required=("query",),
+            ),
+            "sql": Op(
+                _handle_stocks_sql,
+                ToolClassification.READ,
+                "Running market data query",
+                required=("sql",),
+                render_hint="table",
+            ),
+        },
     )
 
     # execute_python carries a per-invocation classification hook (Tier A auto-

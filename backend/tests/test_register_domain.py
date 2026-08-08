@@ -255,6 +255,58 @@ class TestRegisterDomain:
         # Insertion order of the dict must not leak into the emitted enum.
         assert _enum(["b", "a", "c"]) == _enum(["c", "b", "a"])
 
+    def test_dynamic_render_hint_maps_op_to_hint(self):
+        """When ops declare a per-op ``render_hint``, the composite exposes a
+        ``dynamic_render_hint`` that resolves op -> hint (op without one -> None,
+        the raw-JSON fallback). This is how a heterogeneous domain (quote_card /
+        chart / table) keeps per-op rendering under one tool (epic #217)."""
+        from app.lib.agent.builtin_tools import Op, register_domain
+        from app.lib.agent.tool_registry import ToolRegistry
+
+        reg = ToolRegistry()
+        register_domain(
+            reg,
+            name="demo",
+            description="demo",
+            params={},
+            operations={
+                "carded": Op(
+                    _ok_handler, ToolClassification.READ, render_hint="quote_card"
+                ),
+                "charted": Op(
+                    _ok_handler, ToolClassification.READ, render_hint="chart"
+                ),
+                "plain": Op(_ok_handler, ToolClassification.READ),
+            },
+        )
+        hint = reg.get("demo").dynamic_render_hint
+        assert hint({"operation": "carded"}) == "quote_card"
+        assert hint({"operation": "charted"}) == "chart"
+        assert hint({"operation": "plain"}) is None
+        # Unknown/missing op -> no hint, never an error.
+        assert hint({"operation": "nope"}) is None
+        assert hint({}) is None
+
+    def test_dynamic_render_hint_absent_when_no_op_declares_one(self):
+        """A domain whose ops declare NO per-op hint installs no
+        ``dynamic_render_hint`` — so the composite-level static ``render_hint``
+        still applies (protects the watchlist='table' path from regressing)."""
+        from app.lib.agent.builtin_tools import Op, register_domain
+        from app.lib.agent.tool_registry import ToolRegistry
+
+        reg = ToolRegistry()
+        register_domain(
+            reg,
+            name="demo",
+            description="demo",
+            params={},
+            operations={"r": Op(_ok_handler, ToolClassification.READ)},
+            render_hint="table",
+        )
+        tool = reg.get("demo")
+        assert tool.dynamic_render_hint is None
+        assert tool.render_hint == "table"
+
 
 # ── watchlist composite: the proving vertical ───────────────────────────────
 
@@ -382,6 +434,105 @@ class TestWatchlistComposite:
             assert spy.await_count == 1, f"{op} did not reach {handler_name}"
         # Keep tool referenced so the intent (one composite) is explicit.
         assert tool.name == "watchlist"
+
+
+# ── stocks composite: single-symbol market-data fold (#220) ─────────────────
+# op -> (legacy handler name, classification, per-op render hint). Single source
+# of truth for the tests below AND the reusable parity guard.
+STOCKS_OPS = {
+    "quote": ("handle_get_quote", ToolClassification.READ, "quote_card"),
+    "history": ("handle_get_price_history", ToolClassification.READ, "chart"),
+    "metrics": ("handle_get_stock_metrics", ToolClassification.READ, None),
+    "search": ("handle_search_symbol", ToolClassification.READ, None),
+    "sql": ("handle_query_market_data", ToolClassification.READ, "table"),
+}
+
+# Minimal valid input per op. NOTE search uses `query` (search term) while sql
+# uses `sql` (SQL text) — distinct params in the flat schema, not one shared key.
+STOCKS_VALID_INPUT = {
+    "quote": {"symbol": "AAPL"},
+    "history": {"symbol": "AAPL"},
+    "metrics": {"symbol": "AAPL"},
+    "search": {"query": "apple"},
+    "sql": {"sql": "SELECT 1"},
+}
+
+
+class TestStocksComposite:
+    def test_composite_registered_legacy_tools_gone(self):
+        """One ``stocks`` tool exists; the five legacy per-op tools do not."""
+        reg = build_builtin_registry()
+        assert reg.get("stocks") is not None
+        for legacy in (
+            "get_quote",
+            "get_price_history",
+            "get_stock_metrics",
+            "search_symbol",
+            "query_market_data",
+        ):
+            assert reg.get(legacy) is None, f"legacy {legacy} still registered"
+
+    def test_composite_exposes_all_five_operations(self):
+        reg = build_builtin_registry()
+        enum = reg.get("stocks").input_schema["properties"]["operation"]["enum"]
+        assert set(enum) == set(STOCKS_OPS)
+
+    @pytest.mark.parametrize("op", list(STOCKS_OPS))
+    def test_every_op_is_read_and_resolves_to_allow(self, op):
+        """All five ops are READ, so each auto-allows through the real resolver +
+        dynamic_classification hook (no Ask on a read)."""
+        reg = build_builtin_registry()
+        decision = resolve(reg.get("stocks"), {"operation": op}, config={})
+        assert isinstance(decision, Allow), f"{op} should resolve to Allow"
+
+    def test_render_hint_is_per_operation(self):
+        """Folding quote/history/sql under one tool preserves their distinct
+        render hints per operation (quote_card / chart / table); metrics/search
+        stay unhinted — no behavior change per op (#220)."""
+        reg = build_builtin_registry()
+        hint = reg.get("stocks").dynamic_render_hint
+        for op, (_h, _c, expected) in STOCKS_OPS.items():
+            assert hint({"operation": op}) == expected, (
+                f"{op} hint should be {expected}"
+            )
+
+    @pytest.mark.asyncio
+    async def test_missing_symbol_is_handler_validated_error(self, ctx):
+        """``quote`` without ``symbol`` -> clear handler-validated error naming
+        the param, not a JSON-schema rejection and not a KeyError."""
+        reg = build_builtin_registry()
+        result = await reg.get("stocks").handler({"operation": "quote"}, ctx)
+        assert result.is_error
+        assert "symbol" in result.error
+
+    @pytest.mark.asyncio
+    async def test_sql_op_rejects_non_select(self, ctx):
+        """The sql op still enforces the read-only write-block through the
+        unchanged ``handle_query_market_data`` guard."""
+        reg = build_builtin_registry()
+        result = await reg.get("stocks").handler(
+            {"operation": "sql", "sql": "DELETE FROM daily_prices"}, ctx
+        )
+        assert result.is_error
+        assert "SELECT" in result.error
+
+    @pytest.mark.asyncio
+    async def test_every_stocks_op_reachable(self, ctx, monkeypatch):
+        """PARITY GUARD: every legacy op is reachable through the composite and
+        dispatches to its original ``handle_*`` (the sql op bridges its ``sql``
+        param to the handler's ``query`` without touching the handler)."""
+        import app.lib.agent.builtin_tools as bt
+
+        for op, (handler_name, _class, _hint) in STOCKS_OPS.items():
+            spy = AsyncMock(return_value=ToolResult(output={"op": op}))
+            monkeypatch.setattr(bt, handler_name, spy)
+            # Rebuild so the composite captures the patched handler references.
+            reg2 = build_builtin_registry()
+            result = await reg2.get("stocks").handler(
+                {"operation": op, **STOCKS_VALID_INPUT[op]}, ctx
+            )
+            assert not result.is_error, f"{op} errored: {result.error}"
+            assert spy.await_count == 1, f"{op} did not reach {handler_name}"
 
 
 async def _ok_handler(inp, ctx):

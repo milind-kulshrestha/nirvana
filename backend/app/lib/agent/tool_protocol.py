@@ -71,6 +71,11 @@ class Tool:
     # execute_python, whose Tier A (READ→auto-run) vs Tier B (WRITE→Ask) split
     # depends on the script content, not the tool identity (GH #90).
     dynamic_classification: Callable[[dict], "ToolClassification"] | None = None
+    # Optional per-invocation render-hint hook. When set, the harness calls it
+    # with the tool_input to derive the *effective* render_hint, overriding the
+    # static `render_hint` above. Used by composite domain tools whose ops render
+    # differently (quote_card vs chart vs table) under one tool identity (#220).
+    dynamic_render_hint: Callable[[dict], "str | None"] | None = None
     # View resource(s) this tool mutates, e.g. ("watchlists",). The confirm-
     # resume path emits these in the action_executed event so the frontend
     # refreshes exactly the right view — no name-based heuristic (GH #22).
