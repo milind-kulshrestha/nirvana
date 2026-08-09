@@ -14,6 +14,7 @@ from app.lib.agent.builtin_tools import (
     handle_get_price_history,
     handle_get_watchlist_items,
     handle_get_portfolio_positions,
+    handle_get_portfolio,
     handle_get_etf_snapshot,
     handle_get_etf_holdings,
 )
@@ -278,3 +279,87 @@ class TestGetPortfolioPositionsEnvelope:
         result = await handle_get_portfolio_positions({}, ctx)
         assert not result.is_error
         assert result.output["positions"] == []
+
+
+class TestGetPortfolioSingleRead:
+    """#221: one get_portfolio read returns positions + summary in one wrapped
+    payload (no operation param), folding the two legacy portfolio reads."""
+
+    @pytest.mark.asyncio
+    async def test_single_read_returns_positions_and_summary(self, ctx):
+        # Multi-account portfolio: each account holds one position.
+        ind = _mock_position("A1", "Brokerage", "Individual", "AAPL")
+        roth = _mock_position("B2", "John Roth IRA", "Roth IRA", "MSFT")
+        ctx.db.query.return_value.order_by.return_value.all.return_value = [ind, roth]
+
+        with patch(
+            "app.lib.agent.builtin_tools.market_data.get_quote",
+            return_value=_envelope({"price": 155.0}),
+        ):
+            result = await handle_get_portfolio({}, ctx)
+
+        assert not result.is_error
+        # Wrapped once, as the merged portfolio read.
+        assert result.output["meta"]["symbol"] == "portfolio"
+        data = result.output["data"]
+
+        # positions: live-quoted per-position rows (from the positions handler).
+        assert len(data["positions"]) == 2
+        assert {p["account_number"] for p in data["positions"]} == {"A1", "B2"}
+        assert data["positions"][0]["live_price"] == 155.0
+
+        # accounts: the distinct account list.
+        assert {a["number"] for a in data["accounts"]} == {"A1", "B2"}
+
+        # summary: grand totals + per-account P&L (stored DB values). Each
+        # account: value 1500, cost 1400 -> pnl 100, day 5. Two accounts:
+        summary = data["summary"]
+        assert summary["total_value"] == 3000.0
+        assert summary["total_pnl"] == 200.0
+        assert summary["day_gain_loss"] == 10.0
+        assert len(summary["accounts"]) == 2
+
+    @pytest.mark.asyncio
+    async def test_resolves_account_filter_once(self, ctx):
+        """Criterion: filters resolved once, not once per legacy handler."""
+        from app.lib.agent import builtin_tools
+
+        ind = _mock_position("A1", "Brokerage", "Individual", "AAPL")
+        roth = _mock_position("B2", "John Roth IRA", "Roth IRA", "MSFT")
+        ctx.db.query.return_value.order_by.return_value.all.return_value = [ind, roth]
+
+        with (
+            patch(
+                "app.lib.agent.builtin_tools.market_data.get_quote",
+                return_value=_envelope({"price": 155.0}),
+            ),
+            patch.object(
+                builtin_tools,
+                "_resolve_account_filter",
+                wraps=builtin_tools._resolve_account_filter,
+            ) as spy,
+        ):
+            result = await handle_get_portfolio({"account_name": "roth"}, ctx)
+
+        assert spy.call_count == 1
+        data = result.output["data"]
+        # The single resolve flows to both slices: only the Roth account survives.
+        assert {p["account_number"] for p in data["positions"]} == {"B2"}
+        assert {a["account_number"] for a in data["summary"]["accounts"]} == {"B2"}
+
+    @pytest.mark.asyncio
+    async def test_empty_portfolio_message(self, ctx):
+        ctx.db.query.return_value.order_by.return_value.all.return_value = []
+        result = await handle_get_portfolio({}, ctx)
+        assert not result.is_error
+        assert result.output["positions"] == []
+        assert "Import a brokerage CSV" in result.output["message"]
+
+    @pytest.mark.asyncio
+    async def test_no_account_match_message(self, ctx):
+        roth = _mock_position("R1", "John Roth IRA", "Roth IRA", "AAPL")
+        ctx.db.query.return_value.order_by.return_value.all.return_value = [roth]
+        result = await handle_get_portfolio({"account_type": "401(k)"}, ctx)
+        assert not result.is_error
+        assert "No account matched" in result.output["message"]
+        assert result.output["available_accounts"][0]["number"] == "R1"

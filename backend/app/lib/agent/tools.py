@@ -534,30 +534,8 @@ TOOL_DEFINITIONS = [
         },
     },
     {
-        "name": "get_portfolio_positions",
-        "description": "Get all portfolio positions with live values and account breakdown. Returns positions imported from brokerage CSV exports. Filter by account number, name, or type — name/type are fuzzy-matched, so loose phrasing like 'my Roth IRA' or 'brokerage' works.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "account_number": {
-                    "type": "string",
-                    "description": "Optional: filter to a specific account number (full or last-4 digits)",
-                },
-                "account_name": {
-                    "type": "string",
-                    "description": "Optional: account name or natural-language reference (e.g. 'Roth IRA', 'my brokerage', 'retirement'). Fuzzy matched.",
-                },
-                "account_type": {
-                    "type": "string",
-                    "description": "Optional: account type, e.g. 'Roth IRA', 'Traditional IRA', '401(k)', 'Individual'.",
-                },
-            },
-            "required": [],
-        },
-    },
-    {
-        "name": "get_portfolio_summary",
-        "description": "Get portfolio summary: total value, day P&L, total P&L, broken down by account. Optionally filter to specific account(s) by number, name, or type (name/type fuzzy-matched).",
+        "name": "get_portfolio",
+        "description": "Read the portfolio: live-valued positions AND the account summary (total value, day P&L, total P&L, per-account breakdown) in one call. Use this for any 'how's my portfolio / what do I hold / what are my totals' question. Optionally filter to specific account(s) by number, name, or type — name/type are fuzzy-matched, so loose phrasing like 'my Roth IRA' or 'brokerage' works.",
         "input_schema": {
             "type": "object",
             "properties": {
