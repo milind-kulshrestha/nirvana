@@ -25,6 +25,7 @@ import json
 import logging
 import threading
 from dataclasses import dataclass
+from dataclasses import field as dc_field
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +40,12 @@ from app.lib.files.base import (
     slug_path,
     validate_slug,
 )
-from app.lib.files.research import validate_metric_item
+from app.lib.files.research import (
+    CONVICTIONS,
+    Research,
+    list_research,
+    validate_metric_item,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +92,10 @@ class View:
     schema_version: int
     path: Path
     raw: dict[str, Any]
+    # Unified notes (#222): research folded into views — additive, all optional.
+    tags: list[str] = dc_field(default_factory=list)
+    conviction: str | None = None
+    artifacts: list[dict[str, Any]] = dc_field(default_factory=list)
     workflow: dict[str, Any] | None = None
     # Outcome of the most recent workflow run ({run_id, status, completed_at}),
     # stamped by views_runner so /workflows and the config page show a last-run
@@ -100,6 +110,9 @@ class View:
             "name": self.title,
             "description": self.description,
             "subjects": list(self.subjects),
+            "tags": list(self.tags),
+            "conviction": self.conviction,
+            "artifacts": [dict(a) for a in self.artifacts],
             "blocks": [dict(b) for b in self.blocks],
             "schema_version": self.schema_version,
             "workflow": dict(self.workflow) if self.workflow else None,
@@ -460,6 +473,25 @@ def _validate_payload(slug: str, data: Any) -> dict[str, Any]:
     if not isinstance(subjects, list) or not all(isinstance(s, str) for s in subjects):
         raise FrontmatterError(f"view '{slug}': 'subjects' must be a list of strings")
 
+    # Unified notes (#222): validate the additive research fields as research does.
+    conviction = data.get("conviction")
+    if conviction is not None and conviction not in CONVICTIONS:
+        raise FrontmatterError(
+            f"view '{slug}': conviction must be one of {CONVICTIONS}, got {conviction!r}"
+        )
+
+    tags = data.get("tags", []) or []
+    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        raise FrontmatterError(f"view '{slug}': tags must be a list of strings")
+
+    artifacts = data.get("artifacts", []) or []
+    if not isinstance(artifacts, list) or not all(
+        isinstance(a, dict) and isinstance(a.get("name"), str) for a in artifacts
+    ):
+        raise FrontmatterError(
+            f"view '{slug}': artifacts must be a list of {{name, render_hint}}"
+        )
+
     blocks = data.get("blocks", [])
     if not isinstance(blocks, list):
         raise FrontmatterError(f"view '{slug}': 'blocks' must be a list")
@@ -471,6 +503,35 @@ def _validate_payload(slug: str, data: Any) -> dict[str, Any]:
         _validate_workflow(slug, workflow)
 
     return data
+
+
+def research_to_view(research: Research) -> dict[str, Any]:
+    """Compose a legacy research doc onto the unified view schema (#222).
+
+    Pure, no I/O. Used by dual-read (legacy ``.md`` → composed note) and, later,
+    the ``save`` op's ``template:"research"`` path — one function, both callers.
+    An empty ``body``/``metrics`` yields no ``markdown``/``metric_grid`` block
+    (both reject empty per ``_validate_block``), so a sparse doc still composes
+    to a valid payload.
+    """
+    blocks: list[dict[str, Any]] = []
+    if research.body and research.body.strip():
+        blocks.append({"kind": "markdown", "content": research.body})
+    if research.metrics:
+        blocks.append(
+            {"kind": "metric_grid", "items": [dict(m) for m in research.metrics]}
+        )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        # research.slug is already symbol_to_slug(symbol), enforced on save.
+        "slug": research.slug,
+        "title": research.name or research.symbol,
+        "subjects": [research.symbol],
+        "tags": list(research.tags),
+        "conviction": research.conviction,
+        "artifacts": [dict(a) for a in research.artifacts],
+        "blocks": blocks,
+    }
 
 
 def collect_bindings(view: View) -> list[dict[str, Any]]:
@@ -498,6 +559,9 @@ def _build(slug: str, path: Path, data: dict[str, Any]) -> View:
         title=str(data["title"]),
         description=data.get("description"),
         subjects=list(data.get("subjects", []) or []),
+        tags=list(data.get("tags", []) or []),
+        conviction=data.get("conviction"),
+        artifacts=[dict(a) for a in data.get("artifacts", []) or []],
         blocks=[dict(b) for b in data.get("blocks", [])],
         schema_version=int(data.get("schema_version", SCHEMA_VERSION)),
         path=path,
@@ -514,7 +578,13 @@ def _build(slug: str, path: Path, data: dict[str, Any]) -> View:
 _cache_lock = threading.RLock()
 _cache: dict[str, View] = {}
 _cache_loaded = False
-_cache_fingerprint: tuple[float, int] = (0.0, 0)
+_cache_fingerprint: tuple = (0.0, 0)
+
+
+def _combined_fingerprint() -> tuple[tuple[float, int], tuple[float, int]]:
+    """Fingerprint spans BOTH views/ and research/ (#222): a legacy ``.md`` edit
+    must invalidate the dual-read cache, not just a ``views/*.json`` change."""
+    return (dir_fingerprint(kind_root(_KIND)), dir_fingerprint(kind_root("research")))
 
 
 def _migrate_legacy_schedule(data: dict[str, Any]) -> None:
@@ -548,13 +618,26 @@ def _scan_disk() -> dict[str, View]:
             logger.warning("skipping malformed view '%s': %s", slug, exc)
             continue
         found[slug] = _build(slug, entry, data)
+
+    # Dual-read (#222): legacy research/*.md surface as composed notes. A .json
+    # view of the same slug is canonical, so only fill slugs not already found.
+    for doc in list_research():
+        if doc.slug in found:
+            continue
+        try:
+            composed = research_to_view(doc)
+            _validate_payload(doc.slug, composed)
+        except FrontmatterError as exc:
+            logger.warning("skipping legacy note '%s': %s", doc.slug, exc)
+            continue
+        found[doc.slug] = _build(doc.slug, doc.path, composed)
     return found
 
 
 def _ensure_loaded() -> None:
     global _cache_loaded, _cache_fingerprint
     with _cache_lock:
-        current = dir_fingerprint(kind_root(_KIND))
+        current = _combined_fingerprint()
         if _cache_loaded and current == _cache_fingerprint:
             return
         _cache.clear()
@@ -588,7 +671,7 @@ def _invalidate(slug: str | None) -> None:
             _cache.pop(slug, None)
         # The write changed mtime/count; adopt the new fingerprint so the next
         # _ensure_loaded sees a match and skips the full rescan.
-        _cache_fingerprint = dir_fingerprint(kind_root(_KIND))
+        _cache_fingerprint = _combined_fingerprint()
 
 
 register_cache_invalidator(_KIND, _invalidate)
@@ -614,6 +697,38 @@ def get_view(slug: str) -> View | None:
         return _cache.get(slug)
 
 
+def search_views(
+    query: str = "",
+    *,
+    subjects: list[str] | None = None,
+    tags: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Search notes (#222). ``query`` is a case-insensitive substring over
+    ``title`` + ``subjects`` + ``tags``; ``subjects``/``tags`` are
+    case-insensitive exact membership filters (OR within a param). All
+    conditions are AND'd; an empty query with no filters returns every note.
+    Returns ``summary()`` dicts (no ``blocks``), sorted by title.
+
+    # ponytail: linear scan of the in-memory cache; add an index if it outgrows memory.
+    """
+    q = query.strip().lower()
+    want_subjects = {s.lower() for s in (subjects or [])}
+    want_tags = {t.lower() for t in (tags or [])}
+
+    results: list[dict[str, Any]] = []
+    for v in list_views():
+        hay_subjects = [s.lower() for s in v.subjects]
+        hay_tags = [t.lower() for t in v.tags]
+        if q and not any(q in h for h in (v.title.lower(), *hay_subjects, *hay_tags)):
+            continue
+        if want_subjects and want_subjects.isdisjoint(hay_subjects):
+            continue
+        if want_tags and want_tags.isdisjoint(hay_tags):
+            continue
+        results.append(v.summary())
+    return results
+
+
 def load_strict(slug: str) -> View:
     """Read fresh from disk, bypassing the cache, raising on error."""
     path = slug_path(_KIND, slug)
@@ -624,12 +739,23 @@ def load_strict(slug: str) -> View:
     return _build(slug, path, data)
 
 
+def _supersede_legacy_note(slug: str) -> None:
+    """Migrate-on-write (#222): a saved view supersedes any same-slug legacy
+    ``research/<slug>.md``. Unconditional — no "is this legacy?" bookkeeping, so
+    the first save of a dual-read note naturally drops its ``.md``."""
+    legacy = slug_path("research", slug)
+    if legacy.exists():
+        legacy.unlink()
+        invalidate_caches("research", slug)
+
+
 def save_view(slug: str, data: dict[str, Any]) -> View:
     """Validate and write a view .json, then refresh the cache."""
     validate_slug(slug)
     _validate_payload(slug, data)
     path = slug_path(_KIND, slug)
     path.write_text(json.dumps(data, indent=2, sort_keys=False))
+    _supersede_legacy_note(slug)
     invalidate_caches(_KIND, slug)
     return _build(slug, path, data)
 
