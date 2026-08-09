@@ -145,7 +145,7 @@ class TestBuiltinToolsHaveMetadata:
 
         reg = build_builtin_registry()
         expected = {
-            "get_portfolio_positions": "table",
+            "get_portfolio": "table",  # merged single read (#221)
             "watchlist": "table",  # composite renders items as a table
         }
         for name, hint in expected.items():
@@ -161,6 +161,19 @@ class TestBuiltinToolsHaveMetadata:
         assert stocks.dynamic_render_hint({"operation": "metrics"}) is None
         # An unhinted tool must stay None.
         assert reg.get("get_user_memory").render_hint is None
+
+    def test_portfolio_folds_to_single_read(self):
+        """#221: the two legacy portfolio reads collapse into one get_portfolio
+        READ tool; the legacy names are no longer registered."""
+        from app.lib.agent.builtin_tools import build_builtin_registry
+        from app.lib.agent.tool_protocol import ToolClassification
+
+        reg = build_builtin_registry()
+        portfolio = reg.get("get_portfolio")
+        assert portfolio is not None
+        assert portfolio.classification == ToolClassification.READ
+        assert reg.get("get_portfolio_positions") is None
+        assert reg.get("get_portfolio_summary") is None
 
 
 class TestToolAffectedResources:

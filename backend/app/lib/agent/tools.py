@@ -578,6 +578,28 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "get_portfolio",
+        "description": "Read the portfolio: live-valued positions AND the account summary (total value, day P&L, total P&L, per-account breakdown) in one call. Use this for any 'how's my portfolio / what do I hold / what are my totals' question. Optionally filter to specific account(s) by number, name, or type — name/type are fuzzy-matched, so loose phrasing like 'my Roth IRA' or 'brokerage' works.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "account_number": {
+                    "type": "string",
+                    "description": "Optional: filter to a specific account number (full or last-4 digits)",
+                },
+                "account_name": {
+                    "type": "string",
+                    "description": "Optional: account name or natural-language reference (e.g. 'Roth IRA', 'my brokerage', 'retirement'). Fuzzy matched.",
+                },
+                "account_type": {
+                    "type": "string",
+                    "description": "Optional: account type, e.g. 'Roth IRA', 'Traditional IRA', '401(k)', 'Individual'.",
+                },
+            },
+            "required": [],
+        },
+    },
+    {
         "name": "web_search",
         "description": (
             "Search the web for current information using Exa. Great for financial news, "

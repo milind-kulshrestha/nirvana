@@ -689,28 +689,12 @@ def _resolve_account_filter(input: dict, rows):
     return [r for r in rows if r.account_number in matched_numbers], accounts, None
 
 
-async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolResult:
-    """Return portfolio positions with live quotes."""
-    from app.models.portfolio_position import PortfolioPosition
+def _positions_from_rows(rows) -> list[dict]:
+    """Build per-position rows, attaching live quotes to tradeable holdings.
 
-    all_rows = (
-        ctx.db.query(PortfolioPosition)
-        .order_by(PortfolioPosition.account_number, PortfolioPosition.symbol)
-        .all()
-    )
-
-    if not all_rows:
-        return ToolResult(
-            output={
-                "positions": [],
-                "message": "No portfolio positions found. Import a brokerage CSV first.",
-            }
-        )
-
-    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
-    if no_match:
-        return ToolResult(output=no_match)
-
+    Shared by ``handle_get_portfolio_positions`` and the merged
+    ``handle_get_portfolio`` read — the live-quote math lives here once.
+    """
     positions = []
     for r in rows:
         pos = {
@@ -748,39 +732,13 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
             else:
                 pos["live_price"] = None
         positions.append(pos)
-
-    data = {
-        "accounts": _distinct_accounts(rows),
-        "positions": positions,
-        "count": len(positions),
-    }
-    return ToolResult(
-        output=wrap_market_result(
-            data=data,
-            symbol="portfolio",
-            source="yfinance",
-            ttl_seconds=_QUOTE_TTL_SECONDS,
-        )
-    )
+    return positions
 
 
-async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolResult:
-    """Return portfolio summary with totals by account."""
-    from app.models.portfolio_position import PortfolioPosition
-
-    all_rows = ctx.db.query(PortfolioPosition).all()
-    if not all_rows:
-        return ToolResult(
-            output={
-                "message": "No portfolio positions found. Import a brokerage CSV first."
-            }
-        )
-
-    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
-    if no_match:
-        return ToolResult(output=no_match)
-
-    # Group by account
+def _summary_from_rows(rows) -> dict:
+    """Compute grand totals + per-account P&L from stored DB values (no live
+    quotes). Shared by ``handle_get_portfolio_summary`` and the merged read.
+    """
     by_account = {}
     for r in rows:
         acct = by_account.setdefault(
@@ -827,14 +785,102 @@ async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolRes
     grand_pnl = grand_value - grand_cost
     grand_pnl_pct = (grand_pnl / grand_cost * 100) if grand_cost else 0
 
+    return {
+        "total_value": round(grand_value, 2),
+        "total_pnl": round(grand_pnl, 2),
+        "total_pnl_pct": round(grand_pnl_pct, 2),
+        "day_gain_loss": round(grand_day, 2),
+        "accounts": summary_accounts,
+    }
+
+
+def _portfolio_rows(ctx: ToolContext):
+    """Fetch all portfolio positions, ordered by account then symbol."""
+    from app.models.portfolio_position import PortfolioPosition
+
+    return (
+        ctx.db.query(PortfolioPosition)
+        .order_by(PortfolioPosition.account_number, PortfolioPosition.symbol)
+        .all()
+    )
+
+
+_EMPTY_PORTFOLIO = {
+    "positions": [],
+    "message": "No portfolio positions found. Import a brokerage CSV first.",
+}
+
+
+async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolResult:
+    """Return portfolio positions with live quotes (internal helper: the merged
+    ``get_portfolio`` read is the registered surface — see #221)."""
+    all_rows = _portfolio_rows(ctx)
+    if not all_rows:
+        return ToolResult(output=dict(_EMPTY_PORTFOLIO))
+
+    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
+    if no_match:
+        return ToolResult(output=no_match)
+
+    positions = _positions_from_rows(rows)
+    data = {
+        "accounts": _distinct_accounts(rows),
+        "positions": positions,
+        "count": len(positions),
+    }
     return ToolResult(
-        output={
-            "total_value": round(grand_value, 2),
-            "total_pnl": round(grand_pnl, 2),
-            "total_pnl_pct": round(grand_pnl_pct, 2),
-            "day_gain_loss": round(grand_day, 2),
-            "accounts": summary_accounts,
-        }
+        output=wrap_market_result(
+            data=data,
+            symbol="portfolio",
+            source="yfinance",
+            ttl_seconds=_QUOTE_TTL_SECONDS,
+        )
+    )
+
+
+async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolResult:
+    """Return portfolio summary with totals by account (internal helper: the
+    merged ``get_portfolio`` read is the registered surface — see #221)."""
+    all_rows = _portfolio_rows(ctx)
+    if not all_rows:
+        return ToolResult(
+            output={
+                "message": "No portfolio positions found. Import a brokerage CSV first."
+            }
+        )
+
+    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
+    if no_match:
+        return ToolResult(output=no_match)
+
+    return ToolResult(output=_summary_from_rows(rows))
+
+
+async def handle_get_portfolio(input: dict, ctx: ToolContext) -> ToolResult:
+    """Single portfolio read: live-quoted positions AND account summary in one
+    wrapped payload (#221). Folds the two legacy reads — filters resolve once,
+    the merged payload wraps once.
+    """
+    all_rows = _portfolio_rows(ctx)
+    if not all_rows:
+        return ToolResult(output=dict(_EMPTY_PORTFOLIO))
+
+    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
+    if no_match:
+        return ToolResult(output=no_match)
+
+    data = {
+        "accounts": _distinct_accounts(rows),
+        "positions": _positions_from_rows(rows),
+        "summary": _summary_from_rows(rows),
+    }
+    return ToolResult(
+        output=wrap_market_result(
+            data=data,
+            symbol="portfolio",
+            source="yfinance",
+            ttl_seconds=_QUOTE_TTL_SECONDS,
+        )
     )
 
 
@@ -1299,7 +1345,7 @@ async def handle_record_signals(input: dict, ctx: ToolContext) -> ToolResult:
 RENDER_HINTS = {
     # get_quote/get_price_history/query_market_data now render per-op inside the
     # `stocks` composite (quote_card/chart/table via dynamic_render_hint, #220).
-    "get_portfolio_positions": "table",
+    "get_portfolio": "table",
     "search_prediction_markets": "table",
     "get_prediction_market": "table",
     "scan_prediction_arbitrage": "table",
@@ -1563,18 +1609,11 @@ def build_builtin_registry() -> ToolRegistry:
             "Removing {symbol} from ETF dashboard",
         ),
         (
-            "get_portfolio_positions",
-            handle_get_portfolio_positions,
+            "get_portfolio",
+            handle_get_portfolio,
             ToolClassification.READ,
-            "Portfolio Positions",
-            "Loading portfolio positions",
-        ),
-        (
-            "get_portfolio_summary",
-            handle_get_portfolio_summary,
-            ToolClassification.READ,
-            "Portfolio Summary",
-            "Calculating portfolio summary",
+            "Portfolio",
+            "Loading portfolio",
         ),
         (
             "web_search",
