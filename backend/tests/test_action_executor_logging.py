@@ -211,23 +211,29 @@ class TestActionExecutorRejectionLogging:
 
 
 class TestArtifactToolActions:
-    def test_confirmed_save_research_lands_on_disk(self, db, tmp_path, monkeypatch):
-        """A pending save_research executes through the generic tool path."""
+    def test_confirmed_workspace_research_save_lands_on_disk(
+        self, db, tmp_path, monkeypatch
+    ):
+        """A pending workspace save (template=research) executes through the
+        generic tool path and composes a view on disk (#223)."""
         monkeypatch.setenv("HOME", str(tmp_path))
-        from app.lib.files import base, research
+        from app.lib.files import base, research, views
 
         monkeypatch.setattr(base, "NIRVANA_ROOT", tmp_path / ".nirvana")
         (tmp_path / ".nirvana").mkdir()
-        research._cache.clear()
-        research._cache_loaded = False
-        research._cache_fingerprint = (0.0, 0)
+        for mod in (research, views):
+            mod._cache.clear()
+            mod._cache_loaded = False
+            mod._cache_fingerprint = (0.0, 0)
 
         action = PendingAction(
             user_id=1,
             conversation_id=1,
-            action_type="save_research",
+            action_type="workspace",
             action_payload={
                 "tool_input": {
+                    "operation": "save",
+                    "template": "research",
                     "symbol": "AAPL",
                     "conviction": "high",
                     "body": "## Thesis\nCompounding.",
@@ -243,6 +249,6 @@ class TestArtifactToolActions:
         result = asyncio.run(executor.execute(action.id))
 
         assert result.get("success") is True
-        doc = research.get_research_by_symbol("AAPL")
-        assert doc is not None
-        assert doc.conviction == "high"
+        view = views.get_view("aapl")
+        assert view is not None
+        assert view.conviction == "high"

@@ -275,7 +275,9 @@ def test_etf_write_tools_classified():
 
 
 # ---------------------------------------------------------------------------
-# Artifact tools: save_research / get_research / save_view / get_view
+# workspace composite: on-disk save/get/search over the unified note store
+# (#223). Registration + per-op classification live in test_register_domain.py
+# (TestWorkspaceComposite); these cover the storage behavior end to end.
 # ---------------------------------------------------------------------------
 
 
@@ -299,27 +301,18 @@ def nirvana_home(tmp_path, monkeypatch):
     yield tmp_path
 
 
-def test_artifact_tools_in_registry():
-    reg = build_builtin_registry()
-    for name in ("save_research", "get_research", "save_view", "get_view"):
-        assert reg.get(name) is not None, f"Missing tool: {name}"
-
-
-def test_artifact_tools_classified():
-    reg = build_builtin_registry()
-    assert reg.get("save_research").classification == ToolClassification.WRITE
-    assert reg.get("save_view").classification == ToolClassification.WRITE
-    assert reg.get("get_research").classification == ToolClassification.READ
-    assert reg.get("get_view").classification == ToolClassification.READ
-
-
 @pytest.mark.asyncio
-async def test_save_research_writes_doc_and_sets_last_updated(ctx, nirvana_home):
+async def test_workspace_save_research_composes_view(ctx, nirvana_home):
+    """save + template="research" composes the flat params onto the unified view
+    schema and writes views/<slug>.json — no .md (D1: one note kind, #223)."""
     from app.lib.files import research as research_lib
+    from app.lib.files import views as views_lib
 
     reg = build_builtin_registry()
-    result = await reg.get("save_research").handler(
+    result = await reg.get("workspace").handler(
         {
+            "operation": "save",
+            "template": "research",
             "symbol": "AAPL",
             "name": "Apple Inc.",
             "conviction": "high",
@@ -332,17 +325,26 @@ async def test_save_research_writes_doc_and_sets_last_updated(ctx, nirvana_home)
 
     assert not result.is_error
     assert result.output["slug"] == "aapl"
-    doc = research_lib.get_research_by_symbol("AAPL")
-    assert doc is not None
-    assert doc.last_updated  # set automatically by the tool
-    assert "Services flywheel" in doc.body
+    view = views_lib.get_view("aapl")
+    assert view is not None
+    assert view.title == "Apple Inc."
+    assert view.subjects == ["AAPL"]
+    assert view.conviction == "high"
+    assert [b["kind"] for b in view.blocks] == ["markdown", "metric_grid"]
+    assert "Services flywheel" in view.blocks[0]["content"]
+    # One kind only: the compose path never writes a legacy .md.
+    assert research_lib.get_research_by_symbol("AAPL") is None
 
 
 @pytest.mark.asyncio
-async def test_save_research_attaches_exec_artifacts(ctx, nirvana_home, monkeypatch):
-    """artifacts=[filename] pins exec-workspace files into the doc (issue #92)."""
+async def test_workspace_save_research_pins_exec_artifacts(
+    ctx, nirvana_home, monkeypatch
+):
+    """artifacts=[filename] pins exec-workspace files into the note and carries
+    the manifest into the saved view (issue #92 preserved through the fold)."""
     import app.lib.agent.code_execution as ce
     from app.lib.files import research as research_lib
+    from app.lib.files import views as views_lib
 
     exec_root = nirvana_home / "exec"
     monkeypatch.setattr(ce, "_EXEC_ROOT", exec_root)
@@ -351,15 +353,21 @@ async def test_save_research_attaches_exec_artifacts(ctx, nirvana_home, monkeypa
     (ws / "chart.png").write_bytes(b"\x89PNGchart")
 
     reg = build_builtin_registry()
-    result = await reg.get("save_research").handler(
-        {"symbol": "AAPL", "body": "## Thesis\n", "artifacts": ["chart.png"]},
+    result = await reg.get("workspace").handler(
+        {
+            "operation": "save",
+            "template": "research",
+            "symbol": "AAPL",
+            "body": "## Thesis\n",
+            "artifacts": ["chart.png"],
+        },
         ctx,
     )
 
     assert not result.is_error
-    doc = research_lib.get_research_by_symbol("AAPL")
-    assert doc.artifacts == [{"name": "chart.png", "render_hint": "image"}]
-    # Bytes persisted durably, independent of the ephemeral exec workspace.
+    view = views_lib.get_view("aapl")
+    assert view.artifacts == [{"name": "chart.png", "render_hint": "image"}]
+    # Bytes persisted durably in the research asset store, served by slug.
     assert (
         research_lib.resolve_research_asset("aapl", "chart.png").read_bytes()
         == b"\x89PNGchart"
@@ -367,10 +375,19 @@ async def test_save_research_attaches_exec_artifacts(ctx, nirvana_home, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_save_research_validation_error_reaches_model(ctx, nirvana_home):
+async def test_workspace_save_research_validation_error(ctx, nirvana_home):
+    """A bad conviction still errors through the composed-view save path (view
+    validation shares the research CONVICTIONS set)."""
     reg = build_builtin_registry()
-    result = await reg.get("save_research").handler(
-        {"symbol": "AAPL", "conviction": "yolo", "body": "x"}, ctx
+    result = await reg.get("workspace").handler(
+        {
+            "operation": "save",
+            "template": "research",
+            "symbol": "AAPL",
+            "conviction": "yolo",
+            "body": "x",
+        },
+        ctx,
     )
 
     assert result.is_error
@@ -378,7 +395,9 @@ async def test_save_research_validation_error_reaches_model(ctx, nirvana_home):
 
 
 @pytest.mark.asyncio
-async def test_get_research_single_and_missing(ctx, nirvana_home):
+async def test_workspace_get_reads_legacy_research_via_dual_read(ctx, nirvana_home):
+    """A legacy research/*.md is readable through get by slug — dual-read folds
+    it into the unified surface (#222), so get covers the old get_research."""
     from app.lib.files import research as research_lib
 
     research_lib.save_research(
@@ -386,28 +405,63 @@ async def test_get_research_single_and_missing(ctx, nirvana_home):
     )
     reg = build_builtin_registry()
 
-    found = await reg.get("get_research").handler({"symbol": "AAPL"}, ctx)
+    found = await reg.get("workspace").handler(
+        {"operation": "get", "slug": "aapl"}, ctx
+    )
     assert not found.is_error
     assert found.output["conviction"] == "high"
+    assert "Good." in found.output["blocks"][0]["content"]
 
-    missing = await reg.get("get_research").handler({"symbol": "ZZZZ"}, ctx)
+    missing = await reg.get("workspace").handler(
+        {"operation": "get", "slug": "zzzz"}, ctx
+    )
     assert not missing.is_error
     assert missing.output["found"] is False
 
 
 @pytest.mark.asyncio
-async def test_get_research_without_symbol_lists_summaries(ctx, nirvana_home):
+async def test_workspace_get_lists_all_notes(ctx, nirvana_home):
+    """get with no slug lists every note, including legacy research folded in."""
     from app.lib.files import research as research_lib
 
     research_lib.save_research("aapl", {"symbol": "AAPL"}, "a")
     research_lib.save_research("msft", {"symbol": "MSFT"}, "b")
     reg = build_builtin_registry()
 
-    result = await reg.get("get_research").handler({}, ctx)
+    result = await reg.get("workspace").handler({"operation": "get"}, ctx)
 
     assert not result.is_error
-    symbols = [r["symbol"] for r in result.output["research"]]
-    assert symbols == ["AAPL", "MSFT"]
+    assert [v["slug"] for v in result.output["views"]] == ["aapl", "msft"]
+
+
+@pytest.mark.asyncio
+async def test_workspace_search_filters_by_subject_tag_and_query(ctx, nirvana_home):
+    """search delegates to search_views: query substring over title/subjects/tags
+    plus subjects/tags membership filters (#222/#223)."""
+    from app.lib.files import research as research_lib
+
+    research_lib.save_research(
+        "aapl", {"symbol": "AAPL", "name": "Apple", "tags": ["mega-cap"]}, "a"
+    )
+    research_lib.save_research(
+        "xom", {"symbol": "XOM", "name": "Exxon", "tags": ["energy"]}, "b"
+    )
+    reg = build_builtin_registry()
+
+    async def search(**kw):
+        return await reg.get("workspace").handler({"operation": "search", **kw}, ctx)
+
+    by_subject = await search(subjects=["AAPL"])
+    assert [n["slug"] for n in by_subject.output["notes"]] == ["aapl"]
+
+    by_tag = await search(tags=["energy"])
+    assert [n["slug"] for n in by_tag.output["notes"]] == ["xom"]
+
+    by_title = await search(query="exxon")
+    assert [n["slug"] for n in by_title.output["notes"]] == ["xom"]
+
+    all_notes = await search()
+    assert {n["slug"] for n in all_notes.output["notes"]} == {"aapl", "xom"}
 
 
 VIEW = {
@@ -421,11 +475,13 @@ VIEW = {
 
 
 @pytest.mark.asyncio
-async def test_save_view_round_trip(ctx, nirvana_home):
+async def test_workspace_save_view_round_trip(ctx, nirvana_home):
     from app.lib.files import views as views_lib
 
     reg = build_builtin_registry()
-    result = await reg.get("save_view").handler({"slug": "semis", "view": VIEW}, ctx)
+    result = await reg.get("workspace").handler(
+        {"operation": "save", "slug": "semis", "view": VIEW}, ctx
+    )
 
     assert not result.is_error
     assert result.output["slug"] == "semis"
@@ -434,11 +490,13 @@ async def test_save_view_round_trip(ctx, nirvana_home):
 
 
 @pytest.mark.asyncio
-async def test_save_view_validation_error_verbatim(ctx, nirvana_home):
+async def test_workspace_save_view_validation_error_verbatim(ctx, nirvana_home):
     reg = build_builtin_registry()
     bad = dict(VIEW, blocks=[{"kind": "hologram"}])
 
-    result = await reg.get("save_view").handler({"slug": "bad", "view": bad}, ctx)
+    result = await reg.get("workspace").handler(
+        {"operation": "save", "slug": "bad", "view": bad}, ctx
+    )
 
     assert result.is_error
     assert "hologram" in result.error
@@ -481,8 +539,8 @@ async def test_save_view_snapshots_authoring_persona_into_unset_workflow(nirvana
 
     reg = build_builtin_registry()
     view = dict(VIEW, workflow={"prompt": "Weekly macro."})
-    result = await reg.get("save_view").handler(
-        {"slug": "macro", "view": view}, _persona_ctx()
+    result = await reg.get("workspace").handler(
+        {"operation": "save", "slug": "macro", "view": view}, _persona_ctx()
     )
 
     assert not result.is_error
@@ -504,7 +562,9 @@ async def test_save_view_snapshot_does_not_override_explicit_fields(nirvana_home
         VIEW,
         workflow={"prompt": "Weekly macro.", "agent_slug": "value-hunter"},
     )
-    await reg.get("save_view").handler({"slug": "macro", "view": view}, _persona_ctx())
+    await reg.get("workspace").handler(
+        {"operation": "save", "slug": "macro", "view": view}, _persona_ctx()
+    )
 
     wf = views_lib.get_view("macro").workflow
     assert wf["agent_slug"] == "value-hunter"  # explicit, not overwritten
@@ -517,28 +577,30 @@ async def test_save_view_without_workflow_skips_snapshot(nirvana_home):
     from app.lib.files import views as views_lib
 
     reg = build_builtin_registry()
-    result = await reg.get("save_view").handler(
-        {"slug": "semis", "view": VIEW}, _persona_ctx()
+    result = await reg.get("workspace").handler(
+        {"operation": "save", "slug": "semis", "view": VIEW}, _persona_ctx()
     )
     assert not result.is_error
     assert views_lib.get_view("semis").workflow is None
 
 
 @pytest.mark.asyncio
-async def test_get_view_single_and_list(ctx, nirvana_home):
+async def test_workspace_get_view_single_and_list(ctx, nirvana_home):
     from app.lib.files import views as views_lib
 
     views_lib.save_view("semis", VIEW)
     reg = build_builtin_registry()
 
-    one = await reg.get("get_view").handler({"slug": "semis"}, ctx)
+    one = await reg.get("workspace").handler({"operation": "get", "slug": "semis"}, ctx)
     assert not one.is_error
     assert len(one.output["blocks"]) == 2
 
-    listing = await reg.get("get_view").handler({}, ctx)
+    listing = await reg.get("workspace").handler({"operation": "get"}, ctx)
     assert not listing.is_error
     assert [v["slug"] for v in listing.output["views"]] == ["semis"]
 
-    missing = await reg.get("get_view").handler({"slug": "nope"}, ctx)
+    missing = await reg.get("workspace").handler(
+        {"operation": "get", "slug": "nope"}, ctx
+    )
     assert not missing.is_error
     assert missing.output["found"] is False

@@ -25,10 +25,11 @@ AGENT_SLUG = "daily-briefing"
 TURN_TIMEOUT_SECONDS = 600
 
 # Headless Ask never blocks — it creates a PendingAction and the turn moves on,
-# i.e. an un-allowed save_view would silently never save. The allow-list is
+# i.e. an un-allowed save would silently never persist. The allow-list is
 # mandatory, not defensive. Deny beats allow, so the user's own deny rules and
-# this lockdown both survive the merge.
-RUN_ALLOW = ("save_view", "record_signals", "get_news_items", "get_signal_history")
+# this lockdown both survive the merge. save_view folded into the workspace
+# composite (#223), so the composite itself is allowed here.
+RUN_ALLOW = ("workspace", "record_signals", "get_news_items", "get_signal_history")
 RUN_DENY = (
     "execute_python",
     "run_script",
@@ -196,7 +197,8 @@ def run_daily_briefing(
         prompt = (
             f"Generate today's daily briefing for {run_date.strftime('%A, %B %d, %Y')}. "
             "Follow your pipeline contract: SENSE, SCORE, history, WRITE, CHECK, "
-            f"LOG with record_signals, then save_view with slug '{VIEW_SLUG}'."
+            f"LOG with record_signals, then save it with workspace (operation "
+            f"'save') at slug '{VIEW_SLUG}'."
         )
         db.add(Message(conversation_id=conversation.id, role="user", content=prompt))
         db.commit()

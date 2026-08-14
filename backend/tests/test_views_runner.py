@@ -258,6 +258,26 @@ def test_merged_permissions_defaults(no_user_perms):
     assert set(no_user_perms.RUN_DENY) <= set(perms["deny"])
 
 
+def test_run_allow_folds_note_tools_into_workspace():
+    """save_view/save_research folded into the workspace composite (#223): the
+    composite is the allowed headless save surface; the legacy names are gone."""
+    import app.lib.views_runner as runner
+
+    assert "workspace" in runner.RUN_ALLOW
+    assert "save_view" not in runner.RUN_ALLOW
+    assert "save_research" not in runner.RUN_ALLOW
+
+
+def test_earnings_workflow_prompt_directs_workspace_save():
+    """The synthetic earnings-summary prompt instructs the headless agent via the
+    workspace save op, not the removed save_view tool (#223)."""
+    from app.lib.views_runner import _earnings_summary_workflow
+
+    prompt = _earnings_summary_workflow("AAPL", "2026-08-11", "earnings-aapl")["prompt"]
+    assert "workspace" in prompt
+    assert "save_view" not in prompt
+
+
 def test_workflow_allow_lifts_runner_default_deny(no_user_perms):
     """A workflow speaks with user authority: its allow lifts a runner-default
     deny so the run can, e.g., run_script."""

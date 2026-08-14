@@ -191,8 +191,9 @@ class TestToolAffectedResources:
             "watchlist": ("watchlists",),
             "add_etf_symbol": ("etf",),
             "remove_etf_symbol": ("etf",),
-            "save_research": ("research",),
-            "save_view": ("views",),
+            # save_research/save_view folded into the workspace composite, which
+            # declares both surfaces at the tool level (#223).
+            "workspace": ("views", "research"),
         }
         for name, resources in expected.items():
             assert reg.get(name).affects_resources == resources, (
@@ -204,7 +205,9 @@ class TestToolAffectedResources:
 
         # The watchlist composite confirms under action_type="watchlist".
         assert resources_for_tool("watchlist") == ["watchlists"]
-        assert resources_for_tool("save_research") == ["research"]
+        # A workspace save supersedes a same-slug legacy .md, so it refreshes
+        # both the views and research surfaces (#223).
+        assert resources_for_tool("workspace") == ["views", "research"]
         # An unmapped / non-mutating tool yields no resources (caller refreshes
         # nothing rather than a bogus resource name).
         assert resources_for_tool("get_quote") == []
