@@ -294,6 +294,42 @@ async def test_stream_surfaces_error_on_empty_completion():
     assert "done" not in types, f"starved turn must not masquerade as a done: {events}"
 
 
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_finish_length_prose():
+    """A truncated prose response (finish_reason=length) must not masquerade as done.
+
+    Regression for #230 / C117: the provider hit the output cap and returned
+    finish_reason=length mid-answer, but the harness emitted an ordinary ``done``
+    and the truncated text was persisted as complete. A non-success terminal
+    finish reason must fail closed — a typed ``incomplete`` event, never ``done``.
+    """
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="Here is the first half of a long ")
+            yield _make_chunk(finish_reason="length")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"truncated turn must not emit done: {events}"
+    incomplete = [e for e in events if e["type"] == "incomplete"]
+    assert incomplete, f"expected a typed incomplete event, got {types}"
+    assert incomplete[0]["reason"] == "length"
+
+
 def test_harness_loads_permissions_from_config():
     """InvestmentAgent should load permissions_config from config_manager."""
     from app.lib.agent.harness import InvestmentAgent

@@ -510,6 +510,23 @@ class InvestmentAgent:
 
             # No tool calls → either a real answer or a starved completion.
             if not pending_tool_calls:
+                # Fail closed on a truncated response (#230 / C117). A
+                # finish_reason of ``length`` means the provider hit the output
+                # cap mid-answer: the text is incomplete and must never be
+                # emitted as an ordinary ``done`` or persisted as complete.
+                # Surface a typed incomplete event and end the turn.
+                if finish_reason == "length":
+                    logger.warning(
+                        "Incomplete response (finish_reason=length) — failing closed",
+                        extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "incomplete",
+                        "reason": finish_reason,
+                        "content": full_response_text or None,
+                    }
+                    return
                 # An empty completion (no assistant text, no tool calls, nothing
                 # raised) is not a successful turn — the provider returned
                 # nothing, e.g. credits/quota exhausted mid-turn. Surface it as a
