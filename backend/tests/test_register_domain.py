@@ -535,5 +535,83 @@ class TestStocksComposite:
             assert spy.await_count == 1, f"{op} did not reach {handler_name}"
 
 
+# ── workspace composite: unified-notes fold (save/get/search) (#223) ─────────
+# op -> (dispatch handler name, classification). Single source of truth for the
+# tests below AND the reusable parity guard. ``save`` routes to a branching
+# dispatcher (handle_workspace_save) that composes template="research" to a view
+# or delegates a plain view to handle_save_view; ``get``/``search`` reuse the
+# unified view surface (dual-read folds legacy research/*.md in, #222).
+WORKSPACE_OPS = {
+    "save": ("handle_workspace_save", ToolClassification.WRITE),
+    "get": ("handle_get_view", ToolClassification.READ),
+    "search": ("handle_search_views", ToolClassification.READ),
+}
+
+# Minimal input per op. Handlers are spied in the parity guard, so these only
+# need to route (Op-level required is empty — every op is handler-validated).
+WORKSPACE_VALID_INPUT = {
+    "save": {"slug": "x", "view": {"title": "X", "blocks": []}},
+    "get": {},
+    "search": {},
+}
+
+
+class TestWorkspaceComposite:
+    def test_composite_registered_legacy_tools_gone(self):
+        """One ``workspace`` tool exists; the four legacy note tools do not."""
+        reg = build_builtin_registry()
+        assert reg.get("workspace") is not None
+        for legacy in ("save_research", "get_research", "save_view", "get_view"):
+            assert reg.get(legacy) is None, f"legacy {legacy} still registered"
+
+    def test_composite_exposes_save_get_search(self):
+        reg = build_builtin_registry()
+        enum = reg.get("workspace").input_schema["properties"]["operation"]["enum"]
+        assert set(enum) == set(WORKSPACE_OPS)
+        # Sorted enum (prompt-cache invariant): insertion order can't leak.
+        assert enum == ["get", "save", "search"]
+
+    @pytest.mark.parametrize(
+        "op,expected",
+        [("save", Ask), ("get", Allow), ("search", Allow)],
+    )
+    def test_permission_resolves_per_operation(self, op, expected):
+        """save -> WRITE -> Ask; get/search -> READ -> Allow, through the real
+        permission resolver + dynamic_classification hook."""
+        reg = build_builtin_registry()
+        decision = resolve(reg.get("workspace"), {"operation": op}, config={})
+        assert isinstance(decision, expected), (
+            f"{op} should resolve to {expected.__name__}"
+        )
+
+    @pytest.mark.asyncio
+    async def test_missing_required_param_is_handler_validated_error(self, ctx):
+        """A plain ``save`` (no template) with no ``view`` -> the legacy
+        handler's clear "missing required field" error, not a schema rejection
+        and not a KeyError escaping the dispatcher."""
+        reg = build_builtin_registry()
+        result = await reg.get("workspace").handler({"operation": "save"}, ctx)
+        assert result.is_error
+        assert "view" in result.error
+
+    @pytest.mark.asyncio
+    async def test_every_workspace_op_reachable(self, ctx, monkeypatch):
+        """PARITY GUARD: every op is reachable through the composite and
+        dispatches to its handler (save -> handle_workspace_save, get ->
+        handle_get_view, search -> handle_search_views)."""
+        import app.lib.agent.builtin_tools as bt
+
+        for op, (handler_name, _class) in WORKSPACE_OPS.items():
+            spy = AsyncMock(return_value=ToolResult(output={"op": op}))
+            monkeypatch.setattr(bt, handler_name, spy)
+            # Rebuild so the composite captures the patched handler references.
+            reg2 = build_builtin_registry()
+            result = await reg2.get("workspace").handler(
+                {"operation": op, **WORKSPACE_VALID_INPUT[op]}, ctx
+            )
+            assert not result.is_error, f"{op} errored: {result.error}"
+            assert spy.await_count == 1, f"{op} did not reach {handler_name}"
+
+
 async def _ok_handler(inp, ctx):
     return ToolResult(output={"ok": True})

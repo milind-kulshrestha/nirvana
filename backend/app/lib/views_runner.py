@@ -33,9 +33,10 @@ logger = logging.getLogger(__name__)
 TURN_TIMEOUT_SECONDS = 600
 
 # Same lockdown philosophy as the daily briefing: a headless Ask never blocks
-# (it files a PendingAction and the turn moves on), so save_view must be
-# explicitly allowed or the workflow silently never persists. Deny beats allow.
-RUN_ALLOW = ("save_view", "save_research", "record_signals", "get_news_items")
+# (it files a PendingAction and the turn moves on), so the workspace save op must
+# be explicitly allowed or the workflow silently never persists. Deny beats
+# allow. save_view/save_research folded into the workspace composite (#223).
+RUN_ALLOW = ("workspace", "record_signals", "get_news_items")
 RUN_DENY = (
     "execute_python",
     "run_script",
@@ -327,9 +328,9 @@ def _earnings_summary_workflow(symbol: str, event_date, view_slug: str) -> dict:
             f"commentary, and analyst reactions to this print.\n"
             f"3. Synthesize: headline beat/miss, guidance, key drivers, and the "
             f"market/analyst reaction.\n"
-            f"Finally, call save_view with slug '{view_slug}' and a view whose "
-            f"title is '{symbol} Earnings — {event_date}' holding your summary "
-            f"as prose blocks."
+            f"Finally, call workspace with operation 'save', slug '{view_slug}', "
+            f"and a view whose title is '{symbol} Earnings — {event_date}' "
+            f"holding your summary as prose blocks."
         ),
     }
 

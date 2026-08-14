@@ -88,12 +88,24 @@ def test_permission_merge_locks_down_headless_run(db, patched):
     _run(db)
     config = FakeAgent.instances[0].config
     perms = config.permissions_config["permissions"]
-    assert "save_view" in perms["allow"]
+    # save_view folded into the workspace composite (#223); the run must allow
+    # the composite or the briefing silently never persists its view.
+    assert "workspace" in perms["allow"]
     assert "record_signals" in perms["allow"]
     for denied in ("execute_python", "run_script", "save_script", "propose_action"):
         assert denied in perms["deny"]
     assert config.max_tokens_per_reply == 8192
     assert config.session_memory_enabled is False
+
+
+def test_briefing_prompt_directs_workspace_save(db, patched):
+    """The headless briefing prompt names the workspace save op, not the removed
+    save_view tool — else the agent is told to call a tool that no longer exists
+    and the briefing never persists (#223 capability preservation)."""
+    _run(db)
+    user_msg = db.query(Message).filter(Message.role == "user").first()
+    assert "workspace" in user_msg.content
+    assert "save_view" not in user_msg.content
 
 
 def test_same_day_rerun_skips(db, patched):

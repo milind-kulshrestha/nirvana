@@ -7,7 +7,7 @@ via build_builtin_registry().
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from app.lib.agent.tool_protocol import (
@@ -971,25 +971,48 @@ async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
 # ---------------------------------------------------------------------------
 
 
-async def handle_save_research(input: dict, ctx: ToolContext) -> ToolResult:
-    """Save (overwrite) the per-symbol research doc; last_updated is automatic."""
+async def handle_search_views(input: dict, ctx: ToolContext) -> ToolResult:
+    """Search notes by ``query`` (substring over title/subjects/tags) plus
+    optional ``subjects``/``tags`` membership filters (#222/#223).
+
+    Delegates to ``views.search_views``, which scans the unified note store —
+    including legacy ``research/*.md`` folded in by dual-read — so this one op
+    covers the old ``get_research``/``get_view`` list surfaces. Returns
+    ``summary()`` dicts (no blocks)."""
+    from app.lib.files import views as views_lib
+
+    notes = views_lib.search_views(
+        str(input.get("query") or ""),
+        subjects=input.get("subjects") or None,
+        tags=input.get("tags") or None,
+    )
+    return ToolResult(output={"notes": notes})
+
+
+async def _save_research_as_view(input: dict, ctx: ToolContext) -> ToolResult:
+    """Compose a research note (flat symbol/body/... params) onto the unified
+    view schema and persist it as ``views/<slug>.json`` (#223).
+
+    One note kind (D1): a research save is a view save composed via
+    ``research_to_view`` — the same function dual-read uses (#222) — so a saved
+    note is 1:1 with how a legacy ``.md`` would surface. No new ``.md`` is ever
+    written; a same-slug legacy ``.md`` is superseded by ``save_view``.
+    execute_python artifacts named in ``artifacts`` are pinned into the durable
+    research asset store (issue #92) and carried into the view's manifest, served
+    by slug at ``/api/artifacts/research/<slug>/<name>`` (unchanged route)."""
     from app.lib.files import research as research_lib
+    from app.lib.files import views as views_lib
     from app.lib.files.base import FrontmatterError, SlugError
 
     try:
         symbol = str(input["symbol"]).strip().upper()
         slug = research_lib.symbol_to_slug(symbol)
-        meta: dict = {
-            "symbol": symbol,
-            "last_updated": datetime.now(timezone.utc).date().isoformat(),
-        }
-        for key in ("name", "conviction", "tags", "metrics"):
-            if input.get(key) is not None:
-                meta[key] = input[key]
 
-        # Pin execute_python artifacts from this conversation into the doc: copy
-        # each named file out of its ephemeral exec workspace into durable
-        # research storage, then record the surviving manifest (issue #92).
+        # Pin execute_python artifacts into durable research storage, recording
+        # the surviving manifest (issue #92) — the one capability a plain compose
+        # would drop. attach_assets writes under research/_assets/<slug>/, which
+        # _supersede_legacy_note leaves intact and the artifact route resolves.
+        artifacts: list[dict] = []
         names = input.get("artifacts") or []
         if names:
             from app.lib.agent.code_execution import (
@@ -1007,16 +1030,29 @@ async def handle_save_research(input: dict, ctx: ToolContext) -> ToolResult:
                     continue  # traversal attempt — skip
                 if src is not None:
                     sources.append((src.name, src, _render_hint_for(src.name)))
-            attached = research_lib.attach_assets(slug, sources)
-            if attached:
-                meta["artifacts"] = attached
+            artifacts = research_lib.attach_assets(slug, sources)
 
-        doc = research_lib.save_research(slug, meta, input["body"])
+        # research_to_view reads slug/symbol/name/conviction/tags/metrics/body/
+        # artifacts only; last_updated/path/raw_frontmatter are placeholders.
+        research = research_lib.Research(
+            slug=slug,
+            symbol=symbol,
+            name=input.get("name"),
+            conviction=input.get("conviction"),
+            last_updated=None,
+            tags=input.get("tags") or [],
+            metrics=input.get("metrics") or [],
+            body=input.get("body") or "",
+            path=Path(f"{slug}.md"),
+            raw_frontmatter={},
+            artifacts=artifacts,
+        )
+        doc = views_lib.save_view(slug, views_lib.research_to_view(research))
         return ToolResult(
             output={
-                "slug": slug,
-                "symbol": symbol,
-                "path": str(doc.path),
+                "slug": doc.slug,
+                "title": doc.title,
+                "url": f"/views/{doc.slug}",
                 "status": "saved",
             }
         )
@@ -1025,27 +1061,18 @@ async def handle_save_research(input: dict, ctx: ToolContext) -> ToolResult:
     except (FrontmatterError, SlugError) as e:
         return ToolResult(error=str(e))
     except Exception as e:
-        logger.error(f"save_research failed: {e}")
-        return ToolResult(error=f"save_research failed: {e}")
+        logger.error(f"workspace research save failed: {e}")
+        return ToolResult(error=f"workspace research save failed: {e}")
 
 
-async def handle_get_research(input: dict, ctx: ToolContext) -> ToolResult:
-    """Read one research doc by symbol, or list summaries when symbol omitted."""
-    from app.lib.files import research as research_lib
-    from app.lib.files.base import SlugError
-
-    symbol = str(input.get("symbol") or "").strip()
-    if not symbol:
-        return ToolResult(
-            output={"research": [r.summary() for r in research_lib.list_research()]}
-        )
-    try:
-        doc = research_lib.get_research_by_symbol(symbol)
-    except SlugError as e:
-        return ToolResult(error=str(e))
-    if doc is None:
-        return ToolResult(output={"found": False, "symbol": symbol.upper()})
-    return ToolResult(output=doc.to_dict())
+async def handle_workspace_save(input: dict, ctx: ToolContext) -> ToolResult:
+    """``workspace`` save dispatch. ``template="research"`` composes flat research
+    params to a view (``_save_research_as_view``); otherwise a plain composed
+    ``view`` dict is saved verbatim through ``handle_save_view`` unchanged —
+    carrying its workflow-forward + persona-snapshot logic (#173)."""
+    if input.get("template") == "research":
+        return await _save_research_as_view(input, ctx)
+    return await handle_save_view(input, ctx)
 
 
 def _snapshot_workflow_persona(view: dict, ctx: ToolContext) -> None:
@@ -1362,8 +1389,9 @@ TOOL_AFFECTED_RESOURCES: dict[str, tuple[str, ...]] = {
     "add_etf_symbol": ("etf",),
     "remove_etf_symbol": ("etf",),
     "create_monitor": ("monitors",),
-    "save_research": ("research",),
-    "save_view": ("views",),
+    # A workspace save supersedes a same-slug legacy research/*.md, so BOTH the
+    # views and research surfaces must refetch on confirm-resume (#223).
+    "workspace": ("views", "research"),
 }
 
 
@@ -1623,20 +1651,6 @@ def build_builtin_registry() -> ToolRegistry:
             "Searching the web for {query}",
         ),
         (
-            "save_research",
-            handle_save_research,
-            ToolClassification.WRITE,
-            "Save Research",
-            "Saving research for {symbol}",
-        ),
-        (
-            "get_research",
-            handle_get_research,
-            ToolClassification.READ,
-            "Get Research",
-            None,
-        ),
-        (
             "save_script",
             handle_save_script,
             ToolClassification.WRITE,
@@ -1648,20 +1662,6 @@ def build_builtin_registry() -> ToolRegistry:
             handle_list_scripts,
             ToolClassification.READ,
             "List Scripts",
-            None,
-        ),
-        (
-            "save_view",
-            handle_save_view,
-            ToolClassification.WRITE,
-            "Save View",
-            "Saving view: {slug}",
-        ),
-        (
-            "get_view",
-            handle_get_view,
-            ToolClassification.READ,
-            "Get View",
             None,
         ),
         (
@@ -1869,6 +1869,131 @@ def build_builtin_registry() -> ToolRegistry:
                 render_hint="table",
             ),
         },
+    )
+
+    # workspace composite: the four legacy note tools (save_research/get_research
+    # /save_view/get_view) folded into one save/get/search tool over the unified
+    # note store (epic #217 / #223). `save` with template="research" composes
+    # flat research params to a view; a plain `save` writes a composed view
+    # verbatim (handle_save_view, unchanged); `get`/`search` read the unified
+    # surface, which dual-read folds legacy research/*.md into (#222). No Op-level
+    # `required`: save's two shapes need different params, so every op is
+    # handler-validated. affects_resources spans both caches — a save supersedes
+    # a same-slug legacy .md.
+    register_domain(
+        registry,
+        name="workspace",
+        description=(
+            "Save, read, and search the user's research notes and dashboard "
+            "views — one unified note store. Pass an `operation`:\n"
+            '- `save`: create or overwrite a note. With `template:"research"`, '
+            "pass flat fields (symbol required; optional body, name, conviction, "
+            "tags, metrics, artifacts) and it composes a per-symbol research "
+            "note. Without a template, pass `slug` + a composed `view` dict "
+            "(typed blocks; data slots take static data or a live binding), "
+            "saved verbatim. A view may carry an optional `workflow` to make it "
+            "re-runnable: {prompt: str, schedule?: a typed object — either "
+            "{type:'recurring', freq:'daily'|'weekly'|'monthly'|'quarterly'|"
+            "'annual', time:'HH:MM' ET, day_of_week?, day_of_month?(1-28|'last'), "
+            "month?} or {type:'event', on:'earnings', when:'same_day_evening'|"
+            "'next_morning'}, model?, agent_slug?, skill_slugs?, "
+            "custom_instruction_slugs?, tools?: {allow?, deny?}}; unset persona "
+            "fields are snapshotted from the authoring conversation at save time. "
+            "The prompt may use {{subject}} (first subject) and {{subjects}} "
+            "(comma-joined) tokens filled from the view's subjects at run time. "
+            "Add a workflow when the user wants recurring or event-triggered "
+            "research on the view; load the 'view-authoring' skill for the full "
+            "schema, binding sources, and schedule/token guidance before "
+            "composing.\n"
+            "- `get`: read one note by `slug`, or omit `slug` to list every "
+            "note.\n"
+            "- `search`: find notes by `query` (case-insensitive substring over "
+            "title/subjects/tags), `subjects` (exact tickers), and/or `tags`. "
+            "Omit all to list everything."
+        ),
+        params={
+            "slug": {
+                "type": "string",
+                "description": "Note slug — read one (get) or target a plain "
+                "view save (save without a template).",
+            },
+            "view": {
+                "type": "object",
+                "description": "Composed view payload (typed blocks; optional "
+                "`workflow`) for a plain save, saved verbatim. A persisted "
+                "`workflow` drives scheduled/on-demand re-runs via "
+                "POST /api/files/views/{slug}/run.",
+            },
+            "symbol": {
+                "type": "string",
+                "description": "Ticker for a research save, e.g. AAPL "
+                '(save + template="research").',
+            },
+            "body": {
+                "type": "string",
+                "description": "Markdown thesis body (research save).",
+            },
+            "name": {
+                "type": "string",
+                "description": "Display title for a research note.",
+            },
+            "conviction": {
+                "type": "string",
+                "enum": ["high", "medium", "low", "none"],
+                "description": "Conviction level (research save).",
+            },
+            "tags": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Tags for a research note; also a search filter.",
+            },
+            "metrics": {
+                "type": "array",
+                "items": {"type": "object"},
+                "description": "Metric-grid items {label, value?|binding?, "
+                "trend?} (research save).",
+            },
+            "artifacts": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "execute_python filenames to pin into the note, "
+                "e.g. ['chart.png'] (research save).",
+            },
+            "template": {
+                "type": "string",
+                "enum": ["research"],
+                "description": 'Set to "research" to compose flat research fields '
+                "into the note; omit for a verbatim view save.",
+            },
+            "query": {
+                "type": "string",
+                "description": "Search substring over title/subjects/tags (search).",
+            },
+            "subjects": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Filter search to notes covering these "
+                "subjects/tickers (search).",
+            },
+        },
+        operations={
+            "save": Op(
+                handle_workspace_save,
+                ToolClassification.WRITE,
+                "Saving to workspace",
+            ),
+            "get": Op(
+                handle_get_view,
+                ToolClassification.READ,
+                "Loading workspace notes",
+            ),
+            "search": Op(
+                handle_search_views,
+                ToolClassification.READ,
+                "Searching workspace notes",
+            ),
+        },
+        affects_resources=("views", "research"),
     )
 
     # execute_python carries a per-invocation classification hook (Tier A auto-
