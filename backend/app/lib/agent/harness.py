@@ -584,10 +584,29 @@ class InvestmentAgent:
                 tc = pending_tool_calls[idx]
                 tool_name = tc["name"]
                 tool_use_id = tc["id"]
+                # Fail closed on malformed tool arguments (#230 / C117). A
+                # truncated or invalid arguments stream must never be coerced to
+                # an empty ``{}`` call — in C117 that empty WRITE survived into a
+                # doomed pending approval. Require the arguments to decode to a
+                # JSON *object*; anything else (a decode error, or a valid
+                # scalar/list/null) ends the turn with a typed ``malformed`` event.
                 try:
                     tool_input = json.loads(tc["arguments"]) if tc["arguments"] else {}
                 except json.JSONDecodeError:
-                    tool_input = {}
+                    tool_input = None
+                if not isinstance(tool_input, dict):
+                    logger.warning(
+                        "Malformed tool arguments for %s — failing closed",
+                        tool_name,
+                        extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "malformed",
+                        "reason": "tool_arguments",
+                        "tool": tool_name,
+                    }
+                    return
                 parsed_calls.append(
                     {
                         "idx": idx,

@@ -330,6 +330,68 @@ async def test_stream_fails_closed_on_finish_length_prose():
     assert incomplete[0]["reason"] == "length"
 
 
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_malformed_tool_arguments():
+    """Truncated/invalid tool-call JSON must not become an empty {} call.
+
+    Regression for #230 / C117: a partially streamed save_view call failed JSON
+    parsing and was silently coerced to input={}, which became an empty WRITE
+    and a doomed pending approval. Malformed arguments must fail closed — a typed
+    ``malformed`` event, never a tool_call with empty input.
+    """
+    from app.lib.agent.tool_protocol import Tool, ToolClassification, ToolResult
+
+    async def mock_get_quote(input, ctx):
+        return ToolResult(output={"price": 150})
+
+    async def fake_acompletion(**kwargs):
+        tc = MagicMock()
+        tc.index = 0
+        tc.id = "call_1"
+        tc.function = MagicMock()
+        tc.function.name = "get_quote"
+        tc.function.arguments = '{"symbol": "AAP'  # truncated — invalid JSON
+
+        async def _gen():
+            yield _make_chunk(tool_calls=[tc])
+            yield _make_chunk(finish_reason="tool_calls")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        agent.registry.register(
+            Tool(
+                name="get_quote",
+                description="Get quote",
+                input_schema={
+                    "type": "object",
+                    "properties": {"symbol": {"type": "string"}},
+                },
+                classification=ToolClassification.READ,
+                handler=mock_get_quote,
+            )
+        )
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"malformed turn must not emit done: {types}"
+    assert not any(e["type"] == "tool_call" for e in events), (
+        f"malformed args must not produce a tool_call: {events}"
+    )
+    malformed = [e for e in events if e["type"] == "malformed"]
+    assert malformed, f"expected a typed malformed event, got {types}"
+    assert malformed[0]["reason"] == "tool_arguments"
+
+
 def test_harness_loads_permissions_from_config():
     """InvestmentAgent should load permissions_config from config_manager."""
     from app.lib.agent.harness import InvestmentAgent
