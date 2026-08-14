@@ -2,10 +2,23 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import React from 'react';
-// ResearchPanel only needs the event-name constant from chatStore; mock it so
-// the test doesn't eval the full zustand store (which touches localStorage).
+
+// #224: ResearchPanel reads a unified note (the `views` kind). It maps the
+// requested symbol to a note by scanning view summaries' subjects, then GETs
+// the full note by slug and renders view.blocks. Only needs the event-name
+// constant from chatStore; mock it so the test doesn't eval the full store.
 vi.mock('../stores/chatStore', () => ({
   STATE_CHANGED_EVENT: 'nirvana:state-changed',
+}));
+
+// Drive the views summary list through a hoisted, mutable holder.
+const store = vi.hoisted(() => ({ views: [] }));
+vi.mock('../stores/filesStore', () => ({
+  default: (selector) =>
+    selector({
+      views: store.views,
+      loadKind: () => {},
+    }),
 }));
 
 import ResearchPanel from './ResearchPanel';
@@ -13,21 +26,29 @@ import { STATE_CHANGED_EVENT } from '../stores/chatStore';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const DOC = {
+// A unified note (views/{slug}.json → to_dict()): blocks carry markdown +
+// metric_grid; artifacts is a top-level list.
+const NOTE = {
   slug: 'aapl',
-  symbol: 'AAPL',
+  title: 'Apple Inc.',
   name: 'Apple Inc.',
+  subjects: ['AAPL'],
   conviction: 'high',
-  last_updated: '2026-06-11',
   tags: ['mega-cap'],
-  metrics: [
-    { label: 'Gross Margin', value: '46.6%', trend: 'up' },
+  blocks: [
     {
-      label: 'P/E',
-      binding: { source: 'fundamentals', symbol: 'AAPL', field: 'pe_ratio' },
+      kind: 'metric_grid',
+      items: [
+        { label: 'Gross Margin', value: '46.6%', trend: 'up' },
+        {
+          label: 'P/E',
+          binding: { source: 'fundamentals', symbol: 'AAPL', field: 'pe_ratio' },
+        },
+      ],
     },
+    { kind: 'markdown', content: '## Investment Thesis\n\nServices flywheel.' },
   ],
-  body: '## Investment Thesis\n\nServices flywheel.',
+  artifacts: [],
 };
 
 function jsonResponse(body, status = 200) {
@@ -43,25 +64,26 @@ async function mount(symbol) {
   return { container, unmount: () => act(async () => root.unmount()) };
 }
 
-describe('ResearchPanel', () => {
+describe('ResearchPanel (unified notes)', () => {
   beforeEach(() => {
+    store.views = [];
     vi.stubGlobal('fetch', vi.fn());
   });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('renders badge, tags, metrics, and thesis body for a loaded doc', async () => {
+  it('renders badge, tags, metrics, and thesis body from view.blocks', async () => {
+    store.views = [{ slug: 'aapl', name: 'Apple Inc.', subjects: ['AAPL'] }];
     fetch.mockImplementation((url) => {
       if (String(url).includes('/api/bindings/resolve')) {
         return Promise.resolve(
           jsonResponse({ results: [{ data: 31.2, meta: { field: 'pe_ratio' } }] }),
         );
       }
-      return Promise.resolve(jsonResponse(DOC));
+      return Promise.resolve(jsonResponse(NOTE));
     });
 
-    // Distinct symbol per test — the module-level doc cache is keyed on it.
     const { container, unmount } = await mount('AAPL');
     const html = container.innerHTML;
     expect(html).toContain('Apple Inc.');
@@ -74,13 +96,37 @@ describe('ResearchPanel', () => {
     await unmount();
   });
 
-  it('renders attached artifacts so a pinned chart survives reload (issue #92)', async () => {
+  it('fetches the note by its slug from the views kind (not by-symbol)', async () => {
+    store.views = [{ slug: 'brk-b', name: 'Berkshire', subjects: ['BRK.B'] }];
+    fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/bindings/resolve')) {
+        return Promise.resolve(jsonResponse({ results: [] }));
+      }
+      return Promise.resolve(
+        jsonResponse({
+          slug: 'brk-b',
+          subjects: ['BRK.B'],
+          blocks: [{ kind: 'markdown', content: 'Float compounder.' }],
+        }),
+      );
+    });
+
+    const { container, unmount } = await mount('BRK.B');
+    expect(container.innerHTML).toContain('Float compounder');
+    const noteCalls = fetch.mock.calls.map(([url]) => String(url));
+    // Resolved by slug against the views kind; the retired by-symbol path is gone.
+    expect(noteCalls.some((u) => u.includes('/api/files/views/brk-b'))).toBe(true);
+    expect(noteCalls.some((u) => u.includes('/by-symbol/'))).toBe(false);
+    await unmount();
+  });
+
+  it('renders top-level artifacts so a pinned chart survives reload (issue #92)', async () => {
+    store.views = [{ slug: 'nvda', name: 'Nvidia', subjects: ['NVDA'] }];
     const withArt = {
-      ...DOC,
       slug: 'nvda',
-      symbol: 'NVDA',
       name: 'Nvidia',
-      metrics: [],
+      subjects: ['NVDA'],
+      blocks: [{ kind: 'markdown', content: 'thesis' }],
       artifacts: [
         {
           name: 'momentum.png',
@@ -104,8 +150,15 @@ describe('ResearchPanel', () => {
     await unmount();
   });
 
-  it('shows the empty-state prompt on 404', async () => {
-    fetch.mockResolvedValue(jsonResponse({ detail: 'not found' }, 404));
+  it('shows the empty-state prompt when the symbol has no note', async () => {
+    // No matching subject in the views list → genuinely absent (no fetch needed).
+    store.views = [{ slug: 'aapl', name: 'Apple', subjects: ['AAPL'] }];
+    fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/bindings/resolve')) {
+        return Promise.resolve(jsonResponse({ results: [] }));
+      }
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404));
+    });
 
     const { container, unmount } = await mount('ZZZZ');
     expect(container.innerHTML).toContain(
@@ -114,16 +167,15 @@ describe('ResearchPanel', () => {
     await unmount();
   });
 
-  it('refetches and re-renders after a research state-change event (GH #24)', async () => {
+  it('refetches and re-renders after a VIEWS state-change event (GH #24)', async () => {
+    store.views = [{ slug: 'tsla', name: 'Tesla', subjects: ['TSLA'] }];
     const v1 = {
-      ...DOC,
       slug: 'tsla',
-      symbol: 'TSLA',
       name: 'Tesla v1',
-      metrics: [],
-      body: 'thesis one',
+      subjects: ['TSLA'],
+      blocks: [{ kind: 'markdown', content: 'thesis one' }],
     };
-    const v2 = { ...v1, name: 'Tesla v2', body: 'thesis two' };
+    const v2 = { ...v1, name: 'Tesla v2', blocks: [{ kind: 'markdown', content: 'thesis two' }] };
     let current = v1;
     fetch.mockImplementation((url) => {
       if (String(url).includes('/api/bindings/resolve')) {
@@ -135,11 +187,11 @@ describe('ResearchPanel', () => {
     const { container, unmount } = await mount('TSLA');
     expect(container.innerHTML).toContain('Tesla v1');
 
-    // Agent rewrites TSLA research via a confirmed action → bus event.
+    // Agent rewrites the note via a confirmed action → bus event on `views`.
     current = v2;
     await act(async () => {
       window.dispatchEvent(
-        new CustomEvent(STATE_CHANGED_EVENT, { detail: { resources: ['research'] } }),
+        new CustomEvent(STATE_CHANGED_EVENT, { detail: { resources: ['views'] } }),
       );
     });
 
@@ -148,16 +200,39 @@ describe('ResearchPanel', () => {
     await unmount();
   });
 
-  it('serves a cached doc without refetching', async () => {
-    fetch.mockResolvedValue(jsonResponse(DOC));
-    // AAPL was cached by the first test's fetch.
-    const { container, unmount } = await mount('AAPL');
-    expect(container.innerHTML).toContain('Apple Inc.');
-    // Only the bindings resolve call, not the doc fetch.
-    const docCalls = fetch.mock.calls.filter(
-      ([url]) => String(url).includes('/by-symbol/'),
-    );
-    expect(docCalls).toHaveLength(0);
+  it('ignores a state-change event that does not touch views', async () => {
+    store.views = [{ slug: 'meta', name: 'Meta v1', subjects: ['META'] }];
+    const v1 = {
+      slug: 'meta',
+      name: 'Meta v1',
+      subjects: ['META'],
+      blocks: [{ kind: 'markdown', content: 'one' }],
+    };
+    let current = v1;
+    let noteFetches = 0;
+    fetch.mockImplementation((url) => {
+      if (String(url).includes('/api/bindings/resolve')) {
+        return Promise.resolve(jsonResponse({ results: [] }));
+      }
+      noteFetches += 1;
+      return Promise.resolve(jsonResponse(current));
+    });
+
+    const { container, unmount } = await mount('META');
+    expect(container.innerHTML).toContain('Meta v1');
+    const before = noteFetches;
+
+    // An unrelated resource changed (e.g. watchlist) — must NOT evict/refetch.
+    current = { ...v1, name: 'Meta v2' };
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(STATE_CHANGED_EVENT, {
+          detail: { resources: ['watchlist'] },
+        }),
+      );
+    });
+    expect(noteFetches).toBe(before);
+    expect(container.innerHTML).toContain('Meta v1');
     await unmount();
   });
 });
