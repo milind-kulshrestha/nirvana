@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen } from 'lucide-react';
 import useFilesStore from '../stores/filesStore';
+import { noteSymbol } from '../lib/symbolNotes';
 
 // Conviction → badge styling (semantic tokens only); mirrors ResearchPanel.
 const CONVICTION_STYLES = {
@@ -11,15 +12,21 @@ const CONVICTION_STYLES = {
   none: 'bg-muted text-muted-foreground',
 };
 
-// Standalone discovery for research docs: a list/index (not tabs — research
-// scales to one doc per researched ticker), each row opening /research/<slug>.
+// Standalone discovery for research notes. #224: research folded into unified
+// notes ("views"), so this reads the `views` kind and filters to *symbol notes*
+// — a view whose subjects carry a ticker-shaped string. The symbol is derived
+// from `subjects`, never from the slug. Order follows list_views (no new sort).
 export default function ResearchIndex() {
-  const docs = useFilesStore((s) => s.research);
+  const views = useFilesStore((s) => s.views);
   const loadKind = useFilesStore((s) => s.loadKind);
 
   useEffect(() => {
-    loadKind('research');
+    loadKind('views');
   }, [loadKind]);
+
+  const docs = views
+    .map((v) => ({ view: v, symbol: noteSymbol(v) }))
+    .filter((d) => d.symbol);
 
   if (docs.length === 0) {
     return (
@@ -44,25 +51,25 @@ export default function ResearchIndex() {
       <div className="mx-auto max-w-3xl px-6 py-6">
         <h1 className="mb-4 text-lg font-semibold text-foreground">Research</h1>
         <ul className="space-y-2">
-          {docs.map((d) => (
-            <li key={d.slug}>
+          {docs.map(({ view, symbol }) => (
+            <li key={view.slug}>
               <Link
-                to={`/research/${d.slug}`}
+                to={`/research/${view.slug}`}
                 className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:bg-muted/60"
               >
                 <span className="font-mono text-sm font-semibold text-foreground">
-                  {d.symbol}
+                  {symbol}
                 </span>
                 <span className="flex-1 truncate text-sm text-muted-foreground">
-                  {d.name || d.slug}
+                  {view.title || view.name || view.slug}
                 </span>
-                {d.conviction && (
+                {view.conviction && (
                   <span
                     className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
-                      CONVICTION_STYLES[d.conviction] || CONVICTION_STYLES.none
+                      CONVICTION_STYLES[view.conviction] || CONVICTION_STYLES.none
                     }`}
                   >
-                    {d.conviction}
+                    {view.conviction}
                   </span>
                 )}
               </Link>
