@@ -129,3 +129,50 @@ async def test_duplicate_ask_reuses_single_pending_row(db):
     rows = db.query(PendingAction).filter_by(conversation_id=conv.id).all()
     assert len(rows) == 1
     assert "waiting_for_action" in [e["type"] for e in events]
+
+
+@pytest.mark.asyncio
+async def test_failed_action_is_denied_not_reproposed(db):
+    """A payload that already ``failed`` is denied, not re-proposed as pending."""
+    conv = Conversation(user_id=1, title="t")
+    db.add(conv)
+    db.commit()
+    db.refresh(conv)
+
+    db.add(
+        PendingAction(
+            user_id=1,
+            conversation_id=conv.id,
+            action_type="save_view",
+            action_payload={"tool_input": {"view": "Tech"}},
+            status="failed",
+        )
+    )
+    db.commit()
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(tool_calls=[_save_view_call("call_1")])
+            yield _make_chunk(finish_reason="tool_calls")
+
+        return _gen()
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db, conv.id, fake_acompletion)
+        events = [
+            e
+            async for e in agent.stream_response(
+                [{"role": "user", "content": "save the tech view"}]
+            )
+        ]
+
+    # No new pending row for an action that already failed.
+    assert db.query(PendingAction).filter_by(status="pending").count() == 0
+    # The agent is handed a terminal error, not a confirm chip.
+    assert "waiting_for_action" not in [e["type"] for e in events]
+    tr = next(
+        e for e in events if e["type"] == "tool_result" and e["tool"] == "save_view"
+    )
+    assert "already failed" in tr["output"]

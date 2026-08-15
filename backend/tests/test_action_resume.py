@@ -353,10 +353,10 @@ async def test_resume_tool_error_feeds_failure_back_to_agent(db, tmp_path, monke
     assert logs[0].source == "action_executor"
     assert logs[0].after_json == {
         "error": "Watchlist not found",
-        "status": "rejected",
+        "status": "failed",
     }
     db.refresh(action)
-    assert action.status == "rejected"
+    assert action.status == "failed"
 
 
 @pytest.mark.asyncio

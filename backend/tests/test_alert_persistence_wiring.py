@@ -133,7 +133,7 @@ def test_execute_create_alert_unknown_condition_rejected(db):
     assert "error" in result
     assert db.query(Alert).count() == 0
     db.refresh(action)
-    assert action.status == "rejected"
+    assert action.status == "failed"
 
 
 # --- create_monitor tool handler ----------------------------------------------

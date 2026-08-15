@@ -839,6 +839,29 @@ class InvestmentAgent:
                         match = next(
                             (a for a in prior if a.action_payload == payload), None
                         )
+                        if match is not None and match.status == "failed":
+                            # An action that already failed once is terminal —
+                            # hand the agent an error, do not re-propose (#230).
+                            results[pos] = json.dumps(
+                                {
+                                    "error": "This action already failed once and will not be retried."
+                                }
+                            )
+                            tool_breaker.record_failure()
+                            turn_log.log_tool_call(
+                                iteration=iteration,
+                                tool_name=tool_name,
+                                tool_input=tool_input,
+                                output=results[pos],
+                                duration_ms=int(
+                                    (time.monotonic() - serial_start) * 1000
+                                ),
+                                success=False,
+                                error="already failed",
+                                permission="ask",
+                                permission_source=getattr(decision, "source", None),
+                            )
+                            continue  # no row, no suspend on a denied re-proposal
                         if match is not None and match.status == "pending":
                             action = match  # idempotent: reuse the open request
                         else:
