@@ -50,7 +50,11 @@ logger = logging.getLogger(__name__)
 # natural stop, or a clean EOF where the provider set no reason (``None``).
 # Every other reason — ``length``, ``content_filter``, a native malformed
 # marker, or anything unrecognized — fails closed (#230 / C117).
-_CLEAN_FINISH_REASONS = frozenset({"stop", None})
+# Only an explicit ``stop`` completes a turn. A missing terminal reason
+# (``None``) means the stream closed without the provider signalling
+# completion — a clean-EOF truncation — and must fail closed like any other
+# non-success reason (#230).
+_CLEAN_FINISH_REASONS = frozenset({"stop"})
 
 
 def compose_system_prompt(
@@ -537,33 +541,15 @@ class InvestmentAgent:
 
             # No tool calls → either a real answer or a starved completion.
             if not pending_tool_calls:
-                # Fail closed on any non-clean terminal finish reason (#230 /
-                # C117). Only a clean completion may be emitted as ``done`` and
-                # persisted as complete (see ``_CLEAN_FINISH_REASONS``). Every
-                # other reason means the text is not a trustworthy answer:
-                # ``length`` (output cap hit mid-answer), ``content_filter`` (the
-                # provider blocked the text), a native malformed marker, or a
-                # value the harness does not recognize. Surface a typed
-                # ``incomplete`` event carrying the raw reason and end the turn.
-                if finish_reason not in _CLEAN_FINISH_REASONS:
-                    logger.warning(
-                        "Non-clean finish_reason=%s — failing closed",
-                        finish_reason,
-                        extra=self._log_extra(iteration),
-                    )
-                    turn_log.log_turn_end()
-                    yield {
-                        "type": "incomplete",
-                        "reason": finish_reason,
-                        "content": full_response_text or None,
-                    }
-                    return
                 # An empty completion (no assistant text, no tool calls, nothing
                 # raised) is not a successful turn — the provider returned
                 # nothing, e.g. credits/quota exhausted mid-turn. Surface it as a
                 # failed turn instead of a silent, empty "done" that hides the
-                # starvation (#213). Raised provider errors are already handled
-                # by the except around the stream above.
+                # starvation (#213). Checked *before* the finish-reason policy so
+                # a starved stream (which also carries no terminal reason) keeps
+                # its actionable rate-limit/credits message rather than a generic
+                # ``incomplete``. Raised provider errors are handled by the
+                # except around the stream above.
                 if not full_response_text.strip():
                     logger.warning(
                         "Empty completion (no content, no tool calls) — treating "
@@ -578,6 +564,28 @@ class InvestmentAgent:
                             "may be rate-limited or out of API credits — check "
                             "your plan and try again."
                         ),
+                    }
+                    return
+                # Fail closed on any non-clean terminal finish reason (#230 /
+                # C117). Only a clean completion may be emitted as ``done`` and
+                # persisted as complete (see ``_CLEAN_FINISH_REASONS``). Every
+                # other reason means the text is not a trustworthy answer:
+                # ``length`` (output cap hit mid-answer), ``content_filter`` (the
+                # provider blocked the text), a native malformed marker, a
+                # missing terminal reason (clean-EOF truncation), or a value the
+                # harness does not recognize. Surface a typed ``incomplete``
+                # event carrying the raw reason and end the turn.
+                if finish_reason not in _CLEAN_FINISH_REASONS:
+                    logger.warning(
+                        "Non-clean finish_reason=%s — failing closed",
+                        finish_reason,
+                        extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "incomplete",
+                        "reason": finish_reason,
+                        "content": full_response_text or None,
                     }
                     return
                 yield {
