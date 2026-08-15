@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -555,3 +557,73 @@ def test_harness_loads_permissions_from_config():
         agent = InvestmentAgent(user_id=1, db=db)
 
     assert agent.config.permissions_config == fake_config
+
+
+class _CancellingStream:
+    """A provider stream that yields one token, then simulates task
+    cancellation on the next pull (client disconnect mid-stream)."""
+
+    def __init__(self):
+        self.closed = False
+        self._yielded = False
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self._yielded:
+            self._yielded = True
+            return _make_chunk(content="partial ")
+        raise asyncio.CancelledError()
+
+    async def aclose(self):
+        self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_stream_cancellation_finalizes_and_closes_provider_stream(
+    tmp_path, monkeypatch
+):
+    """A cancelled turn must close the provider stream, write a terminal audit
+    entry, and re-raise — never swallow the cancellation or claim success.
+
+    Regression for #230: ``asyncio.CancelledError`` is a ``BaseException`` and
+    slips past the harness's ``except Exception``. Without a dedicated handler
+    the provider stream leaks and the turn vanishes from telemetry (no
+    ``turn_end``). Cancellation must finalize the turn as incomplete.
+    """
+    monkeypatch.setenv("NIRVANA_LOGS_DIR", str(tmp_path))
+
+    stream = _CancellingStream()
+
+    async def fake_acompletion(**kwargs):
+        return stream
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        agent.conversation_id = 777  # so the turn logger writes an audit file
+
+        events = []
+        with pytest.raises(asyncio.CancelledError):
+            async for event in agent.stream_response(
+                [{"role": "user", "content": "hi"}]
+            ):
+                events.append(event)
+
+    # Never claims success on a cancelled turn.
+    assert "done" not in [e["type"] for e in events]
+    # The provider stream is closed, not leaked.
+    assert stream.closed, "cancelled turn must close the provider stream"
+    # A terminal audit entry is written so the turn does not vanish.
+    from app.lib.agent.turn_logger import read_log
+
+    entries = read_log(777, log_dir=tmp_path)
+    assert any(e.get("event") == "turn_end" for e in entries), (
+        f"cancelled turn must write a terminal turn_end entry, got {entries}"
+    )

@@ -3,6 +3,7 @@
 Port of Dexter's scratchpad-backed context management architecture.
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -509,6 +510,25 @@ class InvestmentAgent:
                         "message": f"Context overflow after retries: {str(e)}",
                     }
                     return
+            except asyncio.CancelledError:
+                # Client disconnect / turn cancellation. CancelledError is a
+                # BaseException, so it slips past the ``except Exception`` below
+                # — without this the provider stream leaks and the turn vanishes
+                # from telemetry (no terminal audit entry). Close the stream,
+                # record a terminal turn_end, and re-raise; never swallow a
+                # cancellation or claim success (#230).
+                logger.info(
+                    "Turn cancelled mid-stream", extra=self._log_extra(iteration)
+                )
+                aclose = getattr(response_stream, "aclose", None)
+                if aclose is not None:
+                    try:
+                        await aclose()
+                    except Exception:
+                        pass
+                turn_log.log_context_event("cancelled", iteration=iteration)
+                turn_log.log_turn_end()
+                raise
             except Exception as e:
                 logger.exception("API error", extra=self._log_extra(iteration))
                 turn_log.log_turn_end()
