@@ -815,20 +815,43 @@ class InvestmentAgent:
                 decision = pc["_decision"]
 
                 if isinstance(decision, Ask):
+                    from sqlalchemy import and_
                     from app.models.pending_action import PendingAction
 
                     serial_start = time.monotonic()
                     try:
-                        action = PendingAction(
-                            user_id=self.tool_context.user_id,
-                            conversation_id=self.tool_context.conversation_id,
-                            action_type=tool_name,
-                            action_payload={"tool_input": tool_input},
-                            status="pending",
+                        # Match any open (pending) or already-failed request with
+                        # the identical payload so we never spawn a duplicate row
+                        # or re-propose an action that already failed (#230).
+                        payload = {"tool_input": tool_input}
+                        prior = (
+                            self.tool_context.db.query(PendingAction)
+                            .filter(
+                                and_(
+                                    PendingAction.conversation_id
+                                    == self.tool_context.conversation_id,
+                                    PendingAction.action_type == tool_name,
+                                    PendingAction.status.in_(("pending", "failed")),
+                                )
+                            )
+                            .all()
                         )
-                        self.tool_context.db.add(action)
-                        self.tool_context.db.commit()
-                        self.tool_context.db.refresh(action)
+                        match = next(
+                            (a for a in prior if a.action_payload == payload), None
+                        )
+                        if match is not None and match.status == "pending":
+                            action = match  # idempotent: reuse the open request
+                        else:
+                            action = PendingAction(
+                                user_id=self.tool_context.user_id,
+                                conversation_id=self.tool_context.conversation_id,
+                                action_type=tool_name,
+                                action_payload=payload,
+                                status="pending",
+                            )
+                            self.tool_context.db.add(action)
+                            self.tool_context.db.commit()
+                            self.tool_context.db.refresh(action)
 
                         # Full input rides in `payload` so the frontend can show a
                         # rich preview; the description stays short.
