@@ -426,3 +426,63 @@ async def test_resume_anchors_on_user_query_not_assistant_preamble(
     # The user's request anchors the resume, not the assistant preamble.
     joined = " ".join(str(m.get("content", "")) for m in msgs)
     assert "Make a Tech list" in joined
+
+
+@pytest.mark.asyncio
+async def test_double_confirm_resumes_once(db, tmp_path, monkeypatch):
+    """A second resume of an already-executed action must not call the LLM (#230).
+
+    Characterizes the resume-once guarantee against the permission-suspend fix:
+    ``ActionExecutor.execute`` flips ``pending``→``executed`` and
+    ``resume_after_action`` returns early when ``status != "pending"``. A double
+    confirm (double-click, duplicate resolution) therefore runs the tool + LLM
+    exactly once; the second resolution is bounced as already-processed.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".nirvana").mkdir()
+
+    from app.services.chat_service import ChatService
+
+    conv = Conversation(user_id=1, title="t")
+    db.add(conv)
+    db.commit()
+    db.refresh(conv)
+
+    action = PendingAction(
+        user_id=1,
+        conversation_id=conv.id,
+        action_type="watchlist",
+        action_payload={"tool_input": {"operation": "create", "name": "Semis"}},
+        status="pending",
+    )
+    db.add(action)
+    db.commit()
+    db.refresh(action)
+
+    call_count = 0
+
+    async def fake_acompletion(**kwargs):
+        nonlocal call_count
+        call_count += 1
+
+        async def _gen():
+            yield _make_chunk(content="All set.")
+            yield _make_chunk(finish_reason="stop")
+            yield _make_usage_chunk()
+
+        return _gen()
+
+    service = ChatService(db, user_id=1)
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        _ = [e async for e in service.resume_after_action(action.id)]
+        calls_after_first = call_count
+        events2 = [e async for e in service.resume_after_action(action.id)]
+
+    assert calls_after_first >= 1, "first resume must call the LLM"
+    assert call_count == calls_after_first, "second resume must not call the LLM"
+    # The second resolution is bounced, not re-executed.
+    assert any(
+        e["type"] == "error" and "already processed" in e["message"] for e in events2
+    )
