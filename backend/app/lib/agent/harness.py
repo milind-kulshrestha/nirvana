@@ -618,6 +618,35 @@ class InvestmentAgent:
                         "tool": tool_name,
                     }
                     return
+                # Fail closed on a valid-JSON but incomplete call (#230 / C117).
+                # Truncation can drop a required field while the args still parse
+                # as a dict — e.g. a save_view with a name but no content, the
+                # empty-WRITE class that in C117 dispatched and looped to the
+                # iteration limit. Require every field the tool declares
+                # ``required`` to be present before the call is dispatched.
+                # ponytail: required-presence only; upgrade to full
+                # jsonschema.validate if type-level malformed args surface.
+                tool_obj = self.registry.get(tool_name)
+                if tool_obj:
+                    missing = [
+                        k
+                        for k in tool_obj.input_schema.get("required", [])
+                        if k not in tool_input
+                    ]
+                    if missing:
+                        logger.warning(
+                            "Tool %s missing required args %s — failing closed",
+                            tool_name,
+                            missing,
+                            extra=self._log_extra(iteration),
+                        )
+                        turn_log.log_turn_end()
+                        yield {
+                            "type": "malformed",
+                            "reason": "missing_required_args",
+                            "tool": tool_name,
+                        }
+                        return
                 parsed_calls.append(
                     {
                         "idx": idx,

@@ -466,6 +466,80 @@ async def test_stream_fails_closed_on_unknown_finish_reason():
     assert incomplete[0]["reason"] == "MALFORMED_FUNCTION_CALL"
 
 
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_missing_required_tool_arg():
+    """Valid-JSON tool args missing a required field must fail closed.
+
+    Regression for #230 / C117: truncation can yield arguments that parse as a
+    dict yet drop a required field — e.g. a save_view with a name but no content,
+    the empty-WRITE class. Slice 2 only rejects non-dict args; a dict missing a
+    field the tool declares ``required`` must also fail closed *before* dispatch —
+    a typed ``malformed`` event, never a tool_call and never a handler run.
+    """
+    from app.lib.agent.tool_protocol import Tool, ToolClassification, ToolResult
+
+    dispatched = []
+
+    async def mock_save_view(input, ctx):
+        dispatched.append(input)
+        return ToolResult(output={"ok": True})
+
+    async def fake_acompletion(**kwargs):
+        tc = MagicMock()
+        tc.index = 0
+        tc.id = "call_1"
+        tc.function = MagicMock()
+        tc.function.name = "save_view"
+        # Valid JSON dict, but the required "content" field is absent.
+        tc.function.arguments = '{"name": "My View"}'
+
+        async def _gen():
+            yield _make_chunk(tool_calls=[tc])
+            yield _make_chunk(finish_reason="tool_calls")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        agent.registry.register(
+            Tool(
+                name="save_view",
+                description="Save a view",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["name", "content"],
+                },
+                classification=ToolClassification.READ,
+                handler=mock_save_view,
+            )
+        )
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"missing-arg turn must not emit done: {types}"
+    assert not any(e["type"] == "tool_call" for e in events), (
+        f"missing required arg must not produce a tool_call: {events}"
+    )
+    assert not dispatched, (
+        f"handler must not run on a missing required arg: {dispatched}"
+    )
+    malformed = [e for e in events if e["type"] == "malformed"]
+    assert malformed, f"expected a typed malformed event, got {types}"
+    assert malformed[0]["reason"] == "missing_required_args"
+
+
 def test_harness_loads_permissions_from_config():
     """InvestmentAgent should load permissions_config from config_manager."""
     from app.lib.agent.harness import InvestmentAgent
