@@ -203,6 +203,7 @@ class ChatService:
 
         full_response = ""
         usage_data = None
+        failed = False
 
         async for event in agent.stream_response(messages):
             if event["type"] == "token":
@@ -210,11 +211,17 @@ class ChatService:
             elif event["type"] == "done":
                 full_response = event.get("content", full_response)
                 usage_data = event.get("usage")
+            elif event["type"] in ("error", "incomplete", "malformed"):
+                # Mid-stream failure: the tokens streamed so far are a partial,
+                # untrusted answer. Do not persist them as a completed assistant
+                # message and do not follow the failure with an ordinary
+                # service-level ``done`` — the failure event is terminal (#230).
+                failed = True
 
             yield event
 
         # Save assistant response
-        if full_response:
+        if full_response and not failed:
             self.save_assistant_message(
                 conversation,
                 full_response,
@@ -224,7 +231,7 @@ class ChatService:
         # Extract memory facts in background (non-blocking)
         try:
             user = self.db.query(User).filter(User.id == self.user_id).first()
-            if user and user.ai_memory_enabled and full_response:
+            if user and user.ai_memory_enabled and full_response and not failed:
                 combined = f"User: {user_content}\nAssistant: {full_response}"
                 facts = await extract_memory_facts(combined, self.user_id)
                 for fact in facts:
@@ -239,8 +246,11 @@ class ChatService:
         except Exception as e:
             logger.error(f"Memory extraction failed: {e}")
 
-        # Yield final done event with conversation_id
-        yield {"type": "done", "conversation_id": conversation.id}
+        # Yield final done event with conversation_id — only on a clean turn. A
+        # failed turn already emitted its terminal error/incomplete/malformed
+        # event; an ordinary ``done`` after it would mask the failure (#230).
+        if not failed:
+            yield {"type": "done", "conversation_id": conversation.id}
 
     async def resume_after_action(
         self,
