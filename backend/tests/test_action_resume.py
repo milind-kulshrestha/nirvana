@@ -486,3 +486,60 @@ async def test_double_confirm_resumes_once(db, tmp_path, monkeypatch):
     assert any(
         e["type"] == "error" and "already processed" in e["message"] for e in events2
     )
+
+
+@pytest.mark.asyncio
+async def test_duplicate_resume_is_logged(db, tmp_path, monkeypatch):
+    """The bounced duplicate resolution is visible in telemetry (#230).
+
+    Alongside the ``waiting_for_action`` wait/resume transitions, the
+    already-processed bounce must emit a ``duplicate_resume_rejected`` context
+    event so a double-resume cascade is auditable from the turn log.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".nirvana").mkdir()
+
+    from app.services.chat_service import ChatService
+    from app.lib.agent.turn_logger import read_log
+
+    conv = Conversation(user_id=1, title="t")
+    db.add(conv)
+    db.commit()
+    db.refresh(conv)
+
+    action = PendingAction(
+        user_id=1,
+        conversation_id=conv.id,
+        action_type="watchlist",
+        action_payload={"tool_input": {"operation": "create", "name": "Semis"}},
+        status="pending",
+    )
+    db.add(action)
+    db.commit()
+    db.refresh(action)
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="All set.")
+            yield _make_chunk(finish_reason="stop")
+            yield _make_usage_chunk()
+
+        return _gen()
+
+    service = ChatService(db, user_id=1)
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        _ = [e async for e in service.resume_after_action(action.id)]
+        _ = [e async for e in service.resume_after_action(action.id)]
+
+    entries = read_log(conv.id)
+    rejected = [
+        e
+        for e in entries
+        if e.get("event") == "context_event"
+        and e.get("kind") == "duplicate_resume_rejected"
+    ]
+    assert len(rejected) == 1
+    assert rejected[0]["action_id"] == action.id
+    assert rejected[0]["status"] == "executed"

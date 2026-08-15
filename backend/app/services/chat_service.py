@@ -274,6 +274,17 @@ class ChatService:
             .first()
         )
         if not action or action.status != "pending":
+            # Telemetry: make the already-processed bounce auditable so a
+            # double-resume cascade (double-click, duplicate resolution) is
+            # visible alongside the wait/resume transitions (#230).
+            if action is not None:
+                from app.lib.agent.turn_logger import TurnLogger
+
+                TurnLogger(action.conversation_id).log_context_event(
+                    "duplicate_resume_rejected",
+                    action_id=action_id,
+                    status=action.status,
+                )
             yield {"type": "error", "message": "Action not found or already processed"}
             return
 
