@@ -392,6 +392,80 @@ async def test_stream_fails_closed_on_malformed_tool_arguments():
     assert malformed[0]["reason"] == "tool_arguments"
 
 
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_content_filter():
+    """A content_filter finish_reason must not masquerade as done.
+
+    Regression for #230: the provider blocked/filtered the response
+    (finish_reason=content_filter) and returned partial prose, but the harness
+    emitted an ordinary ``done`` and persisted the censored text as a complete
+    answer. Only a clean completion (stop / EOF) may yield ``done``; every other
+    terminal finish reason fails closed with a typed ``incomplete`` event.
+    """
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="Partial answer before the filter tripped ")
+            yield _make_chunk(finish_reason="content_filter")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"filtered turn must not emit done: {events}"
+    incomplete = [e for e in events if e["type"] == "incomplete"]
+    assert incomplete, f"expected a typed incomplete event, got {types}"
+    assert incomplete[0]["reason"] == "content_filter"
+
+
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_unknown_finish_reason():
+    """An unrecognized (native/provider-specific) finish_reason fails closed.
+
+    Regression for #230: the done-path allowlists only clean completions
+    (``stop`` / EOF). A finish_reason the harness does not recognize — a native
+    provider value, a malformed native tool-call marker, or anything new — must
+    not be trusted as a real answer; it fails closed with a typed ``incomplete``
+    event carrying the raw reason, never an ordinary ``done``.
+    """
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="Some text that ended for an unknown reason ")
+            yield _make_chunk(finish_reason="MALFORMED_FUNCTION_CALL")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"unknown-reason turn must not emit done: {events}"
+    incomplete = [e for e in events if e["type"] == "incomplete"]
+    assert incomplete, f"expected a typed incomplete event, got {types}"
+    assert incomplete[0]["reason"] == "MALFORMED_FUNCTION_CALL"
+
+
 def test_harness_loads_permissions_from_config():
     """InvestmentAgent should load permissions_config from config_manager."""
     from app.lib.agent.harness import InvestmentAgent

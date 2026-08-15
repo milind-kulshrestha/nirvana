@@ -44,6 +44,13 @@ from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
+# Finish reasons that mark a trustworthy, complete answer on the no-tool-calls
+# path. Only these may be emitted as ``done`` and persisted as complete: a
+# natural stop, or a clean EOF where the provider set no reason (``None``).
+# Every other reason — ``length``, ``content_filter``, a native malformed
+# marker, or anything unrecognized — fails closed (#230 / C117).
+_CLEAN_FINISH_REASONS = frozenset({"stop", None})
+
 
 def compose_system_prompt(
     *,
@@ -510,14 +517,18 @@ class InvestmentAgent:
 
             # No tool calls → either a real answer or a starved completion.
             if not pending_tool_calls:
-                # Fail closed on a truncated response (#230 / C117). A
-                # finish_reason of ``length`` means the provider hit the output
-                # cap mid-answer: the text is incomplete and must never be
-                # emitted as an ordinary ``done`` or persisted as complete.
-                # Surface a typed incomplete event and end the turn.
-                if finish_reason == "length":
+                # Fail closed on any non-clean terminal finish reason (#230 /
+                # C117). Only a clean completion may be emitted as ``done`` and
+                # persisted as complete (see ``_CLEAN_FINISH_REASONS``). Every
+                # other reason means the text is not a trustworthy answer:
+                # ``length`` (output cap hit mid-answer), ``content_filter`` (the
+                # provider blocked the text), a native malformed marker, or a
+                # value the harness does not recognize. Surface a typed
+                # ``incomplete`` event carrying the raw reason and end the turn.
+                if finish_reason not in _CLEAN_FINISH_REASONS:
                     logger.warning(
-                        "Incomplete response (finish_reason=length) — failing closed",
+                        "Non-clean finish_reason=%s — failing closed",
+                        finish_reason,
                         extra=self._log_extra(iteration),
                     )
                     turn_log.log_turn_end()
