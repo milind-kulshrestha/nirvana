@@ -9,6 +9,7 @@ import logging
 import time
 from typing import AsyncGenerator
 
+import jsonschema
 import litellm
 from sqlalchemy.orm import Session
 
@@ -646,32 +647,40 @@ class InvestmentAgent:
                         "tool": tool_name,
                     }
                     return
-                # Fail closed on a valid-JSON but incomplete call (#230 / C117).
-                # Truncation can drop a required field while the args still parse
-                # as a dict — e.g. a save_view with a name but no content, the
-                # empty-WRITE class that in C117 dispatched and looped to the
-                # iteration limit. Require every field the tool declares
-                # ``required`` to be present before the call is dispatched.
-                # ponytail: required-presence only; upgrade to full
-                # jsonschema.validate if type-level malformed args surface.
+                # Fail closed on a valid-JSON but schema-invalid call (#230 /
+                # C117). Truncation or a confused model can drop a required field
+                # *or* emit one with the wrong type while the args still parse as
+                # a dict — e.g. a save_view with a name but no content (the empty-
+                # WRITE class that in C117 dispatched and looped to the iteration
+                # limit), or a field typed wrong. Validate the full arguments
+                # against the tool's declared input_schema before dispatch: a
+                # missing required field or a type/enum violation ends the turn
+                # with a typed ``malformed`` event. jsonschema stops at the first
+                # error, so map its validator keyword back to the reason.
+                # ponytail: compiles the validator per call — cache per tool if a
+                # hot loop ever makes it measurable.
                 tool_obj = self.registry.get(tool_name)
                 if tool_obj:
-                    missing = [
-                        k
-                        for k in tool_obj.input_schema.get("required", [])
-                        if k not in tool_input
-                    ]
-                    if missing:
+                    try:
+                        jsonschema.validate(tool_input, tool_obj.input_schema)
+                    except jsonschema.ValidationError as exc:
+                        reason = (
+                            "missing_required_args"
+                            if exc.validator == "required"
+                            else "schema_invalid"
+                        )
                         logger.warning(
-                            "Tool %s missing required args %s — failing closed",
+                            "Tool %s failed schema validation (%s) — failing "
+                            "closed: %s",
                             tool_name,
-                            missing,
+                            reason,
+                            exc.message,
                             extra=self._log_extra(iteration),
                         )
                         turn_log.log_turn_end()
                         yield {
                             "type": "malformed",
-                            "reason": "missing_required_args",
+                            "reason": reason,
                             "tool": tool_name,
                         }
                         return

@@ -544,6 +544,79 @@ async def test_stream_fails_closed_on_missing_required_tool_arg():
     assert malformed[0]["reason"] == "missing_required_args"
 
 
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_schema_invalid_tool_arg():
+    """Tool args that satisfy required-presence but violate a field's type
+    must fail closed before permission resolution.
+
+    Regression for #230 / C117: the earlier slices only reject non-dict args and
+    absent required fields. A dict with every required field present but the
+    wrong *type* — e.g. ``name`` as an integer where the schema declares a
+    string — must also fail closed with a typed ``malformed`` event, never a
+    tool_call and never a handler run.
+    """
+    from app.lib.agent.tool_protocol import Tool, ToolClassification, ToolResult
+
+    dispatched = []
+
+    async def mock_save_view(input, ctx):
+        dispatched.append(input)
+        return ToolResult(output={"ok": True})
+
+    async def fake_acompletion(**kwargs):
+        tc = MagicMock()
+        tc.index = 0
+        tc.id = "call_1"
+        tc.function = MagicMock()
+        tc.function.name = "save_view"
+        # Every required field present, but ``name`` is an int, not a string.
+        tc.function.arguments = '{"name": 123, "content": "body"}'
+
+        async def _gen():
+            yield _make_chunk(tool_calls=[tc])
+            yield _make_chunk(finish_reason="tool_calls")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        agent.registry.register(
+            Tool(
+                name="save_view",
+                description="Save a view",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["name", "content"],
+                },
+                classification=ToolClassification.READ,
+                handler=mock_save_view,
+            )
+        )
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"schema-invalid turn must not emit done: {types}"
+    assert not any(e["type"] == "tool_call" for e in events), (
+        f"schema-invalid arg must not produce a tool_call: {events}"
+    )
+    assert not dispatched, f"handler must not run on a schema-invalid arg: {dispatched}"
+    malformed = [e for e in events if e["type"] == "malformed"]
+    assert malformed, f"expected a typed malformed event, got {types}"
+    assert malformed[0]["reason"] == "schema_invalid"
+
+
 def test_harness_loads_permissions_from_config():
     """InvestmentAgent should load permissions_config from config_manager."""
     from app.lib.agent.harness import InvestmentAgent
