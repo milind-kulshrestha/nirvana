@@ -679,6 +679,7 @@ class InvestmentAgent:
             results: dict[int, str | None] = {}
             read_batch: list[tuple[int, dict]] = []  # (position, parsed_call)
             serial_queue: list[tuple[int, dict]] = []  # (position, parsed_call)
+            suspended_action_id: int | None = None
 
             for pos, pc in enumerate(parsed_calls):
                 tool_name = pc["tool_name"]
@@ -843,6 +844,7 @@ class InvestmentAgent:
                             "description": description,
                             "payload": tool_input,
                         }
+                        suspended_action_id = action.id
                         result_str = json.dumps(
                             {
                                 "status": "pending_confirmation",
@@ -989,6 +991,23 @@ class InvestmentAgent:
                     "tool_use_id": tool_use_id,
                     "render_hint": render_hint,
                 }
+
+            # ── Suspend if this iteration proposed an Ask action ──────
+            # An interactive Ask parks the turn until exactly one
+            # resolution resumes it (via resume_context). Do NOT rebuild
+            # the prompt or call the model again (#230, C117 cascade).
+            if suspended_action_id is not None:
+                turn_log.log_context_event(
+                    "waiting_for_action",
+                    iteration=iteration,
+                    action_id=suspended_action_id,
+                )
+                turn_log.log_turn_end()
+                yield {
+                    "type": "waiting_for_action",
+                    "action_id": suspended_action_id,
+                }
+                return
 
             # Circuit breaker check after processing all tool calls
             if breakers.any_tripped():
