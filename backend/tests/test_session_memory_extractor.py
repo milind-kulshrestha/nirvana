@@ -17,12 +17,17 @@ class TestExtractSessionSummary:
             "key_facts": ["AAPL PE ratio is 28", "User prefers tech stocks"],
         })
 
-        with patch("app.lib.agent.session_memory.litellm.acompletion", new_callable=AsyncMock, return_value=mock_response):
+        with patch(
+            "app.lib.agent.session_memory.litellm.acompletion",
+            new_callable=AsyncMock,
+            return_value=mock_response,
+        ) as completion:
             result = await extract_session_summary(
                 tool_results="get_quote(AAPL) -> price: 180\nget_quote(MSFT) -> price: 420",
                 query="Compare AAPL and MSFT earnings",
             )
 
+        assert completion.await_args.kwargs["max_tokens"] == 300
         assert "summary" in result
         assert "key_facts" in result
         assert isinstance(result["key_facts"], list)

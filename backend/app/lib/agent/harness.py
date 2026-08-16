@@ -58,6 +58,33 @@ logger = logging.getLogger(__name__)
 _CLEAN_FINISH_REASONS = frozenset({"stop"})
 
 
+def _required_output_limit(model: str) -> int | None:
+    try:
+        _, provider, _, _ = litellm.get_llm_provider(model)
+    except Exception as exc:
+        raise ValueError(
+            f"Unable to resolve provider metadata for model '{model}'"
+        ) from exc
+
+    if provider != "anthropic":
+        return None
+
+    try:
+        limit = litellm.get_max_tokens(model)
+    except Exception as exc:
+        raise ValueError(
+            f"Provider '{provider}' requires an explicit output-token limit, but "
+            f"model '{model}' has no output-token metadata"
+        ) from exc
+
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+        raise ValueError(
+            f"Provider '{provider}' requires an explicit output-token limit, but "
+            f"model '{model}' has no output-token metadata"
+        )
+    return limit
+
+
 def compose_system_prompt(
     *,
     conversation,
@@ -322,13 +349,15 @@ class InvestmentAgent:
         kwargs: dict = {
             "model": self.model,
             "messages": openai_messages,
-            "max_tokens": self.config.max_tokens_per_reply,
             "stream": True,
             # Opt into the final usage chunk; without this LiteLLM streams no
             # token counts and cost can't be derived. The usage chunk has an
             # empty ``choices`` array (handled in the stream loop below).
             "stream_options": {"include_usage": True},
         }
+        output_limit = _required_output_limit(self.model)
+        if output_limit is not None:
+            kwargs["max_tokens"] = output_limit
         if api_key:
             kwargs["api_key"] = api_key
         if openai_tools:
