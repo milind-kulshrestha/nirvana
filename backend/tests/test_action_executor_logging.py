@@ -140,7 +140,7 @@ class TestActionExecutorRejectionLogging:
         assert entry.action_type == "flaky_tool"
         assert entry.source == "action_executor"
         assert entry.before_json is None
-        assert entry.after_json == {"error": "provider exploded", "status": "rejected"}
+        assert entry.after_json == {"error": "provider exploded", "status": "failed"}
         assert entry.pending_action_id == action.id
 
     def test_tool_exception_logs_one_rejection(self, db, monkeypatch):
@@ -161,7 +161,7 @@ class TestActionExecutorRejectionLogging:
         assert logs[0].action_type == "raising_tool"
         assert logs[0].source == "action_executor"
         assert logs[0].before_json is None
-        assert logs[0].after_json == {"error": "kaboom", "status": "rejected"}
+        assert logs[0].after_json == {"error": "kaboom", "status": "failed"}
 
     def test_unknown_tool_logs_one_rejection(self, db, monkeypatch):
         """An unresolved tool name writes exactly one rejection row."""
@@ -179,7 +179,7 @@ class TestActionExecutorRejectionLogging:
         assert logs[0].before_json is None
         assert logs[0].after_json == {
             "error": "Unknown tool: ghost_tool",
-            "status": "rejected",
+            "status": "failed",
         }
 
     def test_legacy_handler_exception_logs_one_rejection(self, db):
@@ -206,7 +206,7 @@ class TestActionExecutorRejectionLogging:
         assert logs[0].before_json is None
         assert logs[0].after_json == {
             "error": "Watchlist not found",
-            "status": "rejected",
+            "status": "failed",
         }
 
 

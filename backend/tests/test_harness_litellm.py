@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -66,6 +68,7 @@ async def test_stream_requests_usage_and_reports_tokens_and_cost():
         async def _gen():
             yield _make_chunk(content="Hello")
             yield _make_chunk(content=" world")
+            yield _make_chunk(finish_reason="stop")  # real streams signal completion
             yield _make_usage_chunk(100, 20, response_cost=0.0042)
 
         return _gen()
@@ -102,6 +105,7 @@ async def test_stream_computes_cost_when_litellm_omits_it():
     async def fake_acompletion(**kwargs):
         async def _gen():
             yield _make_chunk(content="Hi")
+            yield _make_chunk(finish_reason="stop")  # real streams signal completion
             yield _make_usage_chunk(200, 50, response_cost=None)
 
         return _gen()
@@ -294,6 +298,325 @@ async def test_stream_surfaces_error_on_empty_completion():
     assert "done" not in types, f"starved turn must not masquerade as a done: {events}"
 
 
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_finish_length_prose():
+    """A truncated prose response (finish_reason=length) must not masquerade as done.
+
+    Regression for #230 / C117: the provider hit the output cap and returned
+    finish_reason=length mid-answer, but the harness emitted an ordinary ``done``
+    and the truncated text was persisted as complete. A non-success terminal
+    finish reason must fail closed — a typed ``incomplete`` event, never ``done``.
+    """
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="Here is the first half of a long ")
+            yield _make_chunk(finish_reason="length")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"truncated turn must not emit done: {events}"
+    incomplete = [e for e in events if e["type"] == "incomplete"]
+    assert incomplete, f"expected a typed incomplete event, got {types}"
+    assert incomplete[0]["reason"] == "length"
+
+
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_malformed_tool_arguments():
+    """Truncated/invalid tool-call JSON must not become an empty {} call.
+
+    Regression for #230 / C117: a partially streamed save_view call failed JSON
+    parsing and was silently coerced to input={}, which became an empty WRITE
+    and a doomed pending approval. Malformed arguments must fail closed — a typed
+    ``malformed`` event, never a tool_call with empty input.
+    """
+    from app.lib.agent.tool_protocol import Tool, ToolClassification, ToolResult
+
+    async def mock_get_quote(input, ctx):
+        return ToolResult(output={"price": 150})
+
+    async def fake_acompletion(**kwargs):
+        tc = MagicMock()
+        tc.index = 0
+        tc.id = "call_1"
+        tc.function = MagicMock()
+        tc.function.name = "get_quote"
+        tc.function.arguments = '{"symbol": "AAP'  # truncated — invalid JSON
+
+        async def _gen():
+            yield _make_chunk(tool_calls=[tc])
+            yield _make_chunk(finish_reason="tool_calls")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        agent.registry.register(
+            Tool(
+                name="get_quote",
+                description="Get quote",
+                input_schema={
+                    "type": "object",
+                    "properties": {"symbol": {"type": "string"}},
+                },
+                classification=ToolClassification.READ,
+                handler=mock_get_quote,
+            )
+        )
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"malformed turn must not emit done: {types}"
+    assert not any(e["type"] == "tool_call" for e in events), (
+        f"malformed args must not produce a tool_call: {events}"
+    )
+    malformed = [e for e in events if e["type"] == "malformed"]
+    assert malformed, f"expected a typed malformed event, got {types}"
+    assert malformed[0]["reason"] == "tool_arguments"
+
+
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_content_filter():
+    """A content_filter finish_reason must not masquerade as done.
+
+    Regression for #230: the provider blocked/filtered the response
+    (finish_reason=content_filter) and returned partial prose, but the harness
+    emitted an ordinary ``done`` and persisted the censored text as a complete
+    answer. Only a clean completion (stop / EOF) may yield ``done``; every other
+    terminal finish reason fails closed with a typed ``incomplete`` event.
+    """
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="Partial answer before the filter tripped ")
+            yield _make_chunk(finish_reason="content_filter")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"filtered turn must not emit done: {events}"
+    incomplete = [e for e in events if e["type"] == "incomplete"]
+    assert incomplete, f"expected a typed incomplete event, got {types}"
+    assert incomplete[0]["reason"] == "content_filter"
+
+
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_unknown_finish_reason():
+    """An unrecognized (native/provider-specific) finish_reason fails closed.
+
+    Regression for #230: the done-path allowlists only clean completions
+    (``stop`` / EOF). A finish_reason the harness does not recognize — a native
+    provider value, a malformed native tool-call marker, or anything new — must
+    not be trusted as a real answer; it fails closed with a typed ``incomplete``
+    event carrying the raw reason, never an ordinary ``done``.
+    """
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="Some text that ended for an unknown reason ")
+            yield _make_chunk(finish_reason="MALFORMED_FUNCTION_CALL")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"unknown-reason turn must not emit done: {events}"
+    incomplete = [e for e in events if e["type"] == "incomplete"]
+    assert incomplete, f"expected a typed incomplete event, got {types}"
+    assert incomplete[0]["reason"] == "MALFORMED_FUNCTION_CALL"
+
+
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_missing_required_tool_arg():
+    """Valid-JSON tool args missing a required field must fail closed.
+
+    Regression for #230 / C117: truncation can yield arguments that parse as a
+    dict yet drop a required field — e.g. a save_view with a name but no content,
+    the empty-WRITE class. Slice 2 only rejects non-dict args; a dict missing a
+    field the tool declares ``required`` must also fail closed *before* dispatch —
+    a typed ``malformed`` event, never a tool_call and never a handler run.
+    """
+    from app.lib.agent.tool_protocol import Tool, ToolClassification, ToolResult
+
+    dispatched = []
+
+    async def mock_save_view(input, ctx):
+        dispatched.append(input)
+        return ToolResult(output={"ok": True})
+
+    async def fake_acompletion(**kwargs):
+        tc = MagicMock()
+        tc.index = 0
+        tc.id = "call_1"
+        tc.function = MagicMock()
+        tc.function.name = "save_view"
+        # Valid JSON dict, but the required "content" field is absent.
+        tc.function.arguments = '{"name": "My View"}'
+
+        async def _gen():
+            yield _make_chunk(tool_calls=[tc])
+            yield _make_chunk(finish_reason="tool_calls")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        agent.registry.register(
+            Tool(
+                name="save_view",
+                description="Save a view",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["name", "content"],
+                },
+                classification=ToolClassification.READ,
+                handler=mock_save_view,
+            )
+        )
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"missing-arg turn must not emit done: {types}"
+    assert not any(e["type"] == "tool_call" for e in events), (
+        f"missing required arg must not produce a tool_call: {events}"
+    )
+    assert not dispatched, (
+        f"handler must not run on a missing required arg: {dispatched}"
+    )
+    malformed = [e for e in events if e["type"] == "malformed"]
+    assert malformed, f"expected a typed malformed event, got {types}"
+    assert malformed[0]["reason"] == "missing_required_args"
+
+
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_schema_invalid_tool_arg():
+    """Tool args that satisfy required-presence but violate a field's type
+    must fail closed before permission resolution.
+
+    Regression for #230 / C117: the earlier slices only reject non-dict args and
+    absent required fields. A dict with every required field present but the
+    wrong *type* — e.g. ``name`` as an integer where the schema declares a
+    string — must also fail closed with a typed ``malformed`` event, never a
+    tool_call and never a handler run.
+    """
+    from app.lib.agent.tool_protocol import Tool, ToolClassification, ToolResult
+
+    dispatched = []
+
+    async def mock_save_view(input, ctx):
+        dispatched.append(input)
+        return ToolResult(output={"ok": True})
+
+    async def fake_acompletion(**kwargs):
+        tc = MagicMock()
+        tc.index = 0
+        tc.id = "call_1"
+        tc.function = MagicMock()
+        tc.function.name = "save_view"
+        # Every required field present, but ``name`` is an int, not a string.
+        tc.function.arguments = '{"name": 123, "content": "body"}'
+
+        async def _gen():
+            yield _make_chunk(tool_calls=[tc])
+            yield _make_chunk(finish_reason="tool_calls")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        agent.registry.register(
+            Tool(
+                name="save_view",
+                description="Save a view",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["name", "content"],
+                },
+                classification=ToolClassification.READ,
+                handler=mock_save_view,
+            )
+        )
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"schema-invalid turn must not emit done: {types}"
+    assert not any(e["type"] == "tool_call" for e in events), (
+        f"schema-invalid arg must not produce a tool_call: {events}"
+    )
+    assert not dispatched, f"handler must not run on a schema-invalid arg: {dispatched}"
+    malformed = [e for e in events if e["type"] == "malformed"]
+    assert malformed, f"expected a typed malformed event, got {types}"
+    assert malformed[0]["reason"] == "schema_invalid"
+
+
 def test_harness_loads_permissions_from_config():
     """InvestmentAgent should load permissions_config from config_manager."""
     from app.lib.agent.harness import InvestmentAgent
@@ -309,3 +632,143 @@ def test_harness_loads_permissions_from_config():
         agent = InvestmentAgent(user_id=1, db=db)
 
     assert agent.config.permissions_config == fake_config
+
+
+class _CancellingStream:
+    """A provider stream that yields one token, then simulates task
+    cancellation on the next pull (client disconnect mid-stream)."""
+
+    def __init__(self):
+        self.closed = False
+        self._yielded = False
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self._yielded:
+            self._yielded = True
+            return _make_chunk(content="partial ")
+        raise asyncio.CancelledError()
+
+    async def aclose(self):
+        self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_stream_cancellation_finalizes_and_closes_provider_stream(
+    tmp_path, monkeypatch
+):
+    """A cancelled turn must close the provider stream, write a terminal audit
+    entry, and re-raise — never swallow the cancellation or claim success.
+
+    Regression for #230: ``asyncio.CancelledError`` is a ``BaseException`` and
+    slips past the harness's ``except Exception``. Without a dedicated handler
+    the provider stream leaks and the turn vanishes from telemetry (no
+    ``turn_end``). Cancellation must finalize the turn as incomplete.
+    """
+    monkeypatch.setenv("NIRVANA_LOGS_DIR", str(tmp_path))
+
+    stream = _CancellingStream()
+
+    async def fake_acompletion(**kwargs):
+        return stream
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        agent.conversation_id = 777  # so the turn logger writes an audit file
+
+        events = []
+        with pytest.raises(asyncio.CancelledError):
+            async for event in agent.stream_response(
+                [{"role": "user", "content": "hi"}]
+            ):
+                events.append(event)
+
+    # Never claims success on a cancelled turn.
+    assert "done" not in [e["type"] for e in events]
+    # The provider stream is closed, not leaked.
+    assert stream.closed, "cancelled turn must close the provider stream"
+    # A terminal audit entry is written so the turn does not vanish.
+    from app.lib.agent.turn_logger import read_log
+
+    entries = read_log(777, log_dir=tmp_path)
+    assert any(e.get("event") == "turn_end" for e in entries), (
+        f"cancelled turn must write a terminal turn_end entry, got {entries}"
+    )
+
+
+@pytest.mark.asyncio
+async def test_stream_fails_closed_on_clean_eof_without_finish_reason():
+    """A stream that ends with partial text but no terminal finish_reason must
+    not masquerade as done.
+
+    Regression for #230: a provider stream can close cleanly (EOF) after
+    emitting text without ever setting a finish_reason. Treating ``None`` as a
+    clean reason let that partial text through as an ordinary ``done``. A missing
+    terminal reason is not an accepted completion — fail closed with a typed
+    ``incomplete`` event.
+    """
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            # Text, then the stream just ends — no finish_reason ever set.
+            yield _make_chunk(content="An answer cut off at EOF ")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"clean-EOF turn must not emit done: {events}"
+    incomplete = [e for e in events if e["type"] == "incomplete"]
+    assert incomplete, f"expected a typed incomplete event, got {types}"
+    assert incomplete[0]["reason"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["function_call", "MALFORMED_FUNCTION_CALL", "wat"])
+async def test_stream_fails_closed_on_other_non_clean_finish_reasons(reason):
+    """The finish-reason policy: only ``stop`` completes. Legacy ``function_call``,
+    provider-native malformed markers, and unknown values all fail closed as
+    ``incomplete`` — never ``done`` (#230)."""
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            yield _make_chunk(content="partial ")
+            yield _make_chunk(finish_reason=reason)
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    types = [e["type"] for e in events]
+    assert "done" not in types, f"{reason} must not emit done: {events}"
+    incomplete = [e for e in events if e["type"] == "incomplete"]
+    assert incomplete and incomplete[0]["reason"] == reason

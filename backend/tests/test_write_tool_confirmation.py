@@ -126,6 +126,12 @@ async def test_write_tool_emits_action_proposed():
     # The tool should NOT have been executed directly
     assert not handler_called, "Write tool handler should not be called directly"
 
+    # #230: the proposing turn suspends — the model is NOT called a second time
+    assert call_count == 1, "harness must not call the LLM again before resolution"
+    assert "waiting_for_action" in event_types
+    waiting = next(e for e in events if e["type"] == "waiting_for_action")
+    assert waiting["action_id"] == 42
+
 
 @pytest.mark.asyncio
 async def test_read_tool_executes_directly():

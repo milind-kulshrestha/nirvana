@@ -3,11 +3,13 @@
 Port of Dexter's scratchpad-backed context management architecture.
 """
 
+import asyncio
 import json
 import logging
 import time
 from typing import AsyncGenerator
 
+import jsonschema
 import litellm
 from sqlalchemy.orm import Session
 
@@ -43,6 +45,17 @@ from app.models.memory_fact import MemoryFact
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
+
+# Finish reasons that mark a trustworthy, complete answer on the no-tool-calls
+# path. Only these may be emitted as ``done`` and persisted as complete: a
+# natural stop, or a clean EOF where the provider set no reason (``None``).
+# Every other reason — ``length``, ``content_filter``, a native malformed
+# marker, or anything unrecognized — fails closed (#230 / C117).
+# Only an explicit ``stop`` completes a turn. A missing terminal reason
+# (``None``) means the stream closed without the provider signalling
+# completion — a clean-EOF truncation — and must fail closed like any other
+# non-success reason (#230).
+_CLEAN_FINISH_REASONS = frozenset({"stop"})
 
 
 def compose_system_prompt(
@@ -502,6 +515,25 @@ class InvestmentAgent:
                         "message": f"Context overflow after retries: {str(e)}",
                     }
                     return
+            except asyncio.CancelledError:
+                # Client disconnect / turn cancellation. CancelledError is a
+                # BaseException, so it slips past the ``except Exception`` below
+                # — without this the provider stream leaks and the turn vanishes
+                # from telemetry (no terminal audit entry). Close the stream,
+                # record a terminal turn_end, and re-raise; never swallow a
+                # cancellation or claim success (#230).
+                logger.info(
+                    "Turn cancelled mid-stream", extra=self._log_extra(iteration)
+                )
+                aclose = getattr(response_stream, "aclose", None)
+                if aclose is not None:
+                    try:
+                        await aclose()
+                    except Exception:
+                        pass
+                turn_log.log_context_event("cancelled", iteration=iteration)
+                turn_log.log_turn_end()
+                raise
             except Exception as e:
                 logger.exception("API error", extra=self._log_extra(iteration))
                 turn_log.log_turn_end()
@@ -514,8 +546,11 @@ class InvestmentAgent:
                 # raised) is not a successful turn — the provider returned
                 # nothing, e.g. credits/quota exhausted mid-turn. Surface it as a
                 # failed turn instead of a silent, empty "done" that hides the
-                # starvation (#213). Raised provider errors are already handled
-                # by the except around the stream above.
+                # starvation (#213). Checked *before* the finish-reason policy so
+                # a starved stream (which also carries no terminal reason) keeps
+                # its actionable rate-limit/credits message rather than a generic
+                # ``incomplete``. Raised provider errors are handled by the
+                # except around the stream above.
                 if not full_response_text.strip():
                     logger.warning(
                         "Empty completion (no content, no tool calls) — treating "
@@ -530,6 +565,28 @@ class InvestmentAgent:
                             "may be rate-limited or out of API credits — check "
                             "your plan and try again."
                         ),
+                    }
+                    return
+                # Fail closed on any non-clean terminal finish reason (#230 /
+                # C117). Only a clean completion may be emitted as ``done`` and
+                # persisted as complete (see ``_CLEAN_FINISH_REASONS``). Every
+                # other reason means the text is not a trustworthy answer:
+                # ``length`` (output cap hit mid-answer), ``content_filter`` (the
+                # provider blocked the text), a native malformed marker, a
+                # missing terminal reason (clean-EOF truncation), or a value the
+                # harness does not recognize. Surface a typed ``incomplete``
+                # event carrying the raw reason and end the turn.
+                if finish_reason not in _CLEAN_FINISH_REASONS:
+                    logger.warning(
+                        "Non-clean finish_reason=%s — failing closed",
+                        finish_reason,
+                        extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "incomplete",
+                        "reason": finish_reason,
+                        "content": full_response_text or None,
                     }
                     return
                 yield {
@@ -567,10 +624,66 @@ class InvestmentAgent:
                 tc = pending_tool_calls[idx]
                 tool_name = tc["name"]
                 tool_use_id = tc["id"]
+                # Fail closed on malformed tool arguments (#230 / C117). A
+                # truncated or invalid arguments stream must never be coerced to
+                # an empty ``{}`` call — in C117 that empty WRITE survived into a
+                # doomed pending approval. Require the arguments to decode to a
+                # JSON *object*; anything else (a decode error, or a valid
+                # scalar/list/null) ends the turn with a typed ``malformed`` event.
                 try:
                     tool_input = json.loads(tc["arguments"]) if tc["arguments"] else {}
                 except json.JSONDecodeError:
-                    tool_input = {}
+                    tool_input = None
+                if not isinstance(tool_input, dict):
+                    logger.warning(
+                        "Malformed tool arguments for %s — failing closed",
+                        tool_name,
+                        extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "malformed",
+                        "reason": "tool_arguments",
+                        "tool": tool_name,
+                    }
+                    return
+                # Fail closed on a valid-JSON but schema-invalid call (#230 /
+                # C117). Truncation or a confused model can drop a required field
+                # *or* emit one with the wrong type while the args still parse as
+                # a dict — e.g. a save_view with a name but no content (the empty-
+                # WRITE class that in C117 dispatched and looped to the iteration
+                # limit), or a field typed wrong. Validate the full arguments
+                # against the tool's declared input_schema before dispatch: a
+                # missing required field or a type/enum violation ends the turn
+                # with a typed ``malformed`` event. jsonschema stops at the first
+                # error, so map its validator keyword back to the reason.
+                # ponytail: compiles the validator per call — cache per tool if a
+                # hot loop ever makes it measurable.
+                tool_obj = self.registry.get(tool_name)
+                if tool_obj:
+                    try:
+                        jsonschema.validate(tool_input, tool_obj.input_schema)
+                    except jsonschema.ValidationError as exc:
+                        reason = (
+                            "missing_required_args"
+                            if exc.validator == "required"
+                            else "schema_invalid"
+                        )
+                        logger.warning(
+                            "Tool %s failed schema validation (%s) — failing "
+                            "closed: %s",
+                            tool_name,
+                            reason,
+                            exc.message,
+                            extra=self._log_extra(iteration),
+                        )
+                        turn_log.log_turn_end()
+                        yield {
+                            "type": "malformed",
+                            "reason": reason,
+                            "tool": tool_name,
+                        }
+                        return
                 parsed_calls.append(
                     {
                         "idx": idx,
@@ -603,6 +716,7 @@ class InvestmentAgent:
             results: dict[int, str | None] = {}
             read_batch: list[tuple[int, dict]] = []  # (position, parsed_call)
             serial_queue: list[tuple[int, dict]] = []  # (position, parsed_call)
+            suspended_action_id: int | None = None
 
             for pos, pc in enumerate(parsed_calls):
                 tool_name = pc["tool_name"]
@@ -738,20 +852,66 @@ class InvestmentAgent:
                 decision = pc["_decision"]
 
                 if isinstance(decision, Ask):
+                    from sqlalchemy import and_
                     from app.models.pending_action import PendingAction
 
                     serial_start = time.monotonic()
                     try:
-                        action = PendingAction(
-                            user_id=self.tool_context.user_id,
-                            conversation_id=self.tool_context.conversation_id,
-                            action_type=tool_name,
-                            action_payload={"tool_input": tool_input},
-                            status="pending",
+                        # Match any open (pending) or already-failed request with
+                        # the identical payload so we never spawn a duplicate row
+                        # or re-propose an action that already failed (#230).
+                        payload = {"tool_input": tool_input}
+                        prior = (
+                            self.tool_context.db.query(PendingAction)
+                            .filter(
+                                and_(
+                                    PendingAction.conversation_id
+                                    == self.tool_context.conversation_id,
+                                    PendingAction.action_type == tool_name,
+                                    PendingAction.status.in_(("pending", "failed")),
+                                )
+                            )
+                            .all()
                         )
-                        self.tool_context.db.add(action)
-                        self.tool_context.db.commit()
-                        self.tool_context.db.refresh(action)
+                        match = next(
+                            (a for a in prior if a.action_payload == payload), None
+                        )
+                        if match is not None and match.status == "failed":
+                            # An action that already failed once is terminal —
+                            # hand the agent an error, do not re-propose (#230).
+                            results[pos] = json.dumps(
+                                {
+                                    "error": "This action already failed once and will not be retried."
+                                }
+                            )
+                            tool_breaker.record_failure()
+                            turn_log.log_tool_call(
+                                iteration=iteration,
+                                tool_name=tool_name,
+                                tool_input=tool_input,
+                                output=results[pos],
+                                duration_ms=int(
+                                    (time.monotonic() - serial_start) * 1000
+                                ),
+                                success=False,
+                                error="already failed",
+                                permission="ask",
+                                permission_source=getattr(decision, "source", None),
+                            )
+                            continue  # no row, no suspend on a denied re-proposal
+                        if match is not None and match.status == "pending":
+                            action = match  # idempotent: reuse the open request
+                        else:
+                            action = PendingAction(
+                                user_id=self.tool_context.user_id,
+                                conversation_id=self.tool_context.conversation_id,
+                                action_type=tool_name,
+                                action_payload=payload,
+                                status="pending",
+                            )
+                            self.tool_context.db.add(action)
+                            self.tool_context.db.commit()
+                            self.tool_context.db.refresh(action)
 
                         # Full input rides in `payload` so the frontend can show a
                         # rich preview; the description stays short.
@@ -767,6 +927,7 @@ class InvestmentAgent:
                             "description": description,
                             "payload": tool_input,
                         }
+                        suspended_action_id = action.id
                         result_str = json.dumps(
                             {
                                 "status": "pending_confirmation",
@@ -913,6 +1074,23 @@ class InvestmentAgent:
                     "tool_use_id": tool_use_id,
                     "render_hint": render_hint,
                 }
+
+            # ── Suspend if this iteration proposed an Ask action ──────
+            # An interactive Ask parks the turn until exactly one
+            # resolution resumes it (via resume_context). Do NOT rebuild
+            # the prompt or call the model again (#230, C117 cascade).
+            if suspended_action_id is not None:
+                turn_log.log_context_event(
+                    "waiting_for_action",
+                    iteration=iteration,
+                    action_id=suspended_action_id,
+                )
+                turn_log.log_turn_end()
+                yield {
+                    "type": "waiting_for_action",
+                    "action_id": suspended_action_id,
+                }
+                return
 
             # Circuit breaker check after processing all tool calls
             if breakers.any_tripped():

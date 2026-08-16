@@ -69,17 +69,20 @@ class ActionExecutor:
             return {"success": True, "result": result}
         except Exception as e:
             logger.error(f"Action execution failed: {e}")
-            action.status = "rejected"
+            action.status = "failed"
             action.resolved_at = datetime.utcnow()
             self.db.commit()
             self._log_rejection(action, str(e))
             return {"error": str(e)}
 
-    def _log_rejection(self, action: PendingAction, error: str) -> None:
+    def _log_rejection(
+        self, action: PendingAction, error: str, status: str = "failed"
+    ) -> None:
         """Write a single audit row for a confirmed action that failed.
 
         Confirmed-action failures must leave a durable trace (GH #60); every
-        rejection path records before returning ``{"error": ...}``.
+        rejection path records before returning ``{"error": ...}``. ``status``
+        distinguishes a system ``failed`` (default) from a user ``rejected``.
         """
         from app.lib.agent.state_log import record as log_record
 
@@ -89,7 +92,7 @@ class ActionExecutor:
             conversation_id=action.conversation_id,
             action_type=action.action_type,
             before_snapshot=None,
-            after_snapshot={"error": error, "status": "rejected"},
+            after_snapshot={"error": error, "status": status},
             pending_action_id=action.id,
             source="action_executor",
         )
@@ -201,7 +204,7 @@ class ActionExecutor:
         registry = build_builtin_registry()
         tool = registry.get(action.action_type)
         if not tool:
-            action.status = "rejected"
+            action.status = "failed"
             action.resolved_at = datetime.utcnow()
             self.db.commit()
             error = f"Unknown tool: {action.action_type}"
@@ -222,7 +225,7 @@ class ActionExecutor:
             # than raising, so a tool-level failure must not be recorded as a
             # success. Reject the action and surface the error to the caller.
             if getattr(result, "is_error", False):
-                action.status = "rejected"
+                action.status = "failed"
                 action.resolved_at = datetime.utcnow()
                 self.db.commit()
                 self._log_rejection(action, result.error)
@@ -246,7 +249,7 @@ class ActionExecutor:
             return {"success": True, "result": str(result)}
         except Exception as e:
             logger.error(f"Tool action execution failed: {e}")
-            action.status = "rejected"
+            action.status = "failed"
             action.resolved_at = datetime.utcnow()
             self.db.commit()
             self._log_rejection(action, str(e))
