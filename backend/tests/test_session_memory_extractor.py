@@ -1,4 +1,5 @@
 """Tests for session memory extractor (F-M4)."""
+
 import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -12,12 +13,18 @@ class TestExtractSessionSummary:
         """Extractor should return a dict with summary and key_facts."""
         mock_response = MagicMock()
         mock_response.choices = [MagicMock()]
-        mock_response.choices[0].message.content = json.dumps({
-            "summary": "User researched AAPL earnings and compared to MSFT",
-            "key_facts": ["AAPL PE ratio is 28", "User prefers tech stocks"],
-        })
+        mock_response.choices[0].message.content = json.dumps(
+            {
+                "summary": "User researched AAPL earnings and compared to MSFT",
+                "key_facts": ["AAPL PE ratio is 28", "User prefers tech stocks"],
+            }
+        )
 
-        with patch("app.lib.agent.session_memory.litellm.acompletion", new_callable=AsyncMock, return_value=mock_response):
+        with patch(
+            "app.lib.agent.session_memory.litellm.acompletion",
+            new_callable=AsyncMock,
+            return_value=mock_response,
+        ):
             result = await extract_session_summary(
                 tool_results="get_quote(AAPL) -> price: 180\nget_quote(MSFT) -> price: 420",
                 query="Compare AAPL and MSFT earnings",
@@ -29,7 +36,11 @@ class TestExtractSessionSummary:
 
     @pytest.mark.asyncio
     async def test_returns_empty_on_failure(self):
-        with patch("app.lib.agent.session_memory.litellm.acompletion", new_callable=AsyncMock, side_effect=Exception("API down")):
+        with patch(
+            "app.lib.agent.session_memory.litellm.acompletion",
+            new_callable=AsyncMock,
+            side_effect=Exception("API down"),
+        ):
             result = await extract_session_summary(
                 tool_results="some data",
                 query="test query",
@@ -42,7 +53,11 @@ class TestExtractSessionSummary:
         mock_response.choices = [MagicMock()]
         mock_response.choices[0].message.content = "not json at all"
 
-        with patch("app.lib.agent.session_memory.litellm.acompletion", new_callable=AsyncMock, return_value=mock_response):
+        with patch(
+            "app.lib.agent.session_memory.litellm.acompletion",
+            new_callable=AsyncMock,
+            return_value=mock_response,
+        ):
             result = await extract_session_summary(tool_results="data", query="q")
         assert result == {}
 
@@ -55,7 +70,8 @@ class TestUpdateSessionMemory:
         db.query.return_value.filter.return_value.first.return_value = conv
 
         update_session_memory(
-            db, conversation_id=1,
+            db,
+            conversation_id=1,
             summary={"summary": "User asked about AAPL", "key_facts": ["bullish"]},
         )
 
@@ -73,7 +89,8 @@ class TestUpdateSessionMemory:
         db.query.return_value.filter.return_value.first.return_value = conv
 
         update_session_memory(
-            db, conversation_id=1,
+            db,
+            conversation_id=1,
             summary={"summary": "New summary", "key_facts": ["fact2"]},
         )
 
@@ -88,3 +105,32 @@ class TestUpdateSessionMemory:
         # Should not raise
         update_session_memory(db, conversation_id=999, summary={"summary": "x"})
         db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_session_summary_applies_timeout_and_disables_litellm_retries(
+    monkeypatch,
+):
+    monkeypatch.setenv("LLM_OVERALL_TIMEOUT_SECONDS", "9")
+    mock_response = MagicMock()
+    mock_response.choices = [MagicMock()]
+    mock_response.choices[0].message.content = json.dumps(
+        {"summary": "summary", "key_facts": []}
+    )
+    captured_kwargs = {}
+
+    async def fake_acompletion(**kwargs):
+        captured_kwargs.update(kwargs)
+        return mock_response
+
+    with patch(
+        "app.lib.agent.session_memory.litellm.acompletion",
+        side_effect=fake_acompletion,
+    ):
+        result = await extract_session_summary(
+            tool_results="data", query="q", api_key="test-key"
+        )
+
+    assert result["summary"] == "summary"
+    assert captured_kwargs["timeout"] == 9.0
+    assert captured_kwargs["num_retries"] == 0

@@ -16,6 +16,15 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.lib.agent.breaker_box import BreakerBox
 from app.lib.agent.config import DEFAULT_HARNESS_CONFIG, HarnessConfig
+from app.lib.agent.llm_retry import (
+    FailureClass,
+    classify_failure,
+    log_attempt,
+    nonstream_completion_with_retry,
+    should_retry,
+    stream_chunks_with_timeouts,
+    wait_before_retry,
+)
 from app.lib.agent.prompts import (
     system_layer,
     session_layer,
@@ -324,6 +333,8 @@ class InvestmentAgent:
             "messages": openai_messages,
             "max_tokens": self.config.max_tokens_per_reply,
             "stream": True,
+            "timeout": settings.LLM_OVERALL_TIMEOUT_SECONDS,
+            "num_retries": 0,
             # Opt into the final usage chunk; without this LiteLLM streams no
             # token counts and cost can't be derived. The usage chunk has an
             # empty ``choices`` array (handled in the stream loop below).
@@ -417,6 +428,7 @@ class InvestmentAgent:
             max_total=self.config.tool_breaker_max_total,
         )
         tool_breaker = breakers.get("tool")
+        llm_breaker = breakers.get("llm")
 
         while iteration < self.config.max_iterations:
             iteration += 1
@@ -427,157 +439,268 @@ class InvestmentAgent:
             ]
             kwargs = self._build_litellm_kwargs(api_messages, all_tool_schemas)
 
-            llm_start = time.monotonic()
-            # Hoisted before the try so the interrupt/error handlers can log an
-            # interrupted LLM call with whatever usage/finish is known (#230).
-            finish_reason = None
-            usage = None
-            try:
-                response_stream = await litellm.acompletion(**kwargs)
-                pending_tool_calls: dict[int, dict] = {}  # index -> accumulated call
+            restart_iteration = False
+            llm_attempt = 0
+            while True:
+                llm_attempt += 1
+                llm_start = time.monotonic()
+                finish_reason = None
+                usage = None
+                data_started = False
+                pending_tool_calls: dict[int, dict] = {}
                 last_chunk = None
                 usage_chunk = None
+                response_stream = None
 
-                async for chunk in response_stream:
-                    last_chunk = chunk
-                    # The final usage chunk (stream_options include_usage) carries
-                    # totals but an empty ``choices`` array — capture and skip it.
-                    if getattr(chunk, "usage", None):
-                        usage = chunk.usage
-                        usage_chunk = chunk
-                    if not chunk.choices:
-                        continue
-                    choice = chunk.choices[0]
-                    delta = choice.delta
-                    finish_reason = choice.finish_reason or finish_reason
+                try:
+                    response_stream = stream_chunks_with_timeouts(
+                        litellm.acompletion, kwargs
+                    )
+                    async for chunk in response_stream:
+                        last_chunk = chunk
+                        if getattr(chunk, "usage", None):
+                            usage = chunk.usage
+                            usage_chunk = chunk
+                        if not chunk.choices:
+                            continue
+                        choice = chunk.choices[0]
+                        delta = choice.delta
+                        finish_reason = choice.finish_reason or finish_reason
 
-                    if delta.content:
-                        full_response_text += delta.content
-                        yield {"type": "token", "content": delta.content}
+                        if delta.content:
+                            data_started = True
+                            full_response_text += delta.content
+                            yield {"type": "token", "content": delta.content}
 
-                    if delta.tool_calls:
-                        for tc in delta.tool_calls:
-                            idx = tc.index
-                            if idx not in pending_tool_calls:
-                                pending_tool_calls[idx] = {
-                                    "id": "",
-                                    "name": "",
-                                    "arguments": "",
-                                }
-                            if tc.id:
-                                pending_tool_calls[idx]["id"] = tc.id
-                            if tc.function:
-                                if tc.function.name:
-                                    pending_tool_calls[idx]["name"] = tc.function.name
-                                if tc.function.arguments:
-                                    pending_tool_calls[idx]["arguments"] += (
-                                        tc.function.arguments
-                                    )
+                        if delta.tool_calls:
+                            data_started = True
+                            for tc in delta.tool_calls:
+                                idx = tc.index
+                                if idx not in pending_tool_calls:
+                                    pending_tool_calls[idx] = {
+                                        "id": "",
+                                        "name": "",
+                                        "arguments": "",
+                                    }
+                                if tc.id:
+                                    pending_tool_calls[idx]["id"] = tc.id
+                                if tc.function:
+                                    if tc.function.name:
+                                        pending_tool_calls[idx]["name"] = (
+                                            tc.function.name
+                                        )
+                                    if tc.function.arguments:
+                                        pending_tool_calls[idx]["arguments"] += (
+                                            tc.function.arguments
+                                        )
 
-                # Cost: prefer LiteLLM's computed response_cost (cache-aware),
-                # then fall back to per-token pricing from the usage totals.
-                response_cost = None
-                cost_chunk = usage_chunk if usage_chunk is not None else last_chunk
-                if cost_chunk is not None:
-                    hidden = getattr(cost_chunk, "_hidden_params", None)
-                    if hidden:
-                        response_cost = hidden.get("response_cost")
-                if response_cost is None and usage is not None:
-                    try:
-                        prompt_cost, completion_cost = litellm.cost_per_token(
-                            model=self.model,
-                            prompt_tokens=usage.prompt_tokens,
-                            completion_tokens=usage.completion_tokens,
+                    response_cost = None
+                    cost_chunk = usage_chunk if usage_chunk is not None else last_chunk
+                    if cost_chunk is not None:
+                        hidden = getattr(cost_chunk, "_hidden_params", None)
+                        if hidden:
+                            response_cost = hidden.get("response_cost")
+                    if response_cost is None and usage is not None:
+                        try:
+                            prompt_cost, completion_cost = litellm.cost_per_token(
+                                model=self.model,
+                                prompt_tokens=usage.prompt_tokens,
+                                completion_tokens=usage.completion_tokens,
+                            )
+                            response_cost = (prompt_cost or 0.0) + (
+                                completion_cost or 0.0
+                            )
+                        except Exception as cost_err:
+                            logger.debug("cost_per_token failed: %s", cost_err)
+
+                    llm_duration_ms = int((time.monotonic() - llm_start) * 1000)
+                    turn_log.log_llm_call(
+                        iteration=iteration,
+                        input_tokens=usage.prompt_tokens if usage else 0,
+                        output_tokens=usage.completion_tokens if usage else 0,
+                        cost_usd=response_cost,
+                        duration_ms=llm_duration_ms,
+                        finish_reason=finish_reason,
+                        response_text=full_response_text or None,
+                    )
+                    llm_breaker.record_success()
+                    log_attempt(
+                        logger,
+                        attempt=llm_attempt,
+                        failure_class=None,
+                        backoff_seconds=None,
+                        data_started=data_started,
+                        outcome="success",
+                        turn_log=turn_log,
+                    )
+                    break
+
+                except asyncio.CancelledError:
+                    log_attempt(
+                        logger,
+                        attempt=llm_attempt,
+                        failure_class=FailureClass.CANCELLATION,
+                        backoff_seconds=None,
+                        data_started=data_started,
+                        outcome="cancelled",
+                        turn_log=turn_log,
+                    )
+                    aclose = getattr(response_stream, "aclose", None)
+                    if aclose is not None:
+                        try:
+                            await aclose()
+                        except Exception:
+                            pass
+                    self._log_interrupted_call(
+                        turn_log,
+                        iteration,
+                        llm_start,
+                        finish_reason,
+                        usage,
+                        full_response_text,
+                    )
+                    turn_log.log_context_event("cancelled", iteration=iteration)
+                    turn_log.log_turn_end()
+                    raise
+                except litellm.ContextWindowExceededError:
+                    failure_class = FailureClass.CONTEXT_OVERFLOW
+                    llm_breaker.record_failure()
+                    self._log_interrupted_call(
+                        turn_log,
+                        iteration,
+                        llm_start,
+                        finish_reason,
+                        usage,
+                        full_response_text,
+                    )
+                    if data_started:
+                        log_attempt(
+                            logger,
+                            attempt=llm_attempt,
+                            failure_class=failure_class,
+                            backoff_seconds=None,
+                            data_started=True,
+                            outcome="incomplete",
+                            turn_log=turn_log,
                         )
-                        response_cost = (prompt_cost or 0.0) + (completion_cost or 0.0)
-                    except Exception as cost_err:
-                        logger.debug("cost_per_token failed: %s", cost_err)
-
-                llm_duration_ms = int((time.monotonic() - llm_start) * 1000)
-                turn_log.log_llm_call(
-                    iteration=iteration,
-                    input_tokens=usage.prompt_tokens if usage else 0,
-                    output_tokens=usage.completion_tokens if usage else 0,
-                    cost_usd=response_cost,
-                    duration_ms=llm_duration_ms,
-                    finish_reason=finish_reason,
-                    response_text=full_response_text or None,
-                )
-
-            except litellm.ContextWindowExceededError as e:
-                if overflow_retries < self.config.max_overflow_retries:
-                    overflow_retries += 1
-                    logger.warning(
-                        "Context overflow (retry %d): %s",
-                        overflow_retries,
-                        e,
-                        extra=self._log_extra(iteration),
+                        turn_log.log_turn_end()
+                        yield {
+                            "type": "incomplete",
+                            "reason": failure_class.value,
+                            "content": full_response_text or None,
+                        }
+                        return
+                    if (
+                        overflow_retries < self.config.max_overflow_retries
+                        and not llm_breaker.should_stop()
+                    ):
+                        overflow_retries += 1
+                        log_attempt(
+                            logger,
+                            attempt=llm_attempt,
+                            failure_class=failure_class,
+                            backoff_seconds=0.0,
+                            data_started=False,
+                            outcome="retrying",
+                            turn_log=turn_log,
+                        )
+                        turn_log.log_context_event(
+                            "overflow_retry",
+                            iteration=iteration,
+                            retry=overflow_retries,
+                        )
+                        scratchpad.clear_oldest_tool_results(
+                            self.config.overflow_keep_tool_uses
+                        )
+                        current_prompt = build_iteration_prompt(
+                            query_text,
+                            scratchpad.get_tool_results(),
+                            scratchpad.format_tool_usage_for_prompt(),
+                        )
+                        restart_iteration = True
+                        break
+                    log_attempt(
+                        logger,
+                        attempt=llm_attempt,
+                        failure_class=failure_class,
+                        backoff_seconds=None,
+                        data_started=False,
+                        outcome=(
+                            "circuit-open" if llm_breaker.should_stop() else "exhausted"
+                        ),
+                        turn_log=turn_log,
                     )
                     turn_log.log_context_event(
-                        "overflow_retry",
-                        iteration=iteration,
-                        retry=overflow_retries,
-                    )
-                    scratchpad.clear_oldest_tool_results(
-                        self.config.overflow_keep_tool_uses
-                    )
-                    current_prompt = build_iteration_prompt(
-                        query_text,
-                        scratchpad.get_tool_results(),
-                        scratchpad.format_tool_usage_for_prompt(),
-                    )
-                    continue
-                else:
-                    turn_log.log_context_event(
-                        "overflow_exhausted",
-                        iteration=iteration,
+                        "overflow_exhausted", iteration=iteration
                     )
                     turn_log.log_turn_end()
                     yield {
                         "type": "error",
-                        "message": f"Context overflow after retries: {str(e)}",
+                        "message": "Context overflow after bounded retries.",
                     }
                     return
-            except asyncio.CancelledError:
-                # Client disconnect / turn cancellation. CancelledError is a
-                # BaseException, so it slips past the ``except Exception`` below
-                # — without this the provider stream leaks and the turn vanishes
-                # from telemetry (no terminal audit entry). Close the stream,
-                # record a terminal turn_end, and re-raise; never swallow a
-                # cancellation or claim success (#230).
-                logger.info(
-                    "Turn cancelled mid-stream", extra=self._log_extra(iteration)
-                )
-                aclose = getattr(response_stream, "aclose", None)
-                if aclose is not None:
-                    try:
-                        await aclose()
-                    except Exception:
-                        pass
-                self._log_interrupted_call(
-                    turn_log,
-                    iteration,
-                    llm_start,
-                    finish_reason,
-                    usage,
-                    full_response_text,
-                )
-                turn_log.log_context_event("cancelled", iteration=iteration)
-                turn_log.log_turn_end()
-                raise
-            except Exception as e:
-                logger.exception("API error", extra=self._log_extra(iteration))
-                self._log_interrupted_call(
-                    turn_log,
-                    iteration,
-                    llm_start,
-                    finish_reason,
-                    usage,
-                    full_response_text,
-                )
-                turn_log.log_turn_end()
-                yield {"type": "error", "message": f"API error: {str(e)}"}
-                return
+                except Exception as error:
+                    failure_class = classify_failure(error)
+                    llm_breaker.record_failure()
+                    self._log_interrupted_call(
+                        turn_log,
+                        iteration,
+                        llm_start,
+                        finish_reason,
+                        usage,
+                        full_response_text,
+                    )
+                    if data_started:
+                        log_attempt(
+                            logger,
+                            attempt=llm_attempt,
+                            failure_class=failure_class,
+                            backoff_seconds=None,
+                            data_started=True,
+                            outcome="incomplete",
+                            turn_log=turn_log,
+                        )
+                        turn_log.log_turn_end()
+                        yield {
+                            "type": "incomplete",
+                            "reason": failure_class.value,
+                            "content": full_response_text or None,
+                        }
+                        return
+                    can_retry = (
+                        should_retry(failure_class, data_started=False)
+                        and llm_attempt <= settings.LLM_RETRY_COUNT
+                        and not llm_breaker.should_stop()
+                    )
+                    if can_retry:
+                        await wait_before_retry(
+                            error,
+                            attempt=llm_attempt,
+                            failure_class=failure_class,
+                            logger=logger,
+                            turn_log=turn_log,
+                        )
+                        continue
+                    log_attempt(
+                        logger,
+                        attempt=llm_attempt,
+                        failure_class=failure_class,
+                        backoff_seconds=None,
+                        data_started=False,
+                        outcome=(
+                            "circuit-open" if llm_breaker.should_stop() else "failed"
+                        ),
+                        turn_log=turn_log,
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "error",
+                        "message": f"LLM request failed ({failure_class.value}).",
+                    }
+                    return
+
+            if restart_iteration:
+                continue
 
             # No tool calls → either a real answer or a starved completion.
             if not pending_tool_calls:
@@ -1239,29 +1362,34 @@ async def extract_memory_facts(
         return []
 
     try:
-        response = await litellm.acompletion(
-            model=MEMORY_EXTRACTION_MODEL,
-            max_tokens=500,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Extract any important facts about the user from this conversation.\n"
-                        'Return a JSON array of objects with "fact_type" and "content" fields.\n'
-                        "fact_type must be one of: preference, portfolio, strategy, risk_tolerance.\n"
-                        "Only extract clear, definitive facts. Return [] if none found.\n"
-                        'Example: [{"fact_type": "preference", "content": "Prefers tech stocks"}]'
-                    ),
-                },
-                {"role": "user", "content": content},
-            ],
-            api_key=settings.ANTHROPIC_API_KEY,
-            stream=False,
+        response = await nonstream_completion_with_retry(
+            litellm.acompletion,
+            {
+                "model": MEMORY_EXTRACTION_MODEL,
+                "max_tokens": 500,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Extract any important facts about the user from this conversation.\n"
+                            'Return a JSON array of objects with "fact_type" and "content" fields.\n'
+                            "fact_type must be one of: preference, portfolio, strategy, risk_tolerance.\n"
+                            "Only extract clear, definitive facts. Return [] if none found.\n"
+                            'Example: [{"fact_type": "preference", "content": "Prefers tech stocks"}]'
+                        ),
+                    },
+                    {"role": "user", "content": content},
+                ],
+                "api_key": settings.ANTHROPIC_API_KEY,
+                "stream": False,
+            },
+            logger=logger,
+            operation="memory-facts",
         )
         result_text = response.choices[0].message.content.strip()
         if result_text.startswith("["):
             return json.loads(result_text)
         return []
-    except Exception as e:
-        logger.error(f"Memory extraction failed: {e}")
+    except Exception:
+        logger.error("Memory extraction failed")
         return []

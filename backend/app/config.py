@@ -101,6 +101,41 @@ class Settings:
             "default_model", "anthropic/claude-sonnet-4-6"
         )
 
+    @property
+    def LLM_CONNECTION_TIMEOUT_SECONDS(self) -> float:
+        return float(
+            os.getenv("LLM_CONNECTION_TIMEOUT_SECONDS")
+            or _get_config_manager().get("llm_connection_timeout_seconds", 10.0)
+        )
+
+    @property
+    def LLM_OVERALL_TIMEOUT_SECONDS(self) -> float:
+        return float(
+            os.getenv("LLM_OVERALL_TIMEOUT_SECONDS")
+            or _get_config_manager().get("llm_overall_timeout_seconds", 120.0)
+        )
+
+    @property
+    def LLM_RETRY_COUNT(self) -> int:
+        return int(
+            os.getenv("LLM_RETRY_COUNT")
+            or _get_config_manager().get("llm_retry_count", 2)
+        )
+
+    @property
+    def LLM_RETRY_BACKOFF_SECONDS(self) -> float:
+        return float(
+            os.getenv("LLM_RETRY_BACKOFF_SECONDS")
+            or _get_config_manager().get("llm_retry_backoff_seconds", 0.5)
+        )
+
+    @property
+    def LLM_RETRY_MAX_BACKOFF_SECONDS(self) -> float:
+        return float(
+            os.getenv("LLM_RETRY_MAX_BACKOFF_SECONDS")
+            or _get_config_manager().get("llm_retry_max_backoff_seconds", 10.0)
+        )
+
     # CORS
     CORS_ORIGINS: list[str] = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(
         ","

@@ -1,5 +1,6 @@
 import asyncio
 
+import litellm
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -87,6 +88,8 @@ async def test_stream_requests_usage_and_reports_tokens_and_cost():
 
     # 1. We opted into streamed usage.
     assert captured_kwargs.get("stream_options") == {"include_usage": True}
+    assert captured_kwargs["timeout"] == 120.0
+    assert captured_kwargs["num_retries"] == 0
 
     # 2. The empty-choices usage chunk did not crash the loop.
     assert not any(e["type"] == "error" for e in events), events
@@ -774,3 +777,446 @@ async def test_stream_fails_closed_on_other_non_clean_finish_reasons(reason):
     assert "done" not in types, f"{reason} must not emit done: {events}"
     incomplete = [e for e in events if e["type"] == "incomplete"]
     assert incomplete and incomplete[0]["reason"] == reason
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (litellm.RateLimitError("limited", "test", "model"), "rate-limit"),
+        (litellm.Timeout("timed out", "model", "test"), "timeout"),
+        (litellm.APIConnectionError("offline", "test", "model"), "connection"),
+        (litellm.ServiceUnavailableError("down", "test", "model"), "5xx"),
+        (litellm.AuthenticationError("bad key", "test", "model"), "auth/config"),
+        (
+            litellm.ContextWindowExceededError("too large", "model", "test"),
+            "context-overflow",
+        ),
+        (asyncio.CancelledError(), "cancellation"),
+        (
+            litellm.APIResponseValidationError("bad response", "test", "model"),
+            "malformed",
+        ),
+    ],
+)
+def test_classifies_llm_failure_classes(error, expected):
+    from app.lib.agent.llm_retry import classify_failure
+
+    assert classify_failure(error).value == expected
+
+
+@pytest.mark.asyncio
+async def test_stream_retries_retryable_pre_response_failure(monkeypatch):
+    monkeypatch.setenv("LLM_RETRY_COUNT", "2")
+    calls = 0
+
+    async def fake_acompletion(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise litellm.APIConnectionError("offline", "test", "model")
+
+        async def _gen():
+            yield _make_chunk(content="recovered")
+            yield _make_chunk(finish_reason="stop")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with (
+        patch(
+            "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+        ),
+        patch("app.lib.agent.llm_retry.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        events = [
+            event
+            async for event in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    assert calls == 2
+    assert any(event["type"] == "done" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_stream_honors_retry_after(monkeypatch):
+    monkeypatch.setenv("LLM_RETRY_COUNT", "1")
+    monkeypatch.setenv("LLM_RETRY_MAX_BACKOFF_SECONDS", "10")
+    calls = 0
+    response = MagicMock()
+    response.headers = {"retry-after": "3"}
+
+    async def fake_acompletion(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise litellm.RateLimitError("limited", "test", "model", response=response)
+
+        async def _gen():
+            yield _make_chunk(content="ok")
+            yield _make_chunk(finish_reason="stop")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with (
+        patch(
+            "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+        ),
+        patch(
+            "app.lib.agent.llm_retry.asyncio.sleep", new_callable=AsyncMock
+        ) as mock_sleep,
+    ):
+        events = [
+            event
+            async for event in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    mock_sleep.assert_awaited_once_with(3.0)
+    assert any(event["type"] == "done" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_stream_stops_after_retry_exhaustion(monkeypatch):
+    monkeypatch.setenv("LLM_RETRY_COUNT", "2")
+    failure = litellm.APIConnectionError("offline", "test", "model")
+    mock_call = AsyncMock(side_effect=failure)
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with (
+        patch("app.lib.agent.harness.litellm.acompletion", mock_call),
+        patch("app.lib.agent.llm_retry.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        events = [
+            event
+            async for event in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    assert mock_call.await_count == 3
+    assert events[-1]["type"] == "error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        litellm.AuthenticationError("bad key", "test", "model"),
+        litellm.InvalidRequestError("invalid", "model", "test"),
+        litellm.PermissionDeniedError("forbidden", "test", "model", MagicMock()),
+        litellm.JSONSchemaValidationError("model", "test", "raw", "schema"),
+        litellm.ContentPolicyViolationError("filtered", "model", "test"),
+    ],
+)
+async def test_stream_does_not_retry_non_retryable_failure(monkeypatch, failure):
+    monkeypatch.setenv("LLM_RETRY_COUNT", "5")
+    mock_call = AsyncMock(side_effect=failure)
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch("app.lib.agent.harness.litellm.acompletion", mock_call):
+        events = [
+            event
+            async for event in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    assert mock_call.await_count == 1
+    assert events[-1]["type"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_stream_timeout_is_bounded_and_not_retried_when_disabled(monkeypatch):
+    monkeypatch.setenv("LLM_CONNECTION_TIMEOUT_SECONDS", "0.01")
+    monkeypatch.setenv("LLM_OVERALL_TIMEOUT_SECONDS", "0.02")
+    monkeypatch.setenv("LLM_RETRY_COUNT", "0")
+    calls = 0
+
+    async def fake_acompletion(**kwargs):
+        nonlocal calls
+        calls += 1
+
+        async def _gen():
+            await asyncio.sleep(60)
+            yield _make_chunk(content="late")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        events = [
+            event
+            async for event in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    assert calls == 1
+    assert events[-1]["type"] == "error"
+    assert "timeout" in events[-1]["message"].lower()
+
+
+@pytest.mark.asyncio
+async def test_stream_cancellation_is_never_retried(monkeypatch):
+    monkeypatch.setenv("LLM_RETRY_COUNT", "5")
+    stream = _CancellingStream()
+    mock_call = AsyncMock(return_value=stream)
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch("app.lib.agent.harness.litellm.acompletion", mock_call):
+        with pytest.raises(asyncio.CancelledError):
+            async for _ in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            ):
+                pass
+
+    assert mock_call.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fragment", ["text", "tool_call"])
+async def test_stream_failure_after_fragment_is_incomplete_without_restart(
+    monkeypatch, fragment
+):
+    monkeypatch.setenv("LLM_RETRY_COUNT", "5")
+    calls = 0
+
+    async def fake_acompletion(**kwargs):
+        nonlocal calls
+        calls += 1
+
+        async def _gen():
+            if fragment == "text":
+                yield _make_chunk(content="partial")
+            else:
+                tool_call = MagicMock()
+                tool_call.index = 0
+                tool_call.id = "call-1"
+                tool_call.function.name = "get_quote"
+                tool_call.function.arguments = '{"symbol":"AAP'
+                yield _make_chunk(tool_calls=[tool_call])
+            raise litellm.APIConnectionError("dropped", "test", "model")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        events = [
+            event
+            async for event in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    assert calls == 1
+    assert events[-1]["type"] == "incomplete"
+    assert events[-1]["reason"] == "connection"
+    assert not any(event["type"] == "done" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_llm_circuit_breaker_caps_retry_attempts(monkeypatch):
+    monkeypatch.setenv("LLM_RETRY_COUNT", "10")
+    failure = litellm.APIConnectionError("offline", "test", "model")
+    mock_call = AsyncMock(side_effect=failure)
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with (
+        patch("app.lib.agent.harness.litellm.acompletion", mock_call),
+        patch("app.lib.agent.llm_retry.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        events = [
+            event
+            async for event in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    assert mock_call.await_count == 3
+    assert events[-1]["type"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_memory_fact_extraction_applies_timeout_and_disables_litellm_retries(
+    monkeypatch,
+):
+    from app.lib.agent.harness import extract_memory_facts
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_OVERALL_TIMEOUT_SECONDS", "11")
+    mock_response = MagicMock()
+    mock_response.choices = [MagicMock()]
+    mock_response.choices[0].message.content = "[]"
+    captured_kwargs = {}
+
+    async def fake_acompletion(**kwargs):
+        captured_kwargs.update(kwargs)
+        return mock_response
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        assert await extract_memory_facts("content", 1) == []
+
+    assert captured_kwargs["timeout"] == 11.0
+    assert captured_kwargs["num_retries"] == 0
+
+
+@pytest.mark.asyncio
+async def test_stream_connection_timeout_is_distinct_from_overall_timeout(monkeypatch):
+    monkeypatch.setenv("LLM_CONNECTION_TIMEOUT_SECONDS", "0.01")
+    monkeypatch.setenv("LLM_OVERALL_TIMEOUT_SECONDS", "1")
+    monkeypatch.setenv("LLM_RETRY_COUNT", "0")
+
+    async def fake_acompletion(**kwargs):
+        await asyncio.sleep(60)
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        events = [
+            event
+            async for event in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    assert events[-1] == {
+        "type": "error",
+        "message": "LLM request failed (timeout).",
+    }
+
+
+@pytest.mark.asyncio
+async def test_stream_overall_timeout_after_data_is_incomplete_without_restart(
+    monkeypatch,
+):
+    monkeypatch.setenv("LLM_CONNECTION_TIMEOUT_SECONDS", "0.5")
+    monkeypatch.setenv("LLM_OVERALL_TIMEOUT_SECONDS", "0.02")
+    monkeypatch.setenv("LLM_RETRY_COUNT", "5")
+    calls = 0
+
+    async def fake_acompletion(**kwargs):
+        nonlocal calls
+        calls += 1
+
+        async def _gen():
+            yield _make_chunk(content="partial")
+            await asyncio.sleep(60)
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        events = [
+            event
+            async for event in _build_agent(db).stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    assert calls == 1
+    assert events[-1] == {
+        "type": "incomplete",
+        "reason": "timeout",
+        "content": "partial",
+    }
+
+
+@pytest.mark.asyncio
+async def test_stream_writes_safe_structured_attempt_log(tmp_path, monkeypatch):
+    from app.lib.agent.turn_logger import read_log
+
+    monkeypatch.setenv("NIRVANA_LOGS_DIR", str(tmp_path))
+    monkeypatch.setenv("LLM_RETRY_COUNT", "1")
+    calls = 0
+
+    async def fake_acompletion(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise litellm.APIConnectionError("secret-api-key", "test", "model")
+
+        async def _gen():
+            yield _make_chunk(content="ok")
+            yield _make_chunk(finish_reason="stop")
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with (
+        patch(
+            "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+        ),
+        patch("app.lib.agent.llm_retry.asyncio.sleep", new_callable=AsyncMock),
+        patch(
+            "app.lib.agent.turn_logger.TurnLogger._read_config_level",
+            return_value=True,
+        ),
+    ):
+        agent = _build_agent(db)
+        agent.conversation_id = 778
+        events = [
+            event
+            async for event in agent.stream_response(
+                [{"role": "user", "content": "hi"}]
+            )
+        ]
+
+    assert any(event["type"] == "done" for event in events)
+    entries = read_log(778, log_dir=tmp_path)
+    attempts = [
+        entry
+        for entry in entries
+        if entry.get("event") == "context_event" and entry.get("kind") == "llm_attempt"
+    ]
+    retry = next(entry for entry in attempts if entry["outcome"] == "retrying")
+    assert retry["attempt"] == 1
+    assert retry["failure_class"] == "connection"
+    assert retry["backoff_seconds"] is not None
+    assert retry["data_started"] is False
+    assert "secret-api-key" not in str(attempts)
