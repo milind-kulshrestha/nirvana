@@ -283,10 +283,11 @@ DELETE /api/skills/:id                   # Delete user skill
   - `propose_action` is exempt (it IS the confirmation mechanism)
 - **Context management:**
   - `litellm.token_counter(model, messages)` for accurate budget estimation
-  - `response._hidden_params["response_cost"]` → `cost_usd` in done event
+  - Per-call cost from `response._hidden_params["response_cost"]` (fallback `cost_per_token`)
+  - `done.usage` carries CUMULATIVE `input_tokens` / `output_tokens` / `cost_usd` summed across every LLM call in the turn (not just the final call), plus a `complete` flag that is `False` when any call lacked telemetry — unknown stays unknown, never silent measured-zero (#234). Distinct from the TurnLogger `turn_end` totals (per-call JSONL telemetry / Log Inspector); the two accumulators are independent so the Log Inspector never double-counts.
   - Session-scoped `Scratchpad(conversation_id=N)` for crash recovery
 - Constants: `CONTEXT_THRESHOLD=100_000`, `KEEP_TOOL_USES=5`, `MAX_ITERATIONS=15`
-- SSE events: `token`, `tool_call`, `tool_result`, `action_proposed`, `tool_limit`, `context_cleared`, `done` (with `cost_usd`), `error`
+- SSE events: `token`, `tool_call`, `tool_result`, `action_proposed`, `tool_limit`, `context_cleared`, `done` (with cumulative `usage`: `input_tokens`/`output_tokens`/`cost_usd`/`complete`), `error`
 
 #### Tool Protocol (`backend/app/lib/agent/tool_protocol.py`)
 - `ToolClassification` enum: `READ`, `WRITE`, `DESTRUCTIVE`
@@ -634,7 +635,12 @@ cd frontend && npm run dev
 ### "Memory facts not persisting"
 - Check database connection
 - Verify `ai_memory_enabled` flag on User model
-- Review Claude's responses for memory extraction
+- Inspect the `memory_extraction` events in the conversation's turn log
+  (`~/.nirvana/logs/{cid}.jsonl`). Each carries a typed `outcome`:
+  `success | no-facts | incomplete | malformed | schema-invalid |
+  provider-error`. `no-facts` is an intentional empty result (nothing worth
+  remembering); the others are failures. The event records usage/cost but
+  never the extracted content.
 
 ## Related Documentation
 

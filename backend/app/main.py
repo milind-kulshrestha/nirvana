@@ -15,6 +15,7 @@ from app.routes import artifacts as artifact_routes
 from app.routes import briefing as briefing_routes
 from app.routes import prediction_markets as prediction_market_routes
 from app.routes import scheduler as scheduler_routes
+from app.routes import diagnostics as diagnostics_routes
 
 # Create FastAPI app
 app = FastAPI(
@@ -58,6 +59,9 @@ app.include_router(
     tags=["Prediction Markets"],
 )
 app.include_router(scheduler_routes.router, prefix="/api/scheduler", tags=["Scheduler"])
+app.include_router(
+    diagnostics_routes.router, prefix="/api/diagnostics", tags=["Diagnostics"]
+)
 
 
 @app.on_event("startup")
@@ -68,6 +72,29 @@ async def init_database():
 
         init_db()
         print(f"✓ Database initialized ({settings.DATABASE_URL})")
+
+
+@app.on_event("startup")
+async def report_resolved_dependency_versions():
+    """Log resolved dependency versions against the reviewed pins (#238).
+
+    Reports the resolved LiteLLM version so local, CI, Docker, and desktop
+    builds are observable at startup. Reads installed-package metadata only —
+    never ``config_manager`` / ``Settings`` / API keys — so no configuration
+    secrets are exposed. A mismatch warns that the environment drifted from the
+    pin in ``backend/requirements.txt``.
+    """
+    from app.lib.diagnostics import litellm_version_diagnostics
+
+    diag = litellm_version_diagnostics()
+    resolved, pinned, matches = diag["resolved"], diag["pinned"], diag["matches_pin"]
+    if matches:
+        print(f"✓ LiteLLM resolved: {resolved} (pin: {pinned})")
+    else:
+        print(
+            f"⚠ LiteLLM version mismatch: resolved={resolved}, pin={pinned}"
+            " — reinstall from backend/requirements.txt"
+        )
 
 
 @app.on_event("startup")

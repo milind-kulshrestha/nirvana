@@ -107,6 +107,7 @@ def test_run_view_workflow_sets_persona_selectors_on_conversation(db, patched):
     assert conv.skill_slugs == ["yield-curve-read"]
     assert conv.custom_instruction_slugs == ["no-hype"]
     assert conv.model == "anthropic/claude-sonnet-4-6"
+    assert not hasattr(FakeAgent.instances[0].config, "max_tokens_per_reply")
 
 
 def test_run_view_workflow_uses_prompt_as_user_message(db, patched):

@@ -33,7 +33,14 @@ apscheduler>=3.10.0
 
 # AI Agent
 anthropic>=0.40.0
-litellm>=1.40.0
+# LiteLLM is an exact-pinned, reviewed dependency (#238). All build surfaces
+# (local venv, CI release workflow, Docker, Tauri sidecar) install from this
+# file so they resolve one version. The pin mirrors the constant in
+# app.lib.diagnostics.PINNED_LITELLM_VERSION (a test guards the drift). Bump via
+# an explicit upgrade PR that keeps the compatibility suite in
+# tests/test_harness_litellm.py green; see docs/contributing/dependencies.md.
+# Do not float `latest` or an unbounded `>=` range.
+litellm==1.89.0
 exa-py>=2.1.0
 mcp>=1.0.0  # MCP client — stdio transport for external tool servers (#101)
 jsonschema>=4.0.0  # tool-argument schema validation in the harness (#230)

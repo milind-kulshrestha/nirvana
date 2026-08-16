@@ -26,9 +26,6 @@ class HarnessConfig:
     max_iterations: int = 15
     """Hard cap on agent-loop iterations per query."""
 
-    max_tokens_per_reply: int = 4096
-    """Cap on model output tokens per iteration."""
-
     tool_breaker_max_consecutive: int = 3
     """Consecutive tool failures before the breaker trips."""
 
