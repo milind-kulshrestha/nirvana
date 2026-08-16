@@ -846,3 +846,371 @@ async def test_stream_fails_closed_on_other_non_clean_finish_reasons(reason):
     assert "done" not in types, f"{reason} must not emit done: {events}"
     incomplete = [e for e in events if e["type"] == "incomplete"]
     assert incomplete and incomplete[0]["reason"] == reason
+
+
+# ---------------------------------------------------------------------------
+# LiteLLM dependency compatibility suite (issue #238)
+#
+# LiteLLM is now an exact-pinned dependency (see ``backend/requirements.txt``
+# and ``app.lib.diagnostics``). These tests are the compatibility matrix that
+# guards the contract between LiteLLM's streamed chunk shapes and the harness
+# stream loop (``harness.py:441-475``). They must pass against the pinned
+# version; any LiteLLM upgrade PR must keep them green. The matrix mirrors the
+# chunk shapes the loop already consumes: usage-only chunks with empty
+# ``choices``, ``_hidden_params.response_cost``, terminal + native finish
+# reasons, text streaming, mid-stream empty choices, fragmented parallel tool
+# calls, and representative exception classes.
+# ---------------------------------------------------------------------------
+
+
+def _make_empty_choices_chunk():
+    """A mid-stream chunk with no choices and no usage — must be skipped, not
+    crash the loop (distinct from the final usage chunk, which also has empty
+    choices but carries ``usage``)."""
+    chunk = MagicMock()
+    chunk.choices = []
+    chunk.usage = None
+    chunk._hidden_params = {}
+    return chunk
+
+
+def _make_tool_fragment(index, call_id="", name="", arguments=""):
+    """One streamed tool-call delta fragment (a single chunk may carry several)."""
+    tc = MagicMock()
+    tc.index = index
+    tc.id = call_id or None
+    tc.function = MagicMock()
+    tc.function.name = name or None
+    tc.function.arguments = arguments or None
+    return tc
+
+
+# Each scenario: (id, chunks, expected). ``expected`` keys:
+#   done=True -> assert a done event with content (+ optional usage/cost)
+#   incomplete=True -> assert an incomplete event with reason
+_COMPAT_STREAM_SCENARIOS = [
+    (
+        "usage_only_empty_choices",
+        [
+            _make_chunk(content="Hi"),
+            _make_chunk(finish_reason="stop"),
+            _make_usage_chunk(100, 20, response_cost=0.0042),
+        ],
+        {
+            "done": True,
+            "content": "Hi",
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cost_usd": 0.0042,
+        },
+    ),
+    (
+        "response_cost_zero_is_preserved",
+        [
+            _make_chunk(content="Hi"),
+            _make_chunk(finish_reason="stop"),
+            _make_usage_chunk(10, 5, response_cost=0.0),
+        ],
+        {"done": True, "content": "Hi", "cost_usd": 0.0},
+    ),
+    (
+        "text_streaming_concatenated",
+        [
+            _make_chunk(content="Hello"),
+            _make_chunk(content=" world"),
+            _make_chunk(content="!"),
+            _make_chunk(finish_reason="stop"),
+        ],
+        {"done": True, "content": "Hello world!"},
+    ),
+    (
+        "empty_choices_midstream_skipped",
+        [
+            _make_chunk(content="Hi"),
+            _make_empty_choices_chunk(),
+            _make_chunk(content=" there"),
+            _make_chunk(finish_reason="stop"),
+        ],
+        {"done": True, "content": "Hi there"},
+    ),
+    (
+        "terminal_finish_stop_completes",
+        [_make_chunk(content="ok"), _make_chunk(finish_reason="stop")],
+        {"done": True, "content": "ok"},
+    ),
+    (
+        "terminal_finish_length_fails_closed",
+        [_make_chunk(content="cut off"), _make_chunk(finish_reason="length")],
+        {"incomplete": True, "reason": "length"},
+    ),
+    (
+        "native_finish_end_turn_fails_closed",
+        [_make_chunk(content="cut off"), _make_chunk(finish_reason="end_turn")],
+        {"incomplete": True, "reason": "end_turn"},
+    ),
+    (
+        "native_finish_malformed_marker_fails_closed",
+        [_make_chunk(content="cut off"), _make_chunk(finish_reason="MALFORMED_FUNCTION_CALL")],
+        {"incomplete": True, "reason": "MALFORMED_FUNCTION_CALL"},
+    ),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario, chunks, expected",
+    _COMPAT_STREAM_SCENARIOS,
+    ids=[s[0] for s in _COMPAT_STREAM_SCENARIOS],
+)
+async def test_compat_stream_chunk_matrix(scenario, chunks, expected):
+    """The LiteLLM chunk-shape compatibility matrix (#238).
+
+    Each scenario feeds the harness a sequence of LiteLLM-shaped chunks and
+    asserts the stream loop's response-boundary contract holds: only a clean
+    ``stop`` completes as ``done``; usage-only/empty-choices chunks do not
+    crash; ``_hidden_params.response_cost`` reaches the done event; text
+    streaming concatenates; non-clean terminal and native finish reasons fail
+    closed as typed ``incomplete``.
+    """
+
+    async def fake_acompletion(**kwargs):
+        async def _gen():
+            for c in chunks:
+                yield c
+
+        return _gen()
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = [
+            e async for e in agent.stream_response([{"role": "user", "content": "hi"}])
+        ]
+
+    types = [e["type"] for e in events]
+    assert "error" not in types, f"{scenario}: loop crashed: {events}"
+
+    if expected.get("done"):
+        done = next(e for e in events if e["type"] == "done")
+        assert done["content"] == expected["content"], f"{scenario}: {done}"
+        if "input_tokens" in expected:
+            assert done["usage"]["input_tokens"] == expected["input_tokens"], scenario
+            assert done["usage"]["output_tokens"] == expected["output_tokens"], scenario
+        if "cost_usd" in expected:
+            assert done["usage"]["cost_usd"] == expected["cost_usd"], scenario
+    if expected.get("incomplete"):
+        inc = next(e for e in events if e["type"] == "incomplete")
+        assert inc["reason"] == expected["reason"], f"{scenario}: {inc}"
+
+
+@pytest.mark.asyncio
+async def test_compat_fragmented_parallel_tool_calls_reassemble():
+    """Two parallel tool calls fragmented across multiple chunks must reassemble
+    by ``index`` into two complete calls with correct id/name/arguments (#238).
+
+    LiteLLM streams parallel tool calls as deltas keyed by ``index``; the id and
+    function name arrive on the first fragment for that index and are empty on
+    continuations, while ``arguments`` accumulates across fragments. The harness
+    reassembly (``harness.py:458-475``) must produce two distinct calls.
+    """
+    from app.lib.agent.tool_protocol import Tool, ToolClassification, ToolResult
+
+    # Fragment 1: both calls open — ids, names, and the first argument shard.
+    # Fragment 2: both calls continue — no id/name, the rest of the arguments.
+    tc0a = _make_tool_fragment(0, call_id="call_0", name="get_quote", arguments='{"symbol":"AAP')
+    tc1a = _make_tool_fragment(1, call_id="call_1", name="get_news", arguments='{"symbol":"TSL')
+    tc0b = _make_tool_fragment(0, arguments='L"}')
+    tc1b = _make_tool_fragment(1, arguments='A"}')
+
+    calls = {"n": 0}
+
+    async def fake_acompletion(**kwargs):
+        calls["n"] += 1
+
+        async def _gen():
+            if calls["n"] == 1:
+                yield _make_chunk(tool_calls=[tc0a, tc1a])
+                yield _make_chunk(tool_calls=[tc0b, tc1b])
+                yield _make_chunk(finish_reason="tool_calls")
+            else:
+                yield _make_chunk(content="Done after tools")
+                yield _make_chunk(finish_reason="stop")
+
+        return _gen()
+
+    async def mock_get_quote(input, ctx):
+        return ToolResult(output={"price": 150})
+
+    async def mock_get_news(input, ctx):
+        return ToolResult(output={"items": []})
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        agent.registry.register(
+            Tool(
+                name="get_quote",
+                description="Get quote",
+                input_schema={
+                    "type": "object",
+                    "properties": {"symbol": {"type": "string"}},
+                    "required": ["symbol"],
+                },
+                classification=ToolClassification.READ,
+                handler=mock_get_quote,
+            )
+        )
+        agent.registry.register(
+            Tool(
+                name="get_news",
+                description="Get news",
+                input_schema={
+                    "type": "object",
+                    "properties": {"symbol": {"type": "string"}},
+                    "required": ["symbol"],
+                },
+                classification=ToolClassification.READ,
+                handler=mock_get_news,
+            )
+        )
+        events = [
+            e async for e in agent.stream_response([{"role": "user", "content": "hi"}])
+        ]
+
+    tool_calls = [e for e in events if e["type"] == "tool_call"]
+    assert len(tool_calls) == 2, f"expected 2 reassembled calls, got {tool_calls}"
+    by_tool = {e["tool"]: e["input"] for e in tool_calls}
+    assert by_tool == {"get_quote": {"symbol": "AAPL"}, "get_news": {"symbol": "TSLA"}}, (
+        f"fragmented args must reassemble per index: {by_tool}"
+    )
+    ids = {e["tool"]: e["tool_use_id"] for e in tool_calls}
+    assert ids == {"get_quote": "call_0", "get_news": "call_1"}, ids
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc_name",
+    [
+        "AuthenticationError",
+        "BadRequestError",
+        "RateLimitError",
+        "Timeout",
+        "APIConnectionError",
+        "InternalServerError",
+        "ContextWindowExceededError",
+    ],
+)
+async def test_compat_representative_exceptions_surface_as_error(exc_name):
+    """Representative LiteLLM exception classes must surface as a typed error
+    event, never crash the stream loop (#238).
+
+    ``ContextWindowExceededError`` exercises the overflow-retry path (it
+    exhausts ``max_overflow_retries`` then errors); the rest hit the generic
+    ``except Exception`` branch. Every representative provider failure class
+    must end the turn visibly.
+    """
+    import litellm
+
+    exc_cls = getattr(litellm, exc_name)
+    exc = exc_cls("compat-matrix probe", model="claude", llm_provider="anthropic")
+
+    async def fake_acompletion(**kwargs):
+        raise exc
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    with patch(
+        "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+    ):
+        agent = _build_agent(db)
+        events = [
+            e async for e in agent.stream_response([{"role": "user", "content": "hi"}])
+        ]
+
+    assert any(e["type"] == "error" for e in events), (
+        f"{exc_name} must surface as an error event, got {[e['type'] for e in events]}"
+    )
+    assert not any(e["type"] == "done" for e in events), (
+        f"{exc_name} must not masquerade as done: {events}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Pin verification + resolved-version diagnostic (#238)
+# ---------------------------------------------------------------------------
+
+
+def test_installed_litellm_matches_pinned_version():
+    """The installed LiteLLM must equal the reviewed pin — no floating range."""
+    import importlib.metadata as md
+
+    from app.lib.diagnostics import PINNED_LITELLM_VERSION
+
+    assert md.version("litellm") == PINNED_LITELLM_VERSION
+
+
+def test_requirements_litellm_pin_matches_diagnostics_constant():
+    """requirements.txt and the diagnostics constant must agree on the exact pin
+    so local, CI, Docker, and the Tauri sidecar all resolve one version."""
+    from pathlib import Path
+
+    from app.lib.diagnostics import PINNED_LITELLM_VERSION
+
+    req = Path(__file__).resolve().parents[1] / "requirements.txt"
+    line = next(
+        l for l in req.read_text().splitlines() if l.strip().startswith("litellm")
+    )
+    spec = line.split("#", 1)[0].strip()
+    assert spec == f"litellm=={PINNED_LITELLM_VERSION}", (
+        f"requirements.txt litellm pin drifted from constant: {line!r}"
+    )
+    assert ">=" not in spec and "latest" not in spec.lower(), (
+        f"litellm must be exact-pinned, not floating: {line!r}"
+    )
+
+
+def test_litellm_version_diagnostics_matches_pin_and_has_no_secrets():
+    """The resolved-version diagnostic reports the pin + installed version only."""
+    import importlib.metadata as md
+
+    from app.lib.diagnostics import PINNED_LITELLM_VERSION, litellm_version_diagnostics
+
+    diag = litellm_version_diagnostics()
+    assert set(diag.keys()) == {"pinned", "resolved", "matches_pin"}
+    assert diag["pinned"] == PINNED_LITELLM_VERSION == "1.89.0"
+    assert diag["resolved"] == md.version("litellm")
+    assert diag["matches_pin"] is True
+
+
+def test_diagnostics_versions_endpoint_reports_litellm_without_secrets():
+    """GET /api/diagnostics/versions reports the resolved LiteLLM version and
+    nothing else — no config keys, no secret values (#238)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.routes.diagnostics import router
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/diagnostics")
+    client = TestClient(app)
+
+    res = client.get("/api/diagnostics/versions")
+    assert res.status_code == 200
+    data = res.json()
+    assert set(data.keys()) == {"litellm"}, f"no extra fields: {data.keys()}"
+    block = data["litellm"]
+    assert set(block.keys()) == {"pinned", "resolved", "matches_pin"}
+    assert block["matches_pin"] is True
+    assert block["resolved"] == block["pinned"]
