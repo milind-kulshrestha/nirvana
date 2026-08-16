@@ -1,0 +1,366 @@
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, RootModel
+
+
+class StrictResultModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class UntypedToolResult(RootModel[Any]):
+    pass
+
+
+class StringResult(RootModel[str]):
+    pass
+
+
+class MessageResult(StrictResultModel):
+    message: str
+
+
+class MarketMetaResult(StrictResultModel):
+    symbol: str
+    as_of: str
+    source: str
+    ttl_seconds: int
+    is_stale: bool
+    error: str | None = None
+    error_class: str | None = None
+
+
+class MarketEnvelopeResult(StrictResultModel):
+    data: Any
+    meta: MarketMetaResult
+
+
+class ArbitrageScanResult(StrictResultModel):
+    opportunities: list[dict[str, Any]]
+    scanned: dict[str, int]
+    matched_pairs: int | None = None
+    message: str
+
+
+class MemoryFactResult(StrictResultModel):
+    type: str
+    content: str
+    confidence: float
+
+
+class MemoryFactsResult(RootModel[list[MemoryFactResult]]):
+    pass
+
+
+class PendingActionResult(StrictResultModel):
+    pending_action_id: int
+    requires_confirmation: bool
+    description: str
+    action_type: str
+
+
+class MonitorResult(StrictResultModel):
+    alert_id: int
+    symbol: str
+    condition: str
+    threshold: float
+    message: str
+    status: str
+
+
+class ExportResult(StrictResultModel):
+    filename: str
+    path: str
+    size_bytes: int
+    status: str
+
+
+class EtfSnapshotEmptyResult(StrictResultModel):
+    groups: dict[str, Any]
+    built_at: None
+    message: str
+
+
+class EtfSnapshotResult(RootModel[MarketEnvelopeResult | EtfSnapshotEmptyResult]):
+    pass
+
+
+class EtfMutationResult(StrictResultModel):
+    symbol: str
+    status: str
+
+
+class EtfAddResult(RootModel[EtfMutationResult | MessageResult]):
+    pass
+
+
+class AccountResult(StrictResultModel):
+    number: str
+    name: str
+    type: str | None
+
+
+class PortfolioEmptyResult(StrictResultModel):
+    positions: list[Any]
+    message: str
+
+
+class PortfolioNoMatchResult(StrictResultModel):
+    message: str
+    available_accounts: list[AccountResult]
+
+
+class PortfolioResult(
+    RootModel[MarketEnvelopeResult | PortfolioEmptyResult | PortfolioNoMatchResult]
+):
+    pass
+
+
+class WebSearchItemResult(StrictResultModel):
+    title: str | None
+    url: str
+    published_date: str | None
+    highlights: list[str] | None = None
+
+
+class WebSearchResult(StrictResultModel):
+    query: str
+    num_results: int
+    results: list[WebSearchItemResult]
+
+
+class ScriptSavedResult(StrictResultModel):
+    slug: str
+    tier: str
+    capabilities: list[str]
+    schedule: dict[str, Any] | None
+    status: str
+
+
+class ScriptSummaryResult(StrictResultModel):
+    slug: str
+    description: str
+    tier: str
+    capabilities: list[str]
+    params_schema: dict[str, Any] | None
+    schedule: dict[str, Any] | None
+    created_at: str | None
+    updated_at: str | None
+    last_run: str | None
+
+
+class ScriptsResult(StrictResultModel):
+    scripts: list[ScriptSummaryResult]
+
+
+class NewsItemResult(StrictResultModel):
+    title: str
+    summary: str | None
+    link: str
+    feed_name: str
+    published_at: str | None
+
+
+class NewsItemsResult(StrictResultModel):
+    lookback_hours: int
+    count: int
+    items: list[NewsItemResult]
+
+
+class SignalResult(StrictResultModel):
+    run_date: str
+    subject: str
+    signal_type: str
+    evidence: str
+    score: float | None
+    why_now: str | None
+    recommended_move: str | None
+    included_in_briefing: bool
+    outcome_note: str | None
+    outcome_score: float | None
+
+
+class SignalHistoryResult(StrictResultModel):
+    subject: str
+    signals: list[SignalResult]
+
+
+class RejectedSignalResult(StrictResultModel):
+    subject: str | None
+    reason: str
+
+
+class RecordSignalsResult(StrictResultModel):
+    recorded: int
+    rejected: list[RejectedSignalResult]
+
+
+class WatchlistSummaryResult(StrictResultModel):
+    id: int
+    name: str
+    item_count: int
+    created_at: str
+
+
+class WatchlistsResult(RootModel[list[WatchlistSummaryResult]]):
+    pass
+
+
+class WatchlistMutationResult(StrictResultModel):
+    id: int
+    name: str
+    status: str
+    symbols_added: list[str] | None = None
+
+
+class WatchlistResult(
+    RootModel[
+        WatchlistsResult | MarketEnvelopeResult | WatchlistMutationResult | MessageResult
+    ]
+):
+    pass
+
+
+class SymbolSearchItemResult(StrictResultModel):
+    symbol: str
+    name: str
+    exchange: str | None
+    type: str | None
+
+
+class SymbolSearchItemsResult(RootModel[list[SymbolSearchItemResult]]):
+    pass
+
+
+class SymbolSearchEmptyResult(StrictResultModel):
+    results: list[SymbolSearchItemResult]
+    message: str
+
+
+class SqlQueryResult(StrictResultModel):
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    truncated: bool
+
+
+class StocksResult(
+    RootModel[
+        MarketEnvelopeResult
+        | SymbolSearchItemsResult
+        | SymbolSearchEmptyResult
+        | SqlQueryResult
+    ]
+):
+    pass
+
+
+class ViewSummaryResult(StrictResultModel):
+    slug: str
+    title: str
+    name: str
+    description: str | None
+    subjects: list[str]
+    tags: list[str]
+    conviction: str | None
+    artifacts: list[dict[str, Any]]
+    schema_version: int
+    workflow: dict[str, Any] | None
+    last_run: dict[str, Any] | None
+
+
+class ViewDocumentResult(ViewSummaryResult):
+    blocks: list[dict[str, Any]]
+
+
+class SavedViewResult(StrictResultModel):
+    slug: str
+    title: str
+    url: str
+    status: str
+
+
+class ViewsResult(StrictResultModel):
+    views: list[ViewSummaryResult]
+
+
+class NotesResult(StrictResultModel):
+    notes: list[ViewSummaryResult]
+
+
+class ViewNotFoundResult(StrictResultModel):
+    found: bool
+    slug: str
+
+
+class WorkspaceResult(
+    RootModel[
+        SavedViewResult
+        | ViewsResult
+        | NotesResult
+        | ViewNotFoundResult
+        | ViewDocumentResult
+    ]
+):
+    pass
+
+
+class PythonExecutionResult(StrictResultModel):
+    tier: str
+    capabilities: list[str]
+    stdout: str
+    stderr: str
+    exit_code: int
+    timed_out: bool
+    stdout_truncated: bool
+    stderr_truncated: bool
+    artifacts: list[dict[str, Any]]
+    duration_ms: int
+
+
+class ScriptExecutionResult(StrictResultModel):
+    slug: str
+    stdout: str
+    stderr: str
+    exit_code: int
+    timed_out: bool
+    stdout_truncated: bool
+    stderr_truncated: bool
+    artifacts: list[dict[str, Any]]
+    duration_ms: int
+
+
+class CodingTaskResult(StrictResultModel):
+    summary: str
+    branch: str
+    pr_url: str | None
+    files_changed: list[str]
+    note: str | None = None
+
+
+BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
+    "search_prediction_markets": MarketEnvelopeResult,
+    "get_prediction_market": MarketEnvelopeResult,
+    "scan_prediction_arbitrage": ArbitrageScanResult,
+    "get_user_memory": MemoryFactsResult,
+    "skill": StringResult,
+    "heartbeat": StringResult,
+    "propose_action": PendingActionResult,
+    "create_monitor": MonitorResult,
+    "export_report": ExportResult,
+    "get_etf_snapshot": EtfSnapshotResult,
+    "get_etf_holdings": MarketEnvelopeResult,
+    "add_etf_symbol": EtfAddResult,
+    "remove_etf_symbol": EtfMutationResult,
+    "get_portfolio": PortfolioResult,
+    "web_search": WebSearchResult,
+    "save_script": ScriptSavedResult,
+    "list_scripts": ScriptsResult,
+    "get_news_items": NewsItemsResult,
+    "get_signal_history": SignalHistoryResult,
+    "record_signals": RecordSignalsResult,
+    "watchlist": WatchlistResult,
+    "stocks": StocksResult,
+    "workspace": WorkspaceResult,
+    "execute_python": PythonExecutionResult,
+    "run_script": ScriptExecutionResult,
+}

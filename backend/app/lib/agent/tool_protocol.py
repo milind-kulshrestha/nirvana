@@ -5,9 +5,13 @@ and a structured ToolResult return type.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Awaitable, Callable
+
+from pydantic import BaseModel
+
+from app.lib.agent.result_models import UntypedToolResult
 
 
 class ToolClassification(Enum):
@@ -40,10 +44,20 @@ class ToolResult:
     output: Any = None
     error: str | None = None
     state_patch: Any = None
+    error_code: str | None = None
+    error_details: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def is_error(self) -> bool:
         return self.error is not None
+
+    def error_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"error": self.error}
+        if self.error_code is not None:
+            payload["error_code"] = self.error_code
+        if self.error_details:
+            payload["details"] = self.error_details
+        return payload
 
     def __str__(self) -> str:
         if self.error:
@@ -63,6 +77,9 @@ class Tool:
     name: str
     description: str
     input_schema: dict
+    result_model: type[BaseModel] = field(
+        default=UntypedToolResult, kw_only=True
+    )
     classification: ToolClassification
     handler: ToolHandler
     max_result_tokens: int = 4000

@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from app.lib.agent.result_models import CodingTaskResult
 from app.lib.agent.tool_protocol import (
     Tool,
     ToolClassification,
@@ -154,6 +155,7 @@ def build_run_coding_task_tool(
             "merges. Dev-mode gated and requires confirmation."
         ),
         input_schema=_INPUT_SCHEMA,
+        result_model=CodingTaskResult,
         classification=ToolClassification.DESTRUCTIVE,
         handler=handler,
         display_name="Run coding task",

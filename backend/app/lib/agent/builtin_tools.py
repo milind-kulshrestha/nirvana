@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from pydantic import BaseModel
+
+from app.lib.agent.result_models import BUILTIN_RESULT_MODELS, UntypedToolResult
 from app.lib.agent.tool_protocol import (
     Tool,
     ToolHandler,
@@ -1426,6 +1429,7 @@ def register_domain(
     description: str,
     params: dict[str, dict],
     operations: dict[str, Op],
+    result_model: type[BaseModel] = UntypedToolResult,
     render_hint: str | None = None,
     affects_resources: tuple[str, ...] = (),
 ) -> None:
@@ -1495,6 +1499,7 @@ def register_domain(
             name=name,
             description=description,
             input_schema=input_schema,
+            result_model=result_model,
             classification=ToolClassification.WRITE,  # static fallback; hook decides
             handler=_dispatch,
             display_name=name.capitalize(),
@@ -1694,6 +1699,7 @@ def build_builtin_registry() -> ToolRegistry:
                 name=name,
                 description=defn["description"],
                 input_schema=defn["input_schema"],
+                result_model=BUILTIN_RESULT_MODELS[name],
                 classification=classification,
                 handler=handler,
                 display_name=display,
@@ -1710,6 +1716,7 @@ def build_builtin_registry() -> ToolRegistry:
     register_domain(
         registry,
         name="watchlist",
+        result_model=BUILTIN_RESULT_MODELS["watchlist"],
         description=(
             "Manage the user's watchlists. Pass an `operation`:\n"
             "- `list`: the user's watchlists with IDs and item counts. Call "
@@ -1794,6 +1801,7 @@ def build_builtin_registry() -> ToolRegistry:
     register_domain(
         registry,
         name="stocks",
+        result_model=BUILTIN_RESULT_MODELS["stocks"],
         description=(
             "Single-symbol market data and cache queries. Pass an `operation`:\n"
             "- `quote`: real-time price, change, volume, 200-day MA for one "
@@ -1883,6 +1891,7 @@ def build_builtin_registry() -> ToolRegistry:
     register_domain(
         registry,
         name="workspace",
+        result_model=BUILTIN_RESULT_MODELS["workspace"],
         description=(
             "Save, read, and search the user's research notes and dashboard "
             "views — one unified note store. Pass an `operation`:\n"
@@ -2010,6 +2019,7 @@ def build_builtin_registry() -> ToolRegistry:
             name="execute_python",
             description=exec_defn["description"],
             input_schema=exec_defn["input_schema"],
+            result_model=BUILTIN_RESULT_MODELS["execute_python"],
             classification=ToolClassification.WRITE,
             handler=handle_execute_python,
             display_name="Run Python",
@@ -2029,6 +2039,7 @@ def build_builtin_registry() -> ToolRegistry:
             name="run_script",
             description=run_defn["description"],
             input_schema=run_defn["input_schema"],
+            result_model=BUILTIN_RESULT_MODELS["run_script"],
             classification=ToolClassification.WRITE,
             handler=handle_run_script,
             display_name="Run Script",

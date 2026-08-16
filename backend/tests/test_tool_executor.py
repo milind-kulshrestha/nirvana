@@ -3,6 +3,9 @@ import asyncio
 import pytest
 from unittest.mock import MagicMock
 from datetime import datetime, timezone
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, RootModel
 
 from app.lib.agent.tool_executor import execute_tool_batch
 from app.lib.agent.tool_protocol import Tool, ToolResult, ToolClassification, ToolContext
@@ -135,3 +138,176 @@ class TestExecuteToolBatch:
     async def test_empty_batch(self, ctx):
         results = await execute_tool_batch([], ctx)
         assert results == []
+
+
+class ResultShape(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: int
+
+
+class EnvelopeMetaShape(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: str
+    source: str
+    is_stale: bool
+
+
+class EnvelopeShape(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    data: Any
+    meta: EnvelopeMetaShape
+
+
+class EmptyListShape(RootModel[list[dict[str, Any]]]):
+    pass
+
+
+class TestTypedToolResults:
+    @pytest.mark.asyncio
+    async def test_wrong_output_shape_returns_repairable_error(self, ctx):
+        async def malformed(_input: dict, _ctx: ToolContext) -> ToolResult:
+            return ToolResult(output={"value": "wrong", "extra": True})
+
+        tool = Tool(
+            name="malformed",
+            description="",
+            input_schema={},
+            result_model=ResultShape,
+            classification=ToolClassification.READ,
+            handler=malformed,
+        )
+
+        result = (
+            await execute_tool_batch(
+                [{"tool": tool, "input": {}, "tool_use_id": "id_0"}], ctx
+            )
+        )[0]
+
+        assert result.is_error
+        assert result.error_code == "invalid_tool_result"
+        assert {detail["field"] for detail in result.error_details} == {"value", "extra"}
+        assert "value" in result.error
+        assert "extra" in result.error
+
+    @pytest.mark.asyncio
+    async def test_non_tool_result_returns_repairable_error(self, ctx):
+        async def malformed(_input: dict, _ctx: ToolContext):
+            return {"value": 1}
+
+        tool = Tool(
+            name="malformed",
+            description="",
+            input_schema={},
+            result_model=ResultShape,
+            classification=ToolClassification.READ,
+            handler=malformed,
+        )
+
+        result = (
+            await execute_tool_batch(
+                [{"tool": tool, "input": {}, "tool_use_id": "id_0"}], ctx
+            )
+        )[0]
+
+        assert result.is_error
+        assert result.error_code == "invalid_tool_result"
+        assert result.error_details[0]["field"] == "result"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("missing", ["as_of", "source", "is_stale"])
+    async def test_envelope_metadata_is_required(self, ctx, missing):
+        meta = {
+            "as_of": "2026-08-16T00:00:00+00:00",
+            "source": "test",
+            "is_stale": False,
+        }
+        del meta[missing]
+
+        async def malformed(_input: dict, _ctx: ToolContext) -> ToolResult:
+            return ToolResult(output={"data": {}, "meta": meta})
+
+        tool = Tool(
+            name="market_data",
+            description="",
+            input_schema={},
+            result_model=EnvelopeShape,
+            classification=ToolClassification.READ,
+            handler=malformed,
+        )
+
+        result = (
+            await execute_tool_batch(
+                [{"tool": tool, "input": {}, "tool_use_id": "id_0"}], ctx
+            )
+        )[0]
+
+        assert result.is_error
+        assert result.error_code == "invalid_tool_result"
+        assert result.error_details[0]["field"] == f"meta.{missing}"
+
+    @pytest.mark.asyncio
+    async def test_result_token_limit_returns_repairable_error(self, ctx):
+        async def oversized(_input: dict, _ctx: ToolContext) -> ToolResult:
+            return ToolResult(output={"value": 123456789})
+
+        tool = Tool(
+            name="oversized",
+            description="",
+            input_schema={},
+            result_model=ResultShape,
+            classification=ToolClassification.READ,
+            handler=oversized,
+            max_result_tokens=1,
+        )
+
+        result = (
+            await execute_tool_batch(
+                [{"tool": tool, "input": {}, "tool_use_id": "id_0"}], ctx
+            )
+        )[0]
+
+        assert result.is_error
+        assert result.error_code == "tool_result_too_large"
+        assert result.error_details[0]["field"] == "output"
+        assert result.output is None
+
+    @pytest.mark.asyncio
+    async def test_empty_and_handler_error_results_remain_valid(self, ctx):
+        async def empty(_input: dict, _ctx: ToolContext) -> ToolResult:
+            return ToolResult(output=[])
+
+        async def failed(_input: dict, _ctx: ToolContext) -> ToolResult:
+            return ToolResult(error="upstream unavailable")
+
+        empty_tool = Tool(
+            name="empty",
+            description="",
+            input_schema={},
+            result_model=EmptyListShape,
+            classification=ToolClassification.READ,
+            handler=empty,
+        )
+        failed_tool = Tool(
+            name="failed",
+            description="",
+            input_schema={},
+            result_model=ResultShape,
+            classification=ToolClassification.READ,
+            handler=failed,
+        )
+
+        empty_result, failed_result = await execute_tool_batch(
+            [
+                {"tool": empty_tool, "input": {}, "tool_use_id": "id_0"},
+                {"tool": failed_tool, "input": {}, "tool_use_id": "id_1"},
+            ],
+            ctx,
+        )
+
+        assert empty_result.output == []
+        assert not empty_result.is_error
+        assert failed_result.error == "upstream unavailable"
+        assert failed_result.error_code is None

@@ -201,6 +201,7 @@ class ActionExecutor:
         from app.lib.agent.builtin_tools import build_builtin_registry
         from app.lib.agent.permissions import effective_classification
         from app.lib.agent.pre_mutation_rules import evaluate_pre_mutation_rules
+        from app.lib.agent.tool_executor import execute_tool
         from app.lib.agent.tool_protocol import MutationTrigger, ToolContext
 
         registry = build_builtin_registry()
@@ -227,22 +228,17 @@ class ActionExecutor:
         )
         tool_input = payload.get("tool_input", {})
         classification = effective_classification(tool, tool_input)
-        violation = evaluate_pre_mutation_rules(
-            tool, tool_input, ctx, classification
-        )
+        violation = evaluate_pre_mutation_rules(tool, tool_input, ctx, classification)
         if violation is not None:
             action.status = "failed"
             action.resolved_at = datetime.utcnow()
             self.db.commit()
-            error = (
-                f"Mutation blocked by rule '{violation.rule}': "
-                f"{violation.message}"
-            )
+            error = f"Mutation blocked by rule '{violation.rule}': {violation.message}"
             self._log_rejection(action, error)
             return {"error": error, "rule": violation.rule}
 
         try:
-            result = await tool.handler(tool_input, ctx)
+            result = await execute_tool(tool, tool_input, ctx)
 
             # Handlers signal failure by returning ToolResult(error=...) rather
             # than raising, so a tool-level failure must not be recorded as a
