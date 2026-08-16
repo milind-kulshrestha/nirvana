@@ -35,13 +35,16 @@ class TestExtractSessionSummary:
             "app.lib.agent.session_memory.litellm.acompletion",
             new_callable=AsyncMock,
             return_value=mock_response,
-        ):
+        ) as completion:
             result = await extract_session_summary(
                 tool_results="get_quote(AAPL) -> price: 180\nget_quote(MSFT) -> price: 420",
                 query="Compare AAPL and MSFT earnings",
                 api_key="k",
             )
 
+        # #235: session-memory keeps its purpose-specific 300-token cap.
+        assert completion.await_args.kwargs["max_tokens"] == 300
+        # #236: extraction returns a typed result, not a raw dict.
         assert result.outcome is MemoryExtractionOutcome.SUCCESS
         assert result.summary is not None
         assert result.summary.summary.startswith("User researched AAPL")

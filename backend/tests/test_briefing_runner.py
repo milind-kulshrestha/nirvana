@@ -94,7 +94,7 @@ def test_permission_merge_locks_down_headless_run(db, patched):
     assert "record_signals" in perms["allow"]
     for denied in ("execute_python", "run_script", "save_script", "propose_action"):
         assert denied in perms["deny"]
-    assert config.max_tokens_per_reply == 8192
+    assert not hasattr(config, "max_tokens_per_reply")
     assert config.session_memory_enabled is False
 
 
