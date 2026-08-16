@@ -294,7 +294,9 @@ async def test_stream_surfaces_error_on_empty_completion():
             events.append(event)
 
     types = [e["type"] for e in events]
-    assert "error" in types, f"starved completion must surface an error, got {types}"
+    assert "incomplete" in types, (
+        f"starved completion must fail closed as a typed incomplete event, got {types}"
+    )
     assert "done" not in types, f"starved turn must not masquerade as a done: {events}"
 
 
