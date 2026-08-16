@@ -202,6 +202,41 @@ class TurnLogger:
         }
         self._append(entry)
 
+    def log_memory_extraction(
+        self,
+        kind: str,
+        outcome: str,
+        *,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        cost_usd: float | None = None,
+        duration_ms: int = 0,
+        reason: str | None = None,
+    ) -> None:
+        """Log a typed memory-extraction outcome with usage/cost (#236).
+
+        ``kind`` is ``"long_term_facts"`` or ``"session_summary"``; ``outcome``
+        is one of ``success | no-facts | incomplete | malformed |
+        schema-invalid | provider-error``. This records the cost of the
+        auxiliary LLM call against turn telemetry. It NEVER logs the extracted
+        memory content (facts, summary text, key facts) — only the outcome,
+        usage, cost, and a short content-free ``reason`` code.
+        """
+        cost = _as_number_or_none(cost_usd)
+        entry: dict[str, Any] = {
+            "event": "memory_extraction",
+            "ts": _now_iso(),
+            "kind": kind,
+            "outcome": outcome,
+            "in_tok": input_tokens,
+            "out_tok": output_tokens,
+            "cost": cost,
+            "dur_ms": duration_ms,
+        }
+        if reason:
+            entry["reason"] = reason
+        self._append(entry)
+
     def log_turn_end(self, response_length: int | None = None) -> None:
         elapsed_ms = int((time.monotonic() - self._turn_start_time) * 1000)
         entry: dict[str, Any] = {
