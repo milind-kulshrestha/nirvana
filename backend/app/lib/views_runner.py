@@ -119,7 +119,6 @@ def _harness_config(wf_tools: dict | None = None):
     return replace(
         DEFAULT_HARNESS_CONFIG,
         permissions_config=_merged_permissions(wf_tools),
-        max_tokens_per_reply=8192,
         max_iterations=20,
         session_memory_enabled=False,
     )

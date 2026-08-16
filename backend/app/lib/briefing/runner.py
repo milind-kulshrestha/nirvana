@@ -62,7 +62,6 @@ def _harness_config():
     return replace(
         DEFAULT_HARNESS_CONFIG,
         permissions_config=_merged_permissions(),
-        max_tokens_per_reply=8192,
         max_iterations=20,
         session_memory_enabled=False,
     )

@@ -52,6 +52,71 @@ def _build_agent(db):
     return agent
 
 
+def test_ordinary_completion_omits_output_cap_when_provider_allows_it():
+    db = MagicMock()
+    agent = _build_agent(db)
+    agent.model = "gpt-4o"
+
+    kwargs = agent._build_litellm_kwargs(
+        [{"role": "user", "content": "hi"}],
+        [],
+    )
+
+    assert "max_tokens" not in kwargs
+    assert "max_completion_tokens" not in kwargs
+
+
+def test_anthropic_completion_uses_model_metadata_output_limit():
+    db = MagicMock()
+    agent = _build_agent(db)
+
+    with patch(
+        "app.lib.agent.harness.litellm.get_max_tokens", return_value=64_000
+    ) as get_max_tokens:
+        kwargs = agent._build_litellm_kwargs(
+            [{"role": "user", "content": "hi"}],
+            [],
+        )
+
+    assert kwargs["max_tokens"] == 64_000
+    assert "max_completion_tokens" not in kwargs
+    get_max_tokens.assert_called_once_with("anthropic/claude-sonnet-4-6")
+
+
+def test_anthropic_completion_fails_when_output_metadata_is_missing():
+    db = MagicMock()
+    agent = _build_agent(db)
+
+    with patch("app.lib.agent.harness.litellm.get_max_tokens", return_value=None):
+        with pytest.raises(ValueError, match="output-token metadata"):
+            agent._build_litellm_kwargs(
+                [{"role": "user", "content": "hi"}],
+                [],
+            )
+
+
+@pytest.mark.asyncio
+async def test_memory_fact_extraction_keeps_bounded_output_limit():
+    from app.lib.agent.harness import extract_memory_facts
+
+    response = MagicMock()
+    response.choices = [MagicMock()]
+    response.choices[0].message.content = "[]"
+
+    with (
+        patch("app.lib.agent.harness.settings") as mocked_settings,
+        patch(
+            "app.lib.agent.harness.litellm.acompletion",
+            new_callable=AsyncMock,
+            return_value=response,
+        ) as completion,
+    ):
+        mocked_settings.ANTHROPIC_API_KEY = "test-key"
+        await extract_memory_facts("content", user_id=1)
+
+    assert completion.await_args.kwargs["max_tokens"] == 500
+
+
 @pytest.mark.asyncio
 async def test_stream_requests_usage_and_reports_tokens_and_cost():
     """Streaming must opt into usage and surface tokens + cost on the done event.
@@ -310,7 +375,11 @@ async def test_stream_fails_closed_on_finish_length_prose():
     finish reason must fail closed — a typed ``incomplete`` event, never ``done``.
     """
 
+    captured_kwargs = {}
+
     async def fake_acompletion(**kwargs):
+        captured_kwargs.update(kwargs)
+
         async def _gen():
             yield _make_chunk(content="Here is the first half of a long ")
             yield _make_chunk(finish_reason="length")
@@ -325,10 +394,13 @@ async def test_stream_fails_closed_on_finish_length_prose():
         "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
     ):
         agent = _build_agent(db)
+        agent.model = "gpt-4o"
         events = []
         async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
             events.append(event)
 
+    assert "max_tokens" not in captured_kwargs
+    assert "max_completion_tokens" not in captured_kwargs
     types = [e["type"] for e in events]
     assert "done" not in types, f"truncated turn must not emit done: {events}"
     incomplete = [e for e in events if e["type"] == "incomplete"]
