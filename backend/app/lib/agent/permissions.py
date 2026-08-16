@@ -60,11 +60,24 @@ def _matches_any(name: str, patterns: list[str]) -> bool:
     return any(fnmatch(name, p) for p in patterns)
 
 
+def effective_classification(
+    tool: Tool, tool_input: dict[str, Any]
+) -> ToolClassification:
+    classification = getattr(tool, "classification", ToolClassification.WRITE)
+    if getattr(tool, "dynamic_classification", None) is not None:
+        try:
+            classification = tool.dynamic_classification(tool_input)
+        except Exception:
+            classification = ToolClassification.WRITE
+    return classification
+
+
 def resolve(
     tool: Tool,
     tool_input: dict[str, Any],
     *,
     config: dict[str, Any] | None = None,
+    classification: ToolClassification | None = None,
 ) -> Allow | Deny | Ask:
     """Resolve a permission decision for a tool invocation.
 
@@ -94,13 +107,7 @@ def resolve(
     # 4. Effective classification. A tool may provide a per-invocation hook
     #    (e.g. execute_python's Tier A/B split by script content); it overrides
     #    the static classification and fails closed to WRITE on any error.
-    classification = tool.classification
-    if getattr(tool, "dynamic_classification", None) is not None:
-        try:
-            classification = tool.dynamic_classification(tool_input)
-        except Exception:
-            classification = ToolClassification.WRITE
-
+    classification = classification or effective_classification(tool, tool_input)
     if classification == ToolClassification.READ:
         return Allow(source="classification")
 

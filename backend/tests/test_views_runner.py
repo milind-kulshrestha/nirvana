@@ -53,9 +53,12 @@ class FakeAgent:
     instances: list = []
     events: list = [{"type": "done", "content": "Ran the workflow.", "usage": {}}]
 
-    def __init__(self, user_id, db, conversation_id=None, model=None, config=None):
+    def __init__(
+        self, user_id, db, conversation_id=None, model=None, config=None, trigger=None
+    ):
         self.conversation_id = conversation_id
         self.config = config
+        self.trigger = trigger
         FakeAgent.instances.append(self)
 
     async def stream_response(self, messages, resume_context=None):

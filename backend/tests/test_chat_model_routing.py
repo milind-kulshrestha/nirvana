@@ -29,7 +29,7 @@ async def test_stream_chat_passes_model_to_agent():
     captured = {}
 
     class FakeAgent:
-        def __init__(self, user_id, db, conversation_id, model=None):
+        def __init__(self, user_id, db, conversation_id, model=None, trigger=None):
             captured["model"] = model
 
         async def stream_response(self, messages):

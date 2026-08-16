@@ -20,6 +20,8 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
+from app.lib.agent.tool_protocol import MutationTrigger
+
 logger = logging.getLogger(__name__)
 
 ET = ZoneInfo("America/New_York")
@@ -276,7 +278,11 @@ def run_earnings_summaries_job() -> None:
         logger.info("Scheduler: earnings summaries for %d symbol(s)", len(symbols))
         for symbol in symbols:
             try:
-                views_runner.run_earnings_summary(symbol, event_date)
+                views_runner.run_earnings_summary(
+                    symbol,
+                    event_date,
+                    trigger=MutationTrigger.APPROVED_SCHEDULE,
+                )
             except Exception:
                 logger.exception("Scheduler: earnings summary failed for %s", symbol)
     except Exception:
@@ -337,7 +343,9 @@ def run_view_workflow_job(slug: str) -> None:
     try:
         from app.lib import views_runner
 
-        views_runner.run_view_workflow(slug)
+        views_runner.run_view_workflow(
+            slug, trigger=MutationTrigger.APPROVED_SCHEDULE
+        )
     except Exception:
         logger.exception("Scheduler: view workflow '%s' failed", slug)
 
@@ -439,7 +447,9 @@ def run_event_view_workflows_job(when: str, *, day_offset: int = 0) -> None:
             if not subjects & tickers:
                 continue
             try:
-                views_runner.run_view_workflow(view.slug)
+                views_runner.run_view_workflow(
+                    view.slug, trigger=MutationTrigger.APPROVED_SCHEDULE
+                )
             except Exception:
                 logger.exception("Scheduler: event view '%s' failed", view.slug)
     except Exception:

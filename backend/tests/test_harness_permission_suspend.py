@@ -20,6 +20,7 @@ from app.models.user import User
 from app.models.conversation import Conversation
 from app.models.pending_action import PendingAction
 from app.lib.agent.tool_protocol import (
+    MutationTrigger,
     Tool,
     ToolResult,
     ToolClassification,
@@ -79,7 +80,12 @@ def _build_agent(db, conv_id, fake_acompletion):
         )
     )
 
-    ctx = ToolContext(db=db, user_id=1, conversation_id=conv_id)
+    ctx = ToolContext(
+        db=db,
+        user_id=1,
+        conversation_id=conv_id,
+        trigger=MutationTrigger.USER_TURN,
+    )
     agent = InvestmentAgent.__new__(InvestmentAgent)
     agent.user_id = 1
     agent.db = db
@@ -144,7 +150,10 @@ async def test_failed_action_is_denied_not_reproposed(db):
             user_id=1,
             conversation_id=conv.id,
             action_type="save_view",
-            action_payload={"tool_input": {"view": "Tech"}},
+            action_payload={
+                "tool_input": {"view": "Tech"},
+                "trigger": MutationTrigger.USER_TURN.value,
+            },
             status="failed",
         )
     )

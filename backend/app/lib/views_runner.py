@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.lib.agent.harness import InvestmentAgent
+from app.lib.agent.tool_protocol import MutationTrigger
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +139,12 @@ def _resolve_local_user(db):
 
 
 async def _run_agent_turn(
-    db, user_id: int, conversation_id: int, prompt: str, wf_tools: dict | None = None
+    db,
+    user_id: int,
+    conversation_id: int,
+    prompt: str,
+    wf_tools: dict | None = None,
+    trigger: MutationTrigger = MutationTrigger.WORKFLOW_RUN,
 ) -> dict:
     """One headless turn. Returns {'content': str, 'error': str | None}."""
     agent = InvestmentAgent(
@@ -146,6 +152,7 @@ async def _run_agent_turn(
         db=db,
         conversation_id=conversation_id,
         config=_harness_config(wf_tools),
+        trigger=trigger,
     )
     final = {"content": "", "error": None}
     async for event in agent.stream_response([{"role": "user", "content": prompt}]):
@@ -169,6 +176,7 @@ def _run_workflow(
     run_id: str,
     title: str,
     db=None,
+    trigger: MutationTrigger = MutationTrigger.WORKFLOW_RUN,
 ) -> RunResult:
     """Drive one headless agent turn from a ``workflow`` dict.
 
@@ -211,7 +219,12 @@ def _run_workflow(
             final = asyncio.run(
                 asyncio.wait_for(
                     _run_agent_turn(
-                        db, user.id, conversation.id, prompt, workflow.get("tools")
+                        db,
+                        user.id,
+                        conversation.id,
+                        prompt,
+                        workflow.get("tools"),
+                        trigger,
                     ),
                     timeout=TURN_TIMEOUT_SECONDS,
                 )
@@ -279,7 +292,13 @@ def _stamp_last_run(slug: str, result: RunResult) -> None:
         )
 
 
-def run_view_workflow(slug: str, *, run_id: str | None = None, db=None) -> RunResult:
+def run_view_workflow(
+    slug: str,
+    *,
+    run_id: str | None = None,
+    db=None,
+    trigger: MutationTrigger = MutationTrigger.WORKFLOW_RUN,
+) -> RunResult:
     """Run the ``workflow`` of view ``slug``. Raises :class:`NoWorkflowError` if
     the view is missing or has no workflow. Synchronous — owns its own DB
     session unless one is injected."""
@@ -301,6 +320,7 @@ def run_view_workflow(slug: str, *, run_id: str | None = None, db=None) -> RunRe
         run_id=run_id or uuid.uuid4().hex,
         title=f"{view.title} — scheduled run",
         db=db,
+        trigger=trigger,
     )
     _stamp_last_run(slug, result)
     return result
@@ -334,7 +354,13 @@ def _earnings_summary_workflow(symbol: str, event_date, view_slug: str) -> dict:
     }
 
 
-def run_earnings_summary(symbol: str, event_date, *, db=None) -> RunResult:
+def run_earnings_summary(
+    symbol: str,
+    event_date,
+    *,
+    db=None,
+    trigger: MutationTrigger = MutationTrigger.WORKFLOW_RUN,
+) -> RunResult:
     """Run a headless post-earnings summary for ``symbol`` and save it as a view
     ``earnings-{SYMBOL}-{YYYY-MM-DD}``. Synchronous — owns its own DB session
     unless one is injected."""
@@ -347,6 +373,7 @@ def run_earnings_summary(symbol: str, event_date, *, db=None) -> RunResult:
         run_id=uuid.uuid4().hex,
         title=f"{symbol} Earnings — {event_date}",
         db=db,
+        trigger=trigger,
     )
 
 

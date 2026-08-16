@@ -202,7 +202,7 @@ class TestSymbolWidthMigration:
 
         with create_engine(url).connect() as conn:
             rev = MigrationContext.configure(conn).get_current_revision()
-        assert rev == "c9e5a3b6d4f0"
+        assert rev == "d1f6a2b3c4e5"
 
 
 class TestSchedulerJob:

@@ -21,6 +21,7 @@ class StateLog(Base):
     applied_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     pending_action_id = Column(Integer, nullable=True)
     source = Column(String(40), default="harness", nullable=False)
+    trigger = Column(String(32), nullable=True)
 
     def __repr__(self):
         return f"<StateLog(id={self.id}, action_type={self.action_type}, user_id={self.user_id})>"

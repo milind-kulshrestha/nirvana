@@ -29,7 +29,7 @@ def test_job_is_noop_when_no_earnings_today(monkeypatch):
     monkeypatch.setattr(scheduler_module, "_earnings_symbols_today", lambda: [])
     monkeypatch.setattr(
         "app.lib.views_runner.run_earnings_summary",
-        lambda symbol, event_date: ran.append(symbol),
+        lambda symbol, event_date, **_: ran.append(symbol),
     )
 
     scheduler_module.run_earnings_summaries_job()
@@ -44,7 +44,7 @@ def test_job_fires_one_run_per_symbol(monkeypatch):
     )
     monkeypatch.setattr(
         "app.lib.views_runner.run_earnings_summary",
-        lambda symbol, event_date: ran.append(symbol),
+        lambda symbol, event_date, **_: ran.append(symbol),
     )
 
     scheduler_module.run_earnings_summaries_job()
@@ -54,7 +54,7 @@ def test_job_fires_one_run_per_symbol(monkeypatch):
 def test_job_swallows_per_symbol_errors(monkeypatch):
     ran: list[str] = []
 
-    def runner(symbol, event_date):
+    def runner(symbol, event_date, **_):
         if symbol == "AAPL":
             raise RuntimeError("agent turn crashed")
         ran.append(symbol)
