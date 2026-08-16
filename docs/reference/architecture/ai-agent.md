@@ -634,7 +634,12 @@ cd frontend && npm run dev
 ### "Memory facts not persisting"
 - Check database connection
 - Verify `ai_memory_enabled` flag on User model
-- Review Claude's responses for memory extraction
+- Inspect the `memory_extraction` events in the conversation's turn log
+  (`~/.nirvana/logs/{cid}.jsonl`). Each carries a typed `outcome`:
+  `success | no-facts | incomplete | malformed | schema-invalid |
+  provider-error`. `no-facts` is an intentional empty result (nothing worth
+  remembering); the others are failures. The event records usage/cost but
+  never the extracted content.
 
 ## Related Documentation
 

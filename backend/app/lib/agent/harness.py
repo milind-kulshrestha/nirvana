@@ -40,6 +40,14 @@ from app.lib.agent.models import (
 )
 from app.lib.agent.skills import SkillManager
 from app.lib.agent.turn_logger import TurnLogger
+from app.lib.agent.memory_extraction import (
+    MemoryExtractionKind,
+    MemoryExtractionOutcome,
+    MemoryExtractionResult,
+    fill_cost_fallback,
+    record_memory_telemetry,
+    validate_long_term_facts,
+)
 from app.lib.mcp.bridge import assemble_mcp_tools
 from app.models.memory_fact import MemoryFact
 from app.models.user import User
@@ -659,20 +667,27 @@ class InvestmentAgent:
                     },
                 }
                 turn_log.log_turn_end(response_length=len(full_response_text))
-                # Extract session memory at end of turn (F-M4)
+                # Extract session memory at end of turn (F-M4). Extraction is
+                # best-effort and typed: only a ``success`` outcome with a real
+                # summary is persisted; failure is non-fatal and observable via
+                # the memory_extraction telemetry event (#236).
                 if self.config.session_memory_enabled and self.conversation_id:
                     try:
                         from app.lib.agent import session_memory
 
-                        summary = await session_memory.extract_session_summary(
+                        summary_result = await session_memory.extract_session_summary(
                             tool_results=scratchpad.get_tool_results(),
                             query=query_text,
+                            turn_log=turn_log,
                         )
-                        if summary:
+                        if (
+                            summary_result.outcome is MemoryExtractionOutcome.SUCCESS
+                            and summary_result.summary is not None
+                        ):
                             session_memory.update_session_memory(
                                 self.tool_context.db,
                                 conversation_id=self.conversation_id,
-                                summary=summary,
+                                summary=summary_result.summary.model_dump(),
                             )
                     except Exception as e:
                         logger.debug("Session memory extraction failed: %s", e)
@@ -1227,41 +1242,71 @@ def _extract_query_from_args(args: dict) -> str | None:
     return None
 
 
+_LONG_TERM_FACT_PROMPT = (
+    "Extract any important facts about the user from this conversation.\n"
+    'Return JSON: {"facts": [{"fact_type": "...", "content": "..."}]}\n'
+    "fact_type must be one of: preference, portfolio, strategy, risk_tolerance.\n"
+    'Only extract clear, definitive facts. Return {"facts": []} if none found.\n'
+    'Example: {"facts": [{"fact_type": "preference", "content": "Prefers tech stocks"}]}'
+)
+
+
 async def extract_memory_facts(
     content: str,
     user_id: int,
-) -> list[dict]:
-    """Extract memory facts from conversation using a cheap model call.
+    *,
+    conversation_id: int | None = None,
+    turn_log: "TurnLogger | None" = None,
+) -> MemoryExtractionResult:
+    """Extract long-term facts from a conversation using a cheap model call.
 
-    Returns list of dicts: [{"fact_type": "...", "content": "..."}]
+    Returns a typed :class:`MemoryExtractionResult`. Only a ``success`` outcome
+    carries persistable facts; ``no-facts`` is an intentional empty result and
+    every other outcome is a non-fatal failure. The call never raises — memory
+    extraction must not break the chat response, and only complete,
+    schema-valid results may be persisted (#236).
     """
     if not settings.ANTHROPIC_API_KEY:
-        return []
+        return MemoryExtractionResult(
+            outcome=MemoryExtractionOutcome.PROVIDER_ERROR,
+            kind=MemoryExtractionKind.LONG_TERM_FACTS,
+            reason="no_api_key",
+        )
 
+    start = time.monotonic()
     try:
         response = await litellm.acompletion(
             model=MEMORY_EXTRACTION_MODEL,
             max_tokens=500,
+            response_format={"type": "json_object"},
             messages=[
                 {
                     "role": "system",
-                    "content": (
-                        "Extract any important facts about the user from this conversation.\n"
-                        'Return a JSON array of objects with "fact_type" and "content" fields.\n'
-                        "fact_type must be one of: preference, portfolio, strategy, risk_tolerance.\n"
-                        "Only extract clear, definitive facts. Return [] if none found.\n"
-                        'Example: [{"fact_type": "preference", "content": "Prefers tech stocks"}]'
-                    ),
+                    "content": _LONG_TERM_FACT_PROMPT,
                 },
                 {"role": "user", "content": content},
             ],
             api_key=settings.ANTHROPIC_API_KEY,
             stream=False,
         )
-        result_text = response.choices[0].message.content.strip()
-        if result_text.startswith("["):
-            return json.loads(result_text)
-        return []
-    except Exception as e:
-        logger.error(f"Memory extraction failed: {e}")
-        return []
+        result = validate_long_term_facts(response)
+        fill_cost_fallback(
+            result,
+            cost_per_token_fn=litellm.cost_per_token,
+            model=MEMORY_EXTRACTION_MODEL,
+        )
+    except Exception as e:  # non-fatal: never break the chat response
+        logger.warning("Memory fact extraction call failed: %s", e)
+        result = MemoryExtractionResult(
+            outcome=MemoryExtractionOutcome.PROVIDER_ERROR,
+            kind=MemoryExtractionKind.LONG_TERM_FACTS,
+            reason="exception",
+        )
+
+    record_memory_telemetry(
+        turn_log,
+        conversation_id,
+        result,
+        duration_ms=int((time.monotonic() - start) * 1000),
+    )
+    return result

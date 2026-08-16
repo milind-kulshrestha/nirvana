@@ -228,21 +228,30 @@ class ChatService:
                 metadata={"usage": usage_data} if usage_data else None,
             )
 
-        # Extract memory facts in background (non-blocking)
+        # Extract memory facts in background (non-blocking). Extraction is
+        # best-effort and typed (#236): only a ``success`` outcome (every fact
+        # already schema-validated) is persisted, so there are no partial
+        # writes. ``no-facts`` and any failure are non-fatal to the chat
+        # response.
         try:
             user = self.db.query(User).filter(User.id == self.user_id).first()
             if user and user.ai_memory_enabled and full_response and not failed:
                 combined = f"User: {user_content}\nAssistant: {full_response}"
-                facts = await extract_memory_facts(combined, self.user_id)
-                for fact in facts:
-                    memory = MemoryFact(
-                        user_id=self.user_id,
-                        conversation_id=conversation.id,
-                        fact_type=fact.get("fact_type", "preference"),
-                        content=fact.get("content", ""),
-                    )
-                    self.db.add(memory)
-                self.db.commit()
+                result = await extract_memory_facts(
+                    combined,
+                    self.user_id,
+                    conversation_id=conversation.id,
+                )
+                if result.is_success:
+                    for fact in result.facts:
+                        memory = MemoryFact(
+                            user_id=self.user_id,
+                            conversation_id=conversation.id,
+                            fact_type=fact.fact_type.value,
+                            content=fact.content,
+                        )
+                        self.db.add(memory)
+                    self.db.commit()
         except Exception as e:
             logger.error(f"Memory extraction failed: {e}")
 

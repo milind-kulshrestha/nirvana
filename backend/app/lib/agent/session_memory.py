@@ -3,16 +3,32 @@
 At the end of each turn, Haiku extracts a compact summary of what happened
 and what the user cares about. This summary is stored on the Conversation
 and injected into the session_layer on subsequent turns.
+
+Extraction is a typed, observable best-effort operation (#236): the LLM
+response is validated by ``app.lib.agent.memory_extraction`` and only a
+``success`` outcome with a schema-valid summary is returned for persistence.
+``no-facts`` is an intentional empty result; every other outcome is a
+non-fatal failure. The call never raises.
 """
+
 from __future__ import annotations
 
-import json
 import logging
+import time
 from datetime import datetime, timezone
 
 import litellm
 
+from app.lib.agent.memory_extraction import (
+    MemoryExtractionKind,
+    MemoryExtractionOutcome,
+    MemoryExtractionResult,
+    fill_cost_fallback,
+    record_memory_telemetry,
+    validate_session_summary,
+)
 from app.lib.agent.models import MEMORY_EXTRACTION_MODEL
+from app.lib.agent.turn_logger import TurnLogger
 
 logger = logging.getLogger(__name__)
 
@@ -30,36 +46,67 @@ async def extract_session_summary(
     tool_results: str,
     query: str,
     api_key: str | None = None,
-) -> dict:
+    turn_log: "TurnLogger | None" = None,
+    conversation_id: int | None = None,
+) -> MemoryExtractionResult:
     """Extract a session summary from the current turn using Haiku.
 
-    Returns dict with "summary" and "key_facts", or {} on failure.
+    Returns a typed :class:`MemoryExtractionResult`. A ``success`` outcome
+    carries a :class:`SessionSummaryExtraction` on ``.summary``; ``no-facts``
+    means the model intentionally returned nothing; every other outcome is a
+    non-fatal failure. Never raises — extraction must not break the turn.
     """
     try:
         from app.config import settings
-        key = api_key or settings.ANTHROPIC_API_KEY
-        if not key:
-            return {}
 
+        key = api_key or settings.ANTHROPIC_API_KEY
+    except Exception:  # config resolution must never break the turn
+        key = None
+
+    if not key:
+        return MemoryExtractionResult(
+            outcome=MemoryExtractionOutcome.PROVIDER_ERROR,
+            kind=MemoryExtractionKind.SESSION_SUMMARY,
+            reason="no_api_key",
+        )
+
+    start = time.monotonic()
+    try:
         response = await litellm.acompletion(
             model=MEMORY_EXTRACTION_MODEL,
             max_tokens=300,
+            response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": _EXTRACTION_PROMPT},
-                {"role": "user", "content": f"Query: {query}\n\nTool results:\n{tool_results[:3000]}"},
+                {
+                    "role": "user",
+                    "content": f"Query: {query}\n\nTool results:\n{tool_results[:3000]}",
+                },
             ],
             api_key=key,
             stream=False,
         )
-        text = response.choices[0].message.content.strip()
-        result = json.loads(text)
-        if isinstance(result, dict) and "summary" in result:
-            result["updated_at"] = datetime.now(timezone.utc).isoformat()
-            return result
-        return {}
-    except (json.JSONDecodeError, Exception) as e:
-        logger.debug("Session memory extraction failed: %s", e)
-        return {}
+        result = validate_session_summary(response)
+        fill_cost_fallback(
+            result,
+            cost_per_token_fn=litellm.cost_per_token,
+            model=MEMORY_EXTRACTION_MODEL,
+        )
+    except Exception as e:  # non-fatal: never break the turn
+        logger.debug("Session memory extraction call failed: %s", e)
+        result = MemoryExtractionResult(
+            outcome=MemoryExtractionOutcome.PROVIDER_ERROR,
+            kind=MemoryExtractionKind.SESSION_SUMMARY,
+            reason="exception",
+        )
+
+    record_memory_telemetry(
+        turn_log,
+        conversation_id,
+        result,
+        duration_ms=int((time.monotonic() - start) * 1000),
+    )
+    return result
 
 
 def update_session_memory(
@@ -73,12 +120,15 @@ def update_session_memory(
     Merges key_facts with any existing facts (deduped).
     """
     from app.models.conversation import Conversation
+
     conv = db.query(Conversation).filter(Conversation.id == conversation_id).first()
     if not conv:
         return
 
     existing = conv.session_memory or {}
-    merged_facts = list(set(existing.get("key_facts", []) + summary.get("key_facts", [])))
+    merged_facts = list(
+        set(existing.get("key_facts", []) + summary.get("key_facts", []))
+    )
 
     conv.session_memory = {
         "summary": summary.get("summary", existing.get("summary", "")),
