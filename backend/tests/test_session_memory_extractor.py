@@ -190,3 +190,32 @@ class TestUpdateSessionMemory:
         # Should not raise
         update_session_memory(db, conversation_id=999, summary={"summary": "x"})
         db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_session_summary_applies_timeout_and_disables_litellm_retries(
+    monkeypatch,
+):
+    monkeypatch.setenv("LLM_OVERALL_TIMEOUT_SECONDS", "9")
+    mock_response = _mock_response(
+        json.dumps({"summary": "summary", "key_facts": []})
+    )
+    captured_kwargs = {}
+
+    async def fake_acompletion(**kwargs):
+        captured_kwargs.update(kwargs)
+        return mock_response
+
+    with patch(
+        "app.lib.agent.session_memory.litellm.acompletion",
+        side_effect=fake_acompletion,
+    ):
+        result = await extract_session_summary(
+            tool_results="data", query="q", api_key="test-key"
+        )
+
+    assert result.outcome is MemoryExtractionOutcome.SUCCESS
+    assert result.summary is not None
+    assert result.summary.summary == "summary"
+    assert captured_kwargs["timeout"] == 9.0
+    assert captured_kwargs["num_retries"] == 0

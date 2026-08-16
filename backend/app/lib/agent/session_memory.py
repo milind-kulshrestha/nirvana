@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 
 import litellm
 
+from app.lib.agent.llm_retry import nonstream_completion_with_retry
 from app.lib.agent.memory_extraction import (
     MemoryExtractionKind,
     MemoryExtractionOutcome,
@@ -27,6 +28,7 @@ from app.lib.agent.memory_extraction import (
     record_memory_telemetry,
     validate_session_summary,
 )
+
 from app.lib.agent.models import MEMORY_EXTRACTION_MODEL
 from app.lib.agent.turn_logger import TurnLogger
 
@@ -72,19 +74,24 @@ async def extract_session_summary(
 
     start = time.monotonic()
     try:
-        response = await litellm.acompletion(
-            model=MEMORY_EXTRACTION_MODEL,
-            max_tokens=300,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": _EXTRACTION_PROMPT},
-                {
-                    "role": "user",
-                    "content": f"Query: {query}\n\nTool results:\n{tool_results[:3000]}",
-                },
-            ],
-            api_key=key,
-            stream=False,
+        response = await nonstream_completion_with_retry(
+            litellm.acompletion,
+            {
+                "model": MEMORY_EXTRACTION_MODEL,
+                "max_tokens": 300,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": _EXTRACTION_PROMPT},
+                    {
+                        "role": "user",
+                        "content": f"Query: {query}\n\nTool results:\n{tool_results[:3000]}",
+                    },
+                ],
+                "api_key": key,
+                "stream": False,
+            },
+            logger=logger,
+            operation="session-memory",
         )
         result = validate_session_summary(response)
         fill_cost_fallback(
