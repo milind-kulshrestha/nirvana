@@ -581,6 +581,27 @@ class InvestmentAgent:
 
             # No tool calls → either a real answer or a starved completion.
             if not pending_tool_calls:
+                # Fail closed on any non-clean terminal finish reason (#230 /
+                # C117). Only a clean completion may be emitted as ``done`` and
+                # persisted as complete (see ``_CLEAN_FINISH_REASONS``). Every
+                # other reason means the text is not a trustworthy answer:
+                # ``length`` (output cap hit mid-answer), ``content_filter`` (the
+                # provider blocked the text), a native malformed marker, or a
+                # value the harness does not recognize. Surface a typed
+                # ``incomplete`` event carrying the raw reason and end the turn.
+                if finish_reason not in _CLEAN_FINISH_REASONS:
+                    logger.warning(
+                        "Non-clean finish_reason=%s — failing closed",
+                        finish_reason,
+                        extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "incomplete",
+                        "reason": finish_reason,
+                        "content": full_response_text or None,
+                    }
+                    return
                 # An empty completion (no assistant text, no tool calls, nothing
                 # raised) is not a successful turn — the provider returned
                 # nothing, e.g. credits/quota exhausted mid-turn. Surface it as a
