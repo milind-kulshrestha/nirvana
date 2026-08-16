@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -62,6 +63,10 @@ class TurnLogger:
         log_dir: Path | str | None = None,
     ):
         self.conversation_id = conversation_id
+        # Unique id stamped on every event this turn emits (start/llm/tool/
+        # wait-resume/end) so overlapping turns sharing a conversation id can be
+        # untangled in telemetry (#230). A resumed turn is a fresh logger → fresh id.
+        self.turn_id = uuid.uuid4().hex[:12]
         # Overridable so tests can point at a temp dir and never pollute the
         # user's real ~/.nirvana/logs (issue #47).
         self._log_dir = Path(log_dir) if log_dir is not None else _default_log_dir()
@@ -111,20 +116,23 @@ class TurnLogger:
     def log_llm_call(
         self,
         iteration: int,
-        input_tokens: int,
-        output_tokens: int,
+        input_tokens: int | None,
+        output_tokens: int | None,
         cost_usd: float | None,
         duration_ms: int,
         finish_reason: str | None,
         response_text: str | None = None,
+        status: str = "complete",
     ) -> None:
         # Coerce defensively: a mocked LiteLLM client yields a MagicMock cost
         # that json.dumps(default=str) would stringify and later crash the log
         # viewer's cost.toFixed(...) (issue #47). Persist float | None only.
         cost = _as_number_or_none(cost_usd)
         self._iterations = max(self._iterations, iteration)
-        self._total_input_tokens += input_tokens
-        self._total_output_tokens += output_tokens
+        # Interrupted calls carry unknown usage — keep it null in the entry but
+        # contribute 0 to the running totals rather than crashing on None (#230).
+        self._total_input_tokens += input_tokens or 0
+        self._total_output_tokens += output_tokens or 0
         self._total_cost += cost or 0.0
         if response_text:
             self._response_length = len(response_text)
@@ -138,6 +146,7 @@ class TurnLogger:
             "cost": cost,
             "dur_ms": duration_ms,
             "finish": finish_reason,
+            "status": status,
         }
         if self.detailed and response_text:
             entry["response_text"] = response_text
@@ -215,6 +224,7 @@ class TurnLogger:
     def _append(self, entry: dict) -> None:
         if self.conversation_id is None:
             return
+        entry.setdefault("turn_id", self.turn_id)
         filepath = self._log_dir / f"{self.conversation_id}.jsonl"
         try:
             with open(filepath, "a") as f:

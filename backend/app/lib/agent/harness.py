@@ -3,11 +3,13 @@
 Port of Dexter's scratchpad-backed context management architecture.
 """
 
+import asyncio
 import json
 import logging
 import time
 from typing import AsyncGenerator
 
+import jsonschema
 import litellm
 from sqlalchemy.orm import Session
 
@@ -49,7 +51,11 @@ logger = logging.getLogger(__name__)
 # natural stop, or a clean EOF where the provider set no reason (``None``).
 # Every other reason — ``length``, ``content_filter``, a native malformed
 # marker, or anything unrecognized — fails closed (#230 / C117).
-_CLEAN_FINISH_REASONS = frozenset({"stop", None})
+# Only an explicit ``stop`` completes a turn. A missing terminal reason
+# (``None``) means the stream closed without the provider signalling
+# completion — a clean-EOF truncation — and must fail closed like any other
+# non-success reason (#230).
+_CLEAN_FINISH_REASONS = frozenset({"stop"})
 
 
 def compose_system_prompt(
@@ -258,6 +264,27 @@ class InvestmentAgent:
             extra["iteration"] = iteration
         return extra
 
+    @staticmethod
+    def _log_interrupted_call(
+        turn_log, iteration, llm_start, finish_reason, usage, response_text
+    ) -> None:
+        """Record a billable LLM call that was cut short (cancel/error) (#230).
+
+        Without this an interrupted call never reaches ``log_llm_call`` and
+        vanishes from telemetry. Unknown usage stays ``None`` (not 0) so the
+        cost of a partial call isn't silently reported as free.
+        """
+        turn_log.log_llm_call(
+            iteration=iteration,
+            input_tokens=usage.prompt_tokens if usage else None,
+            output_tokens=usage.completion_tokens if usage else None,
+            cost_usd=None,
+            duration_ms=int((time.monotonic() - llm_start) * 1000),
+            finish_reason=finish_reason,
+            response_text=response_text or None,
+            status="interrupted",
+        )
+
     async def _assemble_tool_pool(self) -> None:
         """Assemble and freeze the tool registry (IP5 invariant).
 
@@ -401,12 +428,14 @@ class InvestmentAgent:
             kwargs = self._build_litellm_kwargs(api_messages, all_tool_schemas)
 
             llm_start = time.monotonic()
+            # Hoisted before the try so the interrupt/error handlers can log an
+            # interrupted LLM call with whatever usage/finish is known (#230).
+            finish_reason = None
+            usage = None
             try:
                 response_stream = await litellm.acompletion(**kwargs)
-                finish_reason = None
                 pending_tool_calls: dict[int, dict] = {}  # index -> accumulated call
                 last_chunk = None
-                usage = None
                 usage_chunk = None
 
                 async for chunk in response_stream:
@@ -509,8 +538,43 @@ class InvestmentAgent:
                         "message": f"Context overflow after retries: {str(e)}",
                     }
                     return
+            except asyncio.CancelledError:
+                # Client disconnect / turn cancellation. CancelledError is a
+                # BaseException, so it slips past the ``except Exception`` below
+                # — without this the provider stream leaks and the turn vanishes
+                # from telemetry (no terminal audit entry). Close the stream,
+                # record a terminal turn_end, and re-raise; never swallow a
+                # cancellation or claim success (#230).
+                logger.info(
+                    "Turn cancelled mid-stream", extra=self._log_extra(iteration)
+                )
+                aclose = getattr(response_stream, "aclose", None)
+                if aclose is not None:
+                    try:
+                        await aclose()
+                    except Exception:
+                        pass
+                self._log_interrupted_call(
+                    turn_log,
+                    iteration,
+                    llm_start,
+                    finish_reason,
+                    usage,
+                    full_response_text,
+                )
+                turn_log.log_context_event("cancelled", iteration=iteration)
+                turn_log.log_turn_end()
+                raise
             except Exception as e:
                 logger.exception("API error", extra=self._log_extra(iteration))
+                self._log_interrupted_call(
+                    turn_log,
+                    iteration,
+                    llm_start,
+                    finish_reason,
+                    usage,
+                    full_response_text,
+                )
                 turn_log.log_turn_end()
                 yield {"type": "error", "message": f"API error: {str(e)}"}
                 return
@@ -542,8 +606,11 @@ class InvestmentAgent:
                 # raised) is not a successful turn — the provider returned
                 # nothing, e.g. credits/quota exhausted mid-turn. Surface it as a
                 # failed turn instead of a silent, empty "done" that hides the
-                # starvation (#213). Raised provider errors are already handled
-                # by the except around the stream above.
+                # starvation (#213). Checked *before* the finish-reason policy so
+                # a starved stream (which also carries no terminal reason) keeps
+                # its actionable rate-limit/credits message rather than a generic
+                # ``incomplete``. Raised provider errors are handled by the
+                # except around the stream above.
                 if not full_response_text.strip():
                     logger.warning(
                         "Empty completion (no content, no tool calls) — treating "
@@ -558,6 +625,28 @@ class InvestmentAgent:
                             "may be rate-limited or out of API credits — check "
                             "your plan and try again."
                         ),
+                    }
+                    return
+                # Fail closed on any non-clean terminal finish reason (#230 /
+                # C117). Only a clean completion may be emitted as ``done`` and
+                # persisted as complete (see ``_CLEAN_FINISH_REASONS``). Every
+                # other reason means the text is not a trustworthy answer:
+                # ``length`` (output cap hit mid-answer), ``content_filter`` (the
+                # provider blocked the text), a native malformed marker, a
+                # missing terminal reason (clean-EOF truncation), or a value the
+                # harness does not recognize. Surface a typed ``incomplete``
+                # event carrying the raw reason and end the turn.
+                if finish_reason not in _CLEAN_FINISH_REASONS:
+                    logger.warning(
+                        "Non-clean finish_reason=%s — failing closed",
+                        finish_reason,
+                        extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "incomplete",
+                        "reason": finish_reason,
+                        "content": full_response_text or None,
                     }
                     return
                 yield {
@@ -618,32 +707,40 @@ class InvestmentAgent:
                         "tool": tool_name,
                     }
                     return
-                # Fail closed on a valid-JSON but incomplete call (#230 / C117).
-                # Truncation can drop a required field while the args still parse
-                # as a dict — e.g. a save_view with a name but no content, the
-                # empty-WRITE class that in C117 dispatched and looped to the
-                # iteration limit. Require every field the tool declares
-                # ``required`` to be present before the call is dispatched.
-                # ponytail: required-presence only; upgrade to full
-                # jsonschema.validate if type-level malformed args surface.
+                # Fail closed on a valid-JSON but schema-invalid call (#230 /
+                # C117). Truncation or a confused model can drop a required field
+                # *or* emit one with the wrong type while the args still parse as
+                # a dict — e.g. a save_view with a name but no content (the empty-
+                # WRITE class that in C117 dispatched and looped to the iteration
+                # limit), or a field typed wrong. Validate the full arguments
+                # against the tool's declared input_schema before dispatch: a
+                # missing required field or a type/enum violation ends the turn
+                # with a typed ``malformed`` event. jsonschema stops at the first
+                # error, so map its validator keyword back to the reason.
+                # ponytail: compiles the validator per call — cache per tool if a
+                # hot loop ever makes it measurable.
                 tool_obj = self.registry.get(tool_name)
                 if tool_obj:
-                    missing = [
-                        k
-                        for k in tool_obj.input_schema.get("required", [])
-                        if k not in tool_input
-                    ]
-                    if missing:
+                    try:
+                        jsonschema.validate(tool_input, tool_obj.input_schema)
+                    except jsonschema.ValidationError as exc:
+                        reason = (
+                            "missing_required_args"
+                            if exc.validator == "required"
+                            else "schema_invalid"
+                        )
                         logger.warning(
-                            "Tool %s missing required args %s — failing closed",
+                            "Tool %s failed schema validation (%s) — failing "
+                            "closed: %s",
                             tool_name,
-                            missing,
+                            reason,
+                            exc.message,
                             extra=self._log_extra(iteration),
                         )
                         turn_log.log_turn_end()
                         yield {
                             "type": "malformed",
-                            "reason": "missing_required_args",
+                            "reason": reason,
                             "tool": tool_name,
                         }
                         return
@@ -1069,7 +1166,11 @@ class InvestmentAgent:
             from app.lib.agent.compaction import should_compact, compact_context
 
             token_count = scratchpad.estimate_tokens(
-                self.system_prompt, query_text, model=self.model
+                self.system_prompt,
+                query_text,
+                model=self.model,
+                prior_messages=context_messages,
+                tools=all_tool_schemas,
             )
             if should_compact(
                 token_count=token_count, threshold=self.config.context_threshold

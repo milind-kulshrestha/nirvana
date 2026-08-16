@@ -2,6 +2,7 @@
 
 Port of Dexter's src/agent/scratchpad.ts.
 """
+
 import json
 import logging
 import re
@@ -54,11 +55,13 @@ class Scratchpad:
         if self._filepath.exists():
             self._replay_log()
 
-        self._append({
-            "type": "init",
-            "content": query,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        })
+        self._append(
+            {
+                "type": "init",
+                "content": query,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
 
     def add_tool_result(self, tool_name: str, args: dict, result: str) -> None:
         """Record a tool result to the scratchpad."""
@@ -67,21 +70,25 @@ class Scratchpad:
         except (json.JSONDecodeError, TypeError):
             parsed = result
 
-        self._append({
-            "type": "tool_result",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "toolName": tool_name,
-            "args": args,
-            "result": parsed,
-        })
+        self._append(
+            {
+                "type": "tool_result",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "toolName": tool_name,
+                "args": args,
+                "result": parsed,
+            }
+        )
 
     def add_thinking(self, thought: str) -> None:
         """Record a thinking step."""
-        self._append({
-            "type": "thinking",
-            "content": thought,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        })
+        self._append(
+            {
+                "type": "thinking",
+                "content": thought,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
 
     def can_call_tool(self, tool_name: str, query: str | None = None) -> dict:
         """Check if a tool call is within soft limits.
@@ -160,7 +167,9 @@ class Scratchpad:
         lines = ["## Tool Usage This Query\n"]
         for tool_name, count in self._tool_call_counts.items():
             if count >= self._max_calls_per_tool:
-                lines.append(f"- {tool_name}: {count}/{self._max_calls_per_tool} calls (over suggested limit)")
+                lines.append(
+                    f"- {tool_name}: {count}/{self._max_calls_per_tool} calls (over suggested limit)"
+                )
             else:
                 lines.append(f"- {tool_name}: {count}/{self._max_calls_per_tool} calls")
 
@@ -177,9 +186,11 @@ class Scratchpad:
         """
         entries = self._read_entries()
 
-        active = [(i, e) for i, e in enumerate(
-            e for e in entries if e.get("type") == "tool_result"
-        ) if i not in self._cleared_tool_indices]
+        active = [
+            (i, e)
+            for i, e in enumerate(e for e in entries if e.get("type") == "tool_result")
+            if i not in self._cleared_tool_indices
+        ]
 
         total_active = len(active)
         to_clear = max(0, total_active - keep_count)
@@ -193,11 +204,13 @@ class Scratchpad:
             newly_cleared.add(i)
 
         if newly_cleared:
-            self._append({
-                "type": "context_clear",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "cleared_indices": sorted(newly_cleared),
-            })
+            self._append(
+                {
+                    "type": "context_clear",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "cleared_indices": sorted(newly_cleared),
+                }
+            )
 
         return len(newly_cleared)
 
@@ -214,18 +227,34 @@ class Scratchpad:
                 return True
         return False
 
-    def estimate_tokens(self, system_prompt: str, query: str, model: str = "anthropic/claude-sonnet-4-6") -> int:
-        """Estimate token count using LiteLLM's model-specific tokenizer."""
+    def estimate_tokens(
+        self,
+        system_prompt: str,
+        query: str,
+        model: str = "anthropic/claude-sonnet-4-6",
+        prior_messages: list[dict] | None = None,
+        tools: list[dict] | None = None,
+    ) -> int:
+        """Estimate token count for the full outgoing request.
+
+        Budgeting must reflect what actually goes over the wire, not just the
+        current turn: prior conversation messages and the tool schemas are part
+        of every request and can dominate the count (#230). Callers pass the same
+        ``context_messages`` and tool schemas the harness sends to LiteLLM.
+        """
         tool_results = self.get_tool_results()
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"{query}\n\n{tool_results}"},
-        ]
+        messages = [{"role": "system", "content": system_prompt}]
+        if prior_messages:
+            messages.extend(prior_messages)
+        messages.append({"role": "user", "content": f"{query}\n\n{tool_results}"})
         try:
-            return litellm.token_counter(model=model, messages=messages)
+            return litellm.token_counter(model=model, messages=messages, tools=tools)
         except Exception:
             # Fallback to rough estimate if tokenizer unavailable
-            return int((len(system_prompt) + len(query) + len(tool_results)) / 3.5)
+            chars = len(system_prompt) + len(query) + len(tool_results)
+            chars += sum(len(str(m.get("content", ""))) for m in (prior_messages or []))
+            chars += len(str(tools)) if tools else 0
+            return int(chars / 3.5)
 
     # --- Private helpers ---
 
@@ -236,11 +265,21 @@ class Scratchpad:
             entry_type = entry.get("type")
             if entry_type == "tool_result":
                 tool_name = entry.get("toolName", "")
-                self._tool_call_counts[tool_name] = self._tool_call_counts.get(tool_name, 0) + 1
+                self._tool_call_counts[tool_name] = (
+                    self._tool_call_counts.get(tool_name, 0) + 1
+                )
                 # Restore tool queries for similarity tracking
                 args = entry.get("args", {})
                 query_arg = None
-                for key in ("query", "search", "question", "q", "text", "input", "symbol"):
+                for key in (
+                    "query",
+                    "search",
+                    "question",
+                    "q",
+                    "text",
+                    "input",
+                    "symbol",
+                ):
                     val = args.get(key)
                     if isinstance(val, str):
                         query_arg = val
