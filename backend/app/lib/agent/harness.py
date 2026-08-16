@@ -264,6 +264,27 @@ class InvestmentAgent:
             extra["iteration"] = iteration
         return extra
 
+    @staticmethod
+    def _log_interrupted_call(
+        turn_log, iteration, llm_start, finish_reason, usage, response_text
+    ) -> None:
+        """Record a billable LLM call that was cut short (cancel/error) (#230).
+
+        Without this an interrupted call never reaches ``log_llm_call`` and
+        vanishes from telemetry. Unknown usage stays ``None`` (not 0) so the
+        cost of a partial call isn't silently reported as free.
+        """
+        turn_log.log_llm_call(
+            iteration=iteration,
+            input_tokens=usage.prompt_tokens if usage else None,
+            output_tokens=usage.completion_tokens if usage else None,
+            cost_usd=None,
+            duration_ms=int((time.monotonic() - llm_start) * 1000),
+            finish_reason=finish_reason,
+            response_text=response_text or None,
+            status="interrupted",
+        )
+
     async def _assemble_tool_pool(self) -> None:
         """Assemble and freeze the tool registry (IP5 invariant).
 
@@ -407,12 +428,14 @@ class InvestmentAgent:
             kwargs = self._build_litellm_kwargs(api_messages, all_tool_schemas)
 
             llm_start = time.monotonic()
+            # Hoisted before the try so the interrupt/error handlers can log an
+            # interrupted LLM call with whatever usage/finish is known (#230).
+            finish_reason = None
+            usage = None
             try:
                 response_stream = await litellm.acompletion(**kwargs)
-                finish_reason = None
                 pending_tool_calls: dict[int, dict] = {}  # index -> accumulated call
                 last_chunk = None
-                usage = None
                 usage_chunk = None
 
                 async for chunk in response_stream:
@@ -531,11 +554,27 @@ class InvestmentAgent:
                         await aclose()
                     except Exception:
                         pass
+                self._log_interrupted_call(
+                    turn_log,
+                    iteration,
+                    llm_start,
+                    finish_reason,
+                    usage,
+                    full_response_text,
+                )
                 turn_log.log_context_event("cancelled", iteration=iteration)
                 turn_log.log_turn_end()
                 raise
             except Exception as e:
                 logger.exception("API error", extra=self._log_extra(iteration))
+                self._log_interrupted_call(
+                    turn_log,
+                    iteration,
+                    llm_start,
+                    finish_reason,
+                    usage,
+                    full_response_text,
+                )
                 turn_log.log_turn_end()
                 yield {"type": "error", "message": f"API error: {str(e)}"}
                 return
@@ -1106,7 +1145,11 @@ class InvestmentAgent:
             from app.lib.agent.compaction import should_compact, compact_context
 
             token_count = scratchpad.estimate_tokens(
-                self.system_prompt, query_text, model=self.model
+                self.system_prompt,
+                query_text,
+                model=self.model,
+                prior_messages=context_messages,
+                tools=all_tool_schemas,
             )
             if should_compact(
                 token_count=token_count, threshold=self.config.context_threshold
