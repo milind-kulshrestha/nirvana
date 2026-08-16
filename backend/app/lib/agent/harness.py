@@ -447,6 +447,23 @@ class InvestmentAgent:
         )
         tool_breaker = breakers.get("tool")
 
+        # Cumulative turn usage across every LLM call in this user-visible turn
+        # (#234). Distinct from TurnLogger's per-call accumulators, which feed
+        # the JSONL ``turn_end`` summary / Log Inspector (audit telemetry, every
+        # completed call). These feed the terminal ``done`` event and the
+        # assistant-message metadata persisted from it — the user-facing "what
+        # did this turn cost" surface. Both sum per call, but this path keeps an
+        # explicit ``complete`` flag instead of folding unknown telemetry into 0
+        # (turn_logger.py:134-136 coerces unknown to 0 for log aggregation; the
+        # message-metadata path must not — unknown stays unknown). The two
+        # accumulators are independent: ``done.usage`` never flows back into the
+        # turn log, so the Log Inspector never double-counts.
+        cumulative_input_tokens = 0
+        cumulative_output_tokens = 0
+        cumulative_cost = 0.0
+        usage_complete = True  # False if any call lacked token telemetry
+        cost_complete = True  # False if any call lacked a computable cost
+
         while iteration < self.config.max_iterations:
             iteration += 1
             full_response_text = ""
@@ -532,6 +549,27 @@ class InvestmentAgent:
                     finish_reason=finish_reason,
                     response_text=full_response_text or None,
                 )
+
+                # Fold this call's telemetry into the turn cumulative (#234).
+                # Unknown usage/cost is flagged, never silently counted as
+                # measured-zero: a call without a usage chunk leaves the token
+                # totals as a flagged partial sum and forces ``cost_usd`` to
+                # None on the terminal event (a partial bill would mislead).
+                if usage is not None:
+                    cumulative_input_tokens += usage.prompt_tokens or 0
+                    cumulative_output_tokens += usage.completion_tokens or 0
+                else:
+                    usage_complete = False
+                # Only fold in real numbers — a non-numeric response_cost (e.g.
+                # a mocked chunk without _hidden_params) is treated as unknown,
+                # matching TurnLogger's _as_number_or_none defense
+                # (turn_logger.py:285-303) so the cumulative never carries junk.
+                if isinstance(response_cost, (int, float)) and not isinstance(
+                    response_cost, bool
+                ):
+                    cumulative_cost += response_cost
+                else:
+                    cost_complete = False
 
             except litellm.ContextWindowExceededError as e:
                 if overflow_retries < self.config.max_overflow_retries:
@@ -682,9 +720,17 @@ class InvestmentAgent:
                     "type": "done",
                     "content": full_response_text,
                     "usage": {
-                        "input_tokens": usage.prompt_tokens if usage else 0,
-                        "output_tokens": usage.completion_tokens if usage else 0,
-                        "cost_usd": response_cost,
+                        "input_tokens": cumulative_input_tokens,
+                        "output_tokens": cumulative_output_tokens,
+                        # A partial bill is misleading: if any call's cost was
+                        # unknown, report cost as unknown rather than a silent
+                        # under-count (#234).
+                        "cost_usd": cumulative_cost if cost_complete else None,
+                        # True only when every call in the turn carried token
+                        # telemetry AND a computable cost. The flag is the
+                        # "unknown stays unknown" signal — callers must check it
+                        # before trusting the (possibly partial) token sums.
+                        "complete": usage_complete and cost_complete,
                     },
                 }
                 turn_log.log_turn_end(response_length=len(full_response_text))
