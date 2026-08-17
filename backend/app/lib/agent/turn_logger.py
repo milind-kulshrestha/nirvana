@@ -123,6 +123,8 @@ class TurnLogger:
         finish_reason: str | None,
         response_text: str | None = None,
         status: str = "complete",
+        composition: dict[str, int] | None = None,
+        usage: Any = None,
     ) -> None:
         # Coerce defensively: a mocked LiteLLM client yields a MagicMock cost
         # that json.dumps(default=str) would stringify and later crash the log
@@ -148,6 +150,19 @@ class TurnLogger:
             "finish": finish_reason,
             "status": status,
         }
+        # Provider-boundary context composition (#257): the harness computes the
+        # per-call token breakdown from the exact payload it sent; the logger
+        # only records it.
+        if composition:
+            entry["composition"] = composition
+        # Cache metrics (#257): single point of cache-field knowledge. Extract
+        # from the LiteLLM usage object when the provider reports them; never
+        # fabricate a measured-zero when the provider is silent.
+        cache_read, cache_write = _cache_tokens(usage)
+        if cache_read is not None:
+            entry["cache_read_tokens"] = cache_read
+        if cache_write is not None:
+            entry["cache_write_tokens"] = cache_write
         if self.detailed and response_text:
             entry["response_text"] = response_text
         self._append(entry)
@@ -315,6 +330,29 @@ def read_log(conversation_id: int, log_dir: Path | str | None = None) -> list[di
     except OSError:
         pass
     return entries
+
+
+def _cache_tokens(usage: Any) -> tuple[int | None, int | None]:
+    """Extract (cache_read, cache_write) token counts from a LiteLLM usage object.
+
+    Single point of cache-field knowledge (#257). Returns ``(None, None)`` when
+    the provider reports no cache details, so the caller records nothing rather
+    than fabricating a measured-zero. Only genuine ints pass through — a
+    MagicMock attribute must not leak into the log.
+    """
+    if usage is None:
+        return None, None
+    details = getattr(usage, "prompt_tokens_details", None)
+    if details is None:
+        return None, None
+
+    def _int_or_none(value) -> int | None:
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    return (
+        _int_or_none(getattr(details, "cached_tokens", None)),
+        _int_or_none(getattr(details, "cache_write_tokens", None)),
+    )
 
 
 def _as_number_or_none(value) -> float | None:
