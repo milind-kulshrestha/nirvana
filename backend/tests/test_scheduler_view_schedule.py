@@ -97,7 +97,7 @@ def test_sync_ignores_event_and_scheduleless_views(monkeypatch, clean_view_jobs)
 def test_recurring_job_invokes_runner(monkeypatch):
     ran = []
     monkeypatch.setattr(
-        "app.lib.views_runner.run_view_workflow", lambda slug: ran.append(slug)
+        "app.lib.views_runner.run_view_workflow", lambda slug, **_: ran.append(slug)
     )
     sched.run_view_workflow_job("some-view")
     assert ran == ["some-view"]
@@ -121,7 +121,7 @@ def test_event_job_runs_when_a_subject_reports(monkeypatch):
 
     ran = []
     monkeypatch.setattr(
-        "app.lib.views_runner.run_view_workflow", lambda slug: ran.append(slug)
+        "app.lib.views_runner.run_view_workflow", lambda slug, **_: ran.append(slug)
     )
     sched.run_event_view_workflows_job(EVENING)
     assert ran == ["chip-earnings"]
@@ -142,7 +142,7 @@ def test_event_job_noop_when_no_subject_reports(monkeypatch):
 
     ran = []
     monkeypatch.setattr(
-        "app.lib.views_runner.run_view_workflow", lambda slug: ran.append(slug)
+        "app.lib.views_runner.run_view_workflow", lambda slug, **_: ran.append(slug)
     )
     sched.run_event_view_workflows_job(EVENING)
     assert ran == []
@@ -163,7 +163,7 @@ def test_event_job_only_matches_its_offset(monkeypatch):
 
     ran = []
     monkeypatch.setattr(
-        "app.lib.views_runner.run_view_workflow", lambda slug: ran.append(slug)
+        "app.lib.views_runner.run_view_workflow", lambda slug, **_: ran.append(slug)
     )
     # The evening sweep must not fire a next_morning view.
     sched.run_event_view_workflows_job(EVENING)

@@ -3,6 +3,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.lib.agent.tool_protocol import MutationTrigger
 from app.models.state_log import StateLog
 
 
@@ -16,6 +17,7 @@ def record(
     after_snapshot: Optional[dict],
     pending_action_id: Optional[int] = None,
     source: str = "harness",
+    trigger: MutationTrigger | str | None = None,
 ) -> StateLog:
     """Create and commit a StateLog entry. Single choke-point for all mutation logging."""
     entry = StateLog(
@@ -26,6 +28,7 @@ def record(
         after_json=after_snapshot,
         pending_action_id=pending_action_id,
         source=source,
+        trigger=trigger.value if isinstance(trigger, MutationTrigger) else trigger,
     )
     db.add(entry)
     db.commit()

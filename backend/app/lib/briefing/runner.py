@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from app.lib.agent.config import DEFAULT_HARNESS_CONFIG
 from app.lib.agent.harness import InvestmentAgent
+from app.lib.agent.tool_protocol import MutationTrigger
 
 logger = logging.getLogger(__name__)
 
@@ -101,13 +102,20 @@ def _default_fetch():
     return fetch_all_feeds(load_feeds_config())
 
 
-async def _run_agent_turn(db, user_id: int, conversation_id: int, prompt: str) -> dict:
+async def _run_agent_turn(
+    db,
+    user_id: int,
+    conversation_id: int,
+    prompt: str,
+    trigger: MutationTrigger = MutationTrigger.WORKFLOW_RUN,
+) -> dict:
     """One headless turn. Returns {'content': str, 'error': str | None}."""
     agent = InvestmentAgent(
         user_id=user_id,
         db=db,
         conversation_id=conversation_id,
         config=_harness_config(),
+        trigger=trigger,
     )
     final = {"content": "", "error": None}
     async for event in agent.stream_response([{"role": "user", "content": prompt}]):
@@ -124,6 +132,7 @@ def run_daily_briefing(
     force: bool = False,
     db=None,
     fetch=None,
+    trigger: MutationTrigger = MutationTrigger.WORKFLOW_RUN,
 ) -> dict:
     """Run the daily briefing pipeline for one (user, day). Sync; owns its session.
 
@@ -205,7 +214,9 @@ def run_daily_briefing(
         try:
             final = asyncio.run(
                 asyncio.wait_for(
-                    _run_agent_turn(db, user.id, conversation.id, prompt),
+                    _run_agent_turn(
+                        db, user.id, conversation.id, prompt, trigger
+                    ),
                     timeout=TURN_TIMEOUT_SECONDS,
                 )
             )
@@ -277,6 +288,6 @@ def has_completed_run_today() -> bool:
 def run_daily_briefing_job() -> None:
     """Scheduler shim — swallow everything so the scheduler thread survives."""
     try:
-        run_daily_briefing()
+        run_daily_briefing(trigger=MutationTrigger.APPROVED_SCHEDULE)
     except Exception:
         logger.exception("briefing: scheduled run failed")

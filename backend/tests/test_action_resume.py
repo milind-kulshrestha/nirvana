@@ -131,7 +131,10 @@ async def test_resume_after_action_executes_and_resumes(db, tmp_path, monkeypatc
         user_id=1,
         conversation_id=conv.id,
         action_type="watchlist",
-        action_payload={"tool_input": {"operation": "create", "name": "Semis"}},
+        action_payload={
+            "tool_input": {"operation": "create", "name": "Semis"},
+            "trigger": "user_turn",
+        },
         status="pending",
     )
     db.add(action)
@@ -227,7 +230,8 @@ async def test_resume_add_to_watchlist_routes_to_tool_not_legacy_handler(
                 "operation": "add",
                 "watchlist_id": wl.id,
                 "symbol": "AAPL",
-            }
+            },
+            "trigger": "user_turn",
         },
         status="pending",
     )
@@ -294,7 +298,8 @@ async def test_resume_tool_error_feeds_failure_back_to_agent(db, tmp_path, monke
                 "operation": "add",
                 "watchlist_id": 99999,
                 "symbol": "AAPL",
-            }
+            },
+            "trigger": "user_turn",
         },
         status="pending",
     )
@@ -391,7 +396,10 @@ async def test_resume_anchors_on_user_query_not_assistant_preamble(
         user_id=1,
         conversation_id=conv.id,
         action_type="create_watchlist",
-        action_payload={"tool_input": {"name": "Tech"}},
+        action_payload={
+            "tool_input": {"name": "Tech"},
+            "trigger": "user_turn",
+        },
         status="pending",
     )
     db.add(action)
@@ -452,7 +460,10 @@ async def test_double_confirm_resumes_once(db, tmp_path, monkeypatch):
         user_id=1,
         conversation_id=conv.id,
         action_type="watchlist",
-        action_payload={"tool_input": {"operation": "create", "name": "Semis"}},
+        action_payload={
+            "tool_input": {"operation": "create", "name": "Semis"},
+            "trigger": "user_turn",
+        },
         status="pending",
     )
     db.add(action)
@@ -511,7 +522,10 @@ async def test_duplicate_resume_is_logged(db, tmp_path, monkeypatch):
         user_id=1,
         conversation_id=conv.id,
         action_type="watchlist",
-        action_payload={"tool_input": {"operation": "create", "name": "Semis"}},
+        action_payload={
+            "tool_input": {"operation": "create", "name": "Semis"},
+            "trigger": "user_turn",
+        },
         status="pending",
     )
     db.add(action)

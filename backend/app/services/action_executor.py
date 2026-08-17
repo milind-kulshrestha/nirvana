@@ -199,7 +199,9 @@ class ActionExecutor:
     async def _execute_tool_action(self, action: PendingAction) -> dict:
         """Execute a tool-based pending action after user confirmation."""
         from app.lib.agent.builtin_tools import build_builtin_registry
-        from app.lib.agent.tool_protocol import ToolContext
+        from app.lib.agent.permissions import effective_classification
+        from app.lib.agent.pre_mutation_rules import evaluate_pre_mutation_rules
+        from app.lib.agent.tool_protocol import MutationTrigger, ToolContext
 
         registry = build_builtin_registry()
         tool = registry.get(action.action_type)
@@ -211,12 +213,33 @@ class ActionExecutor:
             self._log_rejection(action, error)
             return {"error": error}
 
+        payload = action.action_payload or {}
+        trigger_value = payload.get("trigger")
+        try:
+            trigger = MutationTrigger(trigger_value)
+        except (TypeError, ValueError):
+            trigger = None
         ctx = ToolContext(
             db=self.db,
             user_id=self.user_id,
             conversation_id=action.conversation_id,
+            trigger=trigger,
         )
-        tool_input = action.action_payload.get("tool_input", {})
+        tool_input = payload.get("tool_input", {})
+        classification = effective_classification(tool, tool_input)
+        violation = evaluate_pre_mutation_rules(
+            tool, tool_input, ctx, classification
+        )
+        if violation is not None:
+            action.status = "failed"
+            action.resolved_at = datetime.utcnow()
+            self.db.commit()
+            error = (
+                f"Mutation blocked by rule '{violation.rule}': "
+                f"{violation.message}"
+            )
+            self._log_rejection(action, error)
+            return {"error": error, "rule": violation.rule}
 
         try:
             result = await tool.handler(tool_input, ctx)
@@ -242,6 +265,7 @@ class ActionExecutor:
                 after_snapshot=str(result),
                 pending_action_id=action.id,
                 source="action_executor",
+                trigger=trigger,
             )
             action.status = "executed"
             action.resolved_at = datetime.utcnow()

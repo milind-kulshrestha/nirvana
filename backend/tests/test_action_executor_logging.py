@@ -113,7 +113,10 @@ class TestActionExecutorRejectionLogging:
             user_id=1,
             conversation_id=1,
             action_type=action_type,
-            action_payload={"tool_input": tool_input or {}},
+            action_payload={
+                "tool_input": tool_input or {},
+                "trigger": "user_turn",
+            },
             status="pending",
         )
         db.add(action)
@@ -237,7 +240,8 @@ class TestArtifactToolActions:
                     "symbol": "AAPL",
                     "conviction": "high",
                     "body": "## Thesis\nCompounding.",
-                }
+                },
+                "trigger": "user_turn",
             },
             status="pending",
         )

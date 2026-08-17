@@ -42,7 +42,9 @@ class FakeAgent:
     instances: list = []
     events: list = [{"type": "done", "content": "Briefing saved.", "usage": {}}]
 
-    def __init__(self, user_id, db, conversation_id=None, model=None, config=None):
+    def __init__(
+        self, user_id, db, conversation_id=None, model=None, config=None, trigger=None
+    ):
         self.user_id = user_id
         self.conversation_id = conversation_id
         self.config = config

@@ -16,6 +16,12 @@ class ToolClassification(Enum):
     DESTRUCTIVE = "destructive"
 
 
+class MutationTrigger(str, Enum):
+    USER_TURN = "user_turn"
+    WORKFLOW_RUN = "workflow_run"
+    APPROVED_SCHEDULE = "approved_schedule"
+
+
 @dataclass
 class ToolContext:
     """Runtime context passed to every tool handler."""
@@ -24,6 +30,7 @@ class ToolContext:
     user_id: int
     conversation_id: int | None = None
     skill_manager: Any = None
+    trigger: MutationTrigger | None = None
 
 
 @dataclass

@@ -10,6 +10,7 @@ from app.models.message import Message
 from app.models.memory_fact import MemoryFact
 from app.models.user import User
 from app.lib.agent.harness import InvestmentAgent, extract_memory_facts
+from app.lib.agent.tool_protocol import MutationTrigger
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +200,7 @@ class ChatService:
             db=self.db,
             conversation_id=conversation.id,
             model=model,
+            trigger=MutationTrigger.USER_TURN,
         )
 
         full_response = ""
@@ -367,6 +369,7 @@ class ChatService:
             db=self.db,
             conversation_id=conversation.id,
             model=model,
+            trigger=MutationTrigger.USER_TURN,
         )
 
         resume_context = {

@@ -5,6 +5,7 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 from app.lib.agent.tool_protocol import (
+    MutationTrigger,
     Tool,
     ToolResult,
     ToolClassification,
@@ -84,7 +85,7 @@ async def test_write_tool_emits_action_proposed():
         )
     )
 
-    ctx = ToolContext(db=db, user_id=1, conversation_id=1)
+    ctx = ToolContext(db=db, user_id=1, conversation_id=1, trigger=MutationTrigger.USER_TURN)
 
     with patch(
         "app.lib.agent.harness.litellm.acompletion",
@@ -186,7 +187,7 @@ async def test_read_tool_executes_directly():
         )
     )
 
-    ctx = ToolContext(db=db, user_id=1, conversation_id=1)
+    ctx = ToolContext(db=db, user_id=1, conversation_id=1, trigger=MutationTrigger.USER_TURN)
 
     with patch(
         "app.lib.agent.harness.litellm.acompletion",
@@ -269,7 +270,7 @@ async def test_destructive_tool_routes_through_confirmation():
         )
     )
 
-    ctx = ToolContext(db=db, user_id=1, conversation_id=1)
+    ctx = ToolContext(db=db, user_id=1, conversation_id=1, trigger=MutationTrigger.USER_TURN)
 
     with patch(
         "app.lib.agent.harness.litellm.acompletion",
@@ -352,7 +353,7 @@ async def test_permission_decision_event_emitted_for_read():
         )
     )
 
-    ctx = ToolContext(db=db, user_id=1, conversation_id=1)
+    ctx = ToolContext(db=db, user_id=1, conversation_id=1, trigger=MutationTrigger.USER_TURN)
 
     with patch(
         "app.lib.agent.harness.litellm.acompletion",
@@ -436,7 +437,7 @@ async def test_config_deny_blocks_tool():
         )
     )
 
-    ctx = ToolContext(db=db, user_id=1, conversation_id=1)
+    ctx = ToolContext(db=db, user_id=1, conversation_id=1, trigger=MutationTrigger.USER_TURN)
 
     with patch(
         "app.lib.agent.harness.litellm.acompletion",

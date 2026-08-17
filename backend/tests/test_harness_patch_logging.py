@@ -3,7 +3,13 @@ import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from app.lib.agent.tool_protocol import Tool, ToolResult, ToolClassification, ToolContext
+from app.lib.agent.tool_protocol import (
+    MutationTrigger,
+    Tool,
+    ToolClassification,
+    ToolContext,
+    ToolResult,
+)
 from app.lib.agent.tool_registry import ToolRegistry
 from app.lib.agent.state_patch import StatePatch, PatchOp
 from app.lib.agent.config import HarnessConfig
@@ -82,7 +88,12 @@ class TestHarnessPatchLogging:
             agent.skill_manager = MagicMock()
             agent.config = config
             agent.registry = registry
-            agent.tool_context = ToolContext(db=db, user_id=1, conversation_id=42)
+            agent.tool_context = ToolContext(
+                db=db,
+                user_id=1,
+                conversation_id=42,
+                trigger=MutationTrigger.USER_TURN,
+            )
 
             events = []
             async for event in agent.stream_response([{"role": "user", "content": "add"}]):
@@ -92,6 +103,7 @@ class TestHarnessPatchLogging:
         log_kwargs = mock_log.call_args
         assert log_kwargs.kwargs["action_type"] == "add_to_watchlist"
         assert log_kwargs.kwargs["after_snapshot"]["op"] == "add"
+        assert log_kwargs.kwargs["trigger"] == MutationTrigger.USER_TURN
 
     @pytest.mark.asyncio
     async def test_read_tool_no_patch_no_log(self):

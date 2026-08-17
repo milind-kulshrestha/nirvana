@@ -34,9 +34,16 @@ from app.lib.agent.prompts import (
 )
 from app.lib.agent.scratchpad import Scratchpad
 from app.lib.agent.builtin_tools import build_builtin_registry, resolve_activity_text
-from app.lib.agent.tool_protocol import ToolContext
+from app.lib.agent.tool_protocol import MutationTrigger, ToolClassification, ToolContext
 from app.lib.agent.tool_executor import execute_tool_batch
-from app.lib.agent.permissions import resolve as resolve_permission, Allow, Ask, Deny
+from app.lib.agent.permissions import (
+    Allow,
+    Ask,
+    Deny,
+    effective_classification,
+    resolve as resolve_permission,
+)
+from app.lib.agent.pre_mutation_rules import evaluate_pre_mutation_rules
 from app.lib.agent.tool_adapter import (
     anthropic_tools_to_openai,
     convert_messages_to_openai,
@@ -240,6 +247,7 @@ class InvestmentAgent:
         conversation_id: int | None = None,
         model: str | None = None,
         config: HarnessConfig | None = None,
+        trigger: MutationTrigger | None = None,
     ):
         self.user_id = user_id
         self.db = db
@@ -266,6 +274,7 @@ class InvestmentAgent:
             user_id=user_id,
             conversation_id=conversation_id,
             skill_manager=self.skill_manager,
+            trigger=trigger,
         )
 
         # Resolve the conversation row once per turn (each chat request builds
@@ -934,9 +943,26 @@ class InvestmentAgent:
                 # hot loop ever makes it measurable.
                 tool_obj = self.registry.get(tool_name)
                 if tool_obj:
-                    try:
-                        jsonschema.validate(tool_input, tool_obj.input_schema)
-                    except jsonschema.ValidationError as exc:
+                    # Enum errors on mutation-classified tools are deferred to the
+                    # pre-mutation rule engine so the violated rule is named; READ
+                    # tools keep enum validation here (the rule engine skips them).
+                    defer_enum = (
+                        effective_classification(tool_obj, tool_input)
+                        != ToolClassification.READ
+                    )
+                    validator_class = jsonschema.validators.validator_for(
+                        tool_obj.input_schema
+                    )
+                    validator = validator_class(tool_obj.input_schema)
+                    exc = next(
+                        (
+                            error
+                            for error in validator.iter_errors(tool_input)
+                            if not (defer_enum and error.validator == "enum")
+                        ),
+                        None,
+                    )
+                    if exc is not None:
                         reason = (
                             "missing_required_args"
                             if exc.validator == "required"
@@ -1032,10 +1058,15 @@ class InvestmentAgent:
                     continue
 
                 pc["_tool"] = tool
+                classification = effective_classification(tool, tool_input)
                 decision = resolve_permission(
-                    tool, tool_input, config=self.config.permissions_config
+                    tool,
+                    tool_input,
+                    config=self.config.permissions_config,
+                    classification=classification,
                 )
                 pc["_decision"] = decision
+                pc["_classification"] = classification
 
                 yield {
                     "type": "permission_decision",
@@ -1046,6 +1077,22 @@ class InvestmentAgent:
                     "source": decision.source,
                 }
 
+                violation = evaluate_pre_mutation_rules(
+                    tool, tool_input, self.tool_context, classification
+                )
+                if violation is not None:
+                    results[pos] = json.dumps(
+                        {
+                            "error": (
+                                f"Mutation blocked by rule '{violation.rule}': "
+                                f"{violation.message}"
+                            ),
+                            "rule": violation.rule,
+                        }
+                    )
+                    tool_breaker.record_failure()
+                    continue
+
                 if isinstance(decision, Deny):
                     results[pos] = json.dumps(
                         {"error": f"Tool denied: {decision.message}"}
@@ -1053,7 +1100,10 @@ class InvestmentAgent:
                 elif isinstance(decision, Ask):
                     # Ask must run serially (needs DB interaction)
                     serial_queue.append((pos, pc))
-                elif isinstance(decision, Allow) and tool.is_read_only:
+                elif (
+                    isinstance(decision, Allow)
+                    and classification == ToolClassification.READ
+                ):
                     read_batch.append((pos, pc))
                 else:
                     # Allow but non-read (WRITE/DESTRUCTIVE) — serial
@@ -1133,7 +1183,11 @@ class InvestmentAgent:
                         # Match any open (pending) or already-failed request with
                         # the identical payload so we never spawn a duplicate row
                         # or re-propose an action that already failed (#230).
-                        payload = {"tool_input": tool_input}
+                        trigger = self.tool_context.trigger
+                        payload = {
+                            "tool_input": tool_input,
+                            "trigger": trigger.value if trigger else None,
+                        }
                         prior = (
                             self.tool_context.db.query(PendingAction)
                             .filter(
@@ -1261,6 +1315,7 @@ class InvestmentAgent:
                                 ),
                                 after_snapshot=result_obj.state_patch.to_log_dict(),
                                 source="harness",
+                                trigger=self.tool_context.trigger,
                             )
                         result_str = str(result_obj)
                         results[pos] = result_str
