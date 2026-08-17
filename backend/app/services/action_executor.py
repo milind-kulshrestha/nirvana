@@ -252,13 +252,18 @@ class ActionExecutor:
 
             from app.lib.agent.state_log import record as log_record
 
+            patch = (
+                result.state_patch.to_log_dict()
+                if result.state_patch is not None
+                else None
+            )
             log_record(
                 self.db,
                 user_id=self.user_id,
                 conversation_id=action.conversation_id,
                 action_type=action.action_type,
-                before_snapshot=None,
-                after_snapshot=str(result),
+                before_snapshot=patch.get("before") if patch is not None else None,
+                after_snapshot=patch if patch is not None else str(result),
                 pending_action_id=action.id,
                 source="action_executor",
                 trigger=trigger,

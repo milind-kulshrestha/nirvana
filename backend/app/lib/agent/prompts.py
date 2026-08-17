@@ -104,6 +104,11 @@ TOOL_PROSE: dict[str, str] = {
         "Removes a custom ETF symbol from the ETF dashboard. "
         "Use this when the user says 'remove X from my ETF dashboard' or 'stop tracking this ETF'."
     ),
+    "undo_last_action": (
+        "Reverts the last agent mutation in this conversation when it changed a watchlist or the ETF dashboard. "
+        "Use it when the user asks to undo or revert the agent's last change. "
+        "It requires confirmation and reports unsupported or already-undone actions without guessing."
+    ),
     "heartbeat": (
         "Views or updates the periodic monitoring checklist stored at ~/.nirvana/HEARTBEAT.md. "
         "Use 'view' to read the current checklist when the user asks what's being monitored. "

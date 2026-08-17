@@ -13,6 +13,8 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from app.lib.agent.result_models import BUILTIN_RESULT_MODELS, UntypedToolResult
+from app.lib.agent.state_patch import PatchOp, StatePatch
+from app.lib.agent.undo import etf_snapshot, watchlist_snapshot
 from app.lib.agent.tool_protocol import (
     Tool,
     ToolHandler,
@@ -447,6 +449,7 @@ async def handle_create_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
         )
         .first()
     )
+    before = watchlist_snapshot(existing) if existing is not None else None
     if existing:
         wl = existing
         status = "exists"
@@ -461,15 +464,14 @@ async def handle_create_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
         status = "created"
 
     output = {"id": wl.id, "name": wl.name, "status": status}
-
+    added = []
     if symbols:
         present = {
-            i.symbol
-            for i in ctx.db.query(WatchlistItem)
+            item.symbol
+            for item in ctx.db.query(WatchlistItem)
             .filter(WatchlistItem.watchlist_id == wl.id)
             .all()
         }
-        added = []
         for sym in symbols:
             if sym in present:
                 continue
@@ -479,7 +481,16 @@ async def handle_create_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
             ctx.db.commit()
         output["symbols_added"] = added
 
-    return ToolResult(output=output)
+    if status != "created" and not added:
+        return ToolResult(output=output)
+    ctx.db.refresh(wl)
+    patch = StatePatch(
+        op=PatchOp.ADD if before is None else PatchOp.UPDATE,
+        entity="watchlist",
+        before=before,
+        payload=watchlist_snapshot(wl),
+    )
+    return ToolResult(output=output, state_patch=patch)
 
 
 async def handle_add_to_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
@@ -504,10 +515,20 @@ async def handle_add_to_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
     )
     if existing:
         return ToolResult(output={"message": f"{symbol} already in {wl.name}"})
+    before = watchlist_snapshot(wl)
     item = WatchlistItem(watchlist_id=watchlist_id, symbol=symbol)
     ctx.db.add(item)
     ctx.db.commit()
-    return ToolResult(output={"message": f"Added {symbol} to {wl.name}"})
+    ctx.db.refresh(wl)
+    patch = StatePatch(
+        op=PatchOp.UPDATE,
+        entity="watchlist",
+        before=before,
+        payload=watchlist_snapshot(wl),
+    )
+    return ToolResult(
+        output={"message": f"Added {symbol} to {wl.name}"}, state_patch=patch
+    )
 
 
 async def handle_delete_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
@@ -522,10 +543,19 @@ async def handle_delete_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
     )
     if not wl:
         return ToolResult(error="Watchlist not found")
+    before = watchlist_snapshot(wl)
     name = wl.name
     ctx.db.delete(wl)
     ctx.db.commit()
-    return ToolResult(output={"message": f"Deleted watchlist '{name}'"})
+    patch = StatePatch(
+        op=PatchOp.REMOVE,
+        entity="watchlist",
+        before=before,
+        payload=None,
+    )
+    return ToolResult(
+        output={"message": f"Deleted watchlist '{name}'"}, state_patch=patch
+    )
 
 
 async def handle_remove_from_watchlist(input: dict, ctx: ToolContext) -> ToolResult:
@@ -546,9 +576,18 @@ async def handle_remove_from_watchlist(input: dict, ctx: ToolContext) -> ToolRes
     )
     if not item:
         return ToolResult(error=f"{symbol} not found in watchlist")
+    wl = item.watchlist
+    before = watchlist_snapshot(wl)
     ctx.db.delete(item)
     ctx.db.commit()
-    return ToolResult(output={"message": f"Removed {symbol}"})
+    ctx.db.refresh(wl)
+    patch = StatePatch(
+        op=PatchOp.UPDATE,
+        entity="watchlist",
+        before=before,
+        payload=watchlist_snapshot(wl),
+    )
+    return ToolResult(output={"message": f"Removed {symbol}"}, state_patch=patch)
 
 
 async def handle_get_etf_snapshot(input: dict, ctx: ToolContext) -> ToolResult:
@@ -623,9 +662,16 @@ async def handle_add_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
     existing = ctx.db.query(EtfCustomSymbol).filter_by(symbol=symbol).first()
     if existing:
         return ToolResult(output={"message": f"{symbol} already on ETF dashboard"})
+    before = etf_snapshot(symbol, False)
     ctx.db.add(EtfCustomSymbol(symbol=symbol))
     ctx.db.commit()
-    return ToolResult(output={"symbol": symbol, "status": "added"})
+    patch = StatePatch(
+        op=PatchOp.ADD,
+        entity="etf_custom_symbol",
+        before=before,
+        payload=etf_snapshot(symbol, True),
+    )
+    return ToolResult(output={"symbol": symbol, "status": "added"}, state_patch=patch)
 
 
 async def handle_remove_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
@@ -638,9 +684,30 @@ async def handle_remove_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
     row = ctx.db.query(EtfCustomSymbol).filter_by(symbol=symbol).first()
     if not row:
         return ToolResult(error=f"{symbol} not found on ETF dashboard")
+    before = etf_snapshot(symbol, True)
     ctx.db.delete(row)
     ctx.db.commit()
-    return ToolResult(output={"symbol": symbol, "status": "removed"})
+    patch = StatePatch(
+        op=PatchOp.REMOVE,
+        entity="etf_custom_symbol",
+        before=before,
+        payload=etf_snapshot(symbol, False),
+    )
+    return ToolResult(output={"symbol": symbol, "status": "removed"}, state_patch=patch)
+
+
+async def handle_undo_last_action(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.agent.undo import UndoError, undo_last_action
+
+    try:
+        output, patch = undo_last_action(
+            ctx.db,
+            user_id=ctx.user_id,
+            conversation_id=ctx.conversation_id,
+        )
+    except UndoError as error:
+        return ToolResult(error=str(error))
+    return ToolResult(output=output, state_patch=patch)
 
 
 def _distinct_accounts(rows) -> list[dict]:
@@ -1391,6 +1458,7 @@ TOOL_AFFECTED_RESOURCES: dict[str, tuple[str, ...]] = {
     "watchlist": ("watchlists",),
     "add_etf_symbol": ("etf",),
     "remove_etf_symbol": ("etf",),
+    "undo_last_action": ("watchlists", "etf"),
     "create_monitor": ("monitors",),
     # A workspace save supersedes a same-slug legacy research/*.md, so BOTH the
     # views and research surfaces must refetch on confirm-resume (#223).
@@ -1640,6 +1708,13 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.WRITE,
             "Remove ETF Symbol",
             "Removing {symbol} from ETF dashboard",
+        ),
+        (
+            "undo_last_action",
+            handle_undo_last_action,
+            ToolClassification.DESTRUCTIVE,
+            "Undo Last Action",
+            "Undoing the last agent mutation",
         ),
         (
             "get_portfolio",
