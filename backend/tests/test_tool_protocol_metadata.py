@@ -176,6 +176,18 @@ class TestBuiltinToolsHaveMetadata:
         assert reg.get("get_portfolio_summary") is None
 
 
+    def test_every_builtin_declares_a_result_model(self):
+        from app.lib.agent.builtin_tools import build_builtin_registry
+
+        reg = build_builtin_registry()
+        missing = [
+            name
+            for name in sorted(reg.names)
+            if reg.get(name).result_model.__name__ == "UntypedToolResult"
+        ]
+        assert missing == []
+
+
 class TestToolAffectedResources:
     """GH #22: mutating tools declare the view resource(s) they affect so the
     frontend refreshes the right view after a confirmed action — no name-based

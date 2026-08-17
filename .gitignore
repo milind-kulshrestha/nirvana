@@ -75,3 +75,4 @@ reports/
 
 # Stray root-level node_modules (e.g. vitest cache when run from repo root)
 node_modules/
+.devin/

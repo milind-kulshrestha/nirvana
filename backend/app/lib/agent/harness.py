@@ -35,7 +35,7 @@ from app.lib.agent.prompts import (
 from app.lib.agent.scratchpad import Scratchpad
 from app.lib.agent.builtin_tools import build_builtin_registry, resolve_activity_text
 from app.lib.agent.tool_protocol import MutationTrigger, ToolClassification, ToolContext
-from app.lib.agent.tool_executor import execute_tool_batch
+from app.lib.agent.tool_executor import execute_tool, execute_tool_batch
 from app.lib.agent.permissions import (
     Allow,
     Ask,
@@ -1195,7 +1195,7 @@ class InvestmentAgent:
 
                 for (pos, _pc), result_obj in zip(read_batch, batch_results):
                     result_str = (
-                        json.dumps({"error": result_obj.error})
+                        json.dumps(result_obj.error_payload())
                         if result_obj.is_error
                         else str(result_obj)
                     )
@@ -1215,7 +1215,7 @@ class InvestmentAgent:
                     )
                     if result_obj.is_error:
                         tool_breaker.record_failure()
-                        results[pos] = json.dumps({"error": result_obj.error})
+                        results[pos] = json.dumps(result_obj.error_payload())
                         logger.warning(
                             "Tool %s failed: %s",
                             _pc["tool_name"],
@@ -1359,7 +1359,9 @@ class InvestmentAgent:
                     try:
                         if tool_name == "propose_action" and self.conversation_id:
                             tool_input["_conversation_id"] = self.conversation_id
-                        result_obj = await tool.handler(tool_input, self.tool_context)
+                        result_obj = await execute_tool(
+                            tool, tool_input, self.tool_context
+                        )
                         # Log state patch if present (F-H2)
                         if result_obj.state_patch is not None:
                             from app.lib.agent import state_log
@@ -1376,16 +1378,24 @@ class InvestmentAgent:
                                 source="harness",
                                 trigger=self.tool_context.trigger,
                             )
-                        result_str = str(result_obj)
+                        result_str = (
+                            json.dumps(result_obj.error_payload())
+                            if result_obj.is_error
+                            else str(result_obj)
+                        )
                         results[pos] = result_str
-                        tool_breaker.record_success()
+                        if result_obj.is_error:
+                            tool_breaker.record_failure()
+                        else:
+                            tool_breaker.record_success()
                         turn_log.log_tool_call(
                             iteration=iteration,
                             tool_name=tool_name,
                             tool_input=tool_input,
                             output=result_str,
                             duration_ms=int((time.monotonic() - serial_start) * 1000),
-                            success=True,
+                            success=not result_obj.is_error,
+                            error=result_obj.error if result_obj.is_error else None,
                             permission="allow",
                             permission_source=getattr(decision, "source", None),
                         )
