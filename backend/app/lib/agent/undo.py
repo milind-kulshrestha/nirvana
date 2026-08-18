@@ -127,6 +127,14 @@ def undo_last_action(
     if conversation_id is not None:
         query = query.filter(StateLog.conversation_id == conversation_id)
     target = query.order_by(StateLog.applied_at.desc(), StateLog.id.desc()).first()
+    while (
+        target is not None
+        and target.action_type == "undo_last_action"
+        and isinstance(target.after_json, dict)
+        and target.after_json.get("status") in {"failed", "rejected"}
+    ):
+        query = query.filter(StateLog.id != target.id)
+        target = query.order_by(StateLog.applied_at.desc(), StateLog.id.desc()).first()
     if target is None:
         raise UndoError("No agent mutation is available to undo.")
     if target.action_type == "undo_last_action":

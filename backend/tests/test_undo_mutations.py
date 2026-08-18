@@ -253,3 +253,30 @@ def test_undo_rolls_back_when_its_audit_entry_cannot_be_written(db, monkeypatch)
     assert db.query(EtfCustomSymbol).filter_by(symbol="IWM").count() == 1
     assert db.query(StateLog).filter_by(action_type="add_etf_symbol").count() == 1
     assert db.query(StateLog).filter_by(action_type="undo_last_action").count() == 1
+
+
+def test_failed_undo_can_be_retried(db, monkeypatch):
+    from app.lib.agent import state_log
+
+    execute_action(db, "add_etf_symbol", {"symbol": "IWM"})
+    real_record = state_log.record
+
+    def fail_undo_audit(*args, **kwargs):
+        if (
+            kwargs.get("action_type") == "undo_last_action"
+            and kwargs.get("before_snapshot") is not None
+        ):
+            raise RuntimeError("audit unavailable")
+        return real_record(*args, **kwargs)
+
+    monkeypatch.setattr(state_log, "record", fail_undo_audit)
+    failed_undo = undo_last_action(db)
+    monkeypatch.setattr(state_log, "record", real_record)
+
+    retry = parse_result(undo_last_action(db))
+
+    assert failed_undo["error"] == "audit unavailable"
+    assert retry["status"] == "undone"
+    assert "already been undone" not in retry["message"]
+    assert db.query(EtfCustomSymbol).filter_by(symbol="IWM").count() == 0
+    assert db.query(StateLog).filter_by(action_type="undo_last_action").count() == 2
