@@ -229,3 +229,27 @@ def test_undo_without_trigger_is_blocked_before_mutation(db):
     assert result["rule"] == "trigger_provenance"
     assert "Mutation blocked" in result["error"]
     assert db.query(EtfCustomSymbol).filter_by(symbol="DIA").count() == 1
+
+
+def test_undo_rolls_back_when_its_audit_entry_cannot_be_written(db, monkeypatch):
+    from app.lib.agent import state_log
+
+    execute_action(db, "add_etf_symbol", {"symbol": "IWM"})
+    real_record = state_log.record
+
+    def fail_undo_audit(*args, **kwargs):
+        if (
+            kwargs.get("action_type") == "undo_last_action"
+            and kwargs.get("before_snapshot") is not None
+        ):
+            raise RuntimeError("audit unavailable")
+        return real_record(*args, **kwargs)
+
+    monkeypatch.setattr(state_log, "record", fail_undo_audit)
+
+    result = undo_last_action(db)
+
+    assert result["error"] == "audit unavailable"
+    assert db.query(EtfCustomSymbol).filter_by(symbol="IWM").count() == 1
+    assert db.query(StateLog).filter_by(action_type="add_etf_symbol").count() == 1
+    assert db.query(StateLog).filter_by(action_type="undo_last_action").count() == 1

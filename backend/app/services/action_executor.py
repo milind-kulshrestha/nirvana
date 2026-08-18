@@ -244,6 +244,7 @@ class ActionExecutor:
             # than raising, so a tool-level failure must not be recorded as a
             # success. Reject the action and surface the error to the caller.
             if getattr(result, "is_error", False):
+                self.db.rollback()
                 action.status = "failed"
                 action.resolved_at = datetime.utcnow()
                 self.db.commit()
@@ -274,6 +275,7 @@ class ActionExecutor:
             return {"success": True, "result": str(result)}
         except Exception as e:
             logger.error(f"Tool action execution failed: {e}")
+            self.db.rollback()
             action.status = "failed"
             action.resolved_at = datetime.utcnow()
             self.db.commit()

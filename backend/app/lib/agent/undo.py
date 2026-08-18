@@ -67,7 +67,7 @@ def _apply_watchlist_inverse(db: Session, user_id: int, entry: StateLog) -> list
             raise UndoError("The watchlist snapshot belongs to another user.")
         if current is not None:
             db.delete(current)
-        db.commit()
+        db.flush()
         return ["watchlists"]
 
     before = _validated_watchlist_snapshot(before, entry.id)
@@ -85,7 +85,7 @@ def _apply_watchlist_inverse(db: Session, user_id: int, entry: StateLog) -> list
 
     for symbol in before["items"]:
         db.add(WatchlistItem(watchlist_id=current.id, symbol=symbol))
-    db.commit()
+    db.flush()
     return ["watchlists"]
 
 
@@ -108,7 +108,7 @@ def _apply_etf_inverse(db: Session, user_id: int, entry: StateLog) -> list[str]:
         db.add(EtfCustomSymbol(symbol=symbol))
     elif not present and current is not None:
         db.delete(current)
-    db.commit()
+    db.flush()
     return ["etf"]
 
 
