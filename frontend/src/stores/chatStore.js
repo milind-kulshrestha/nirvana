@@ -39,6 +39,26 @@ const resourcesForEvent = (event) =>
     ? event.resources
     : RESOURCE_FOR_ACTION(event.action_type);
 
+const updateMutationToolCall = (messages, event, updates, linkAction = false) => {
+  for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex -= 1) {
+    const message = messages[messageIndex];
+    const toolCalls = message.toolCalls || [];
+    for (let callIndex = toolCalls.length - 1; callIndex >= 0; callIndex -= 1) {
+      const toolCall = toolCalls[callIndex];
+      const matches = linkAction
+        ? toolCall.tool === event.action_type && toolCall.action_id == null
+        : toolCall.action_id === event.action_id;
+      if (!matches) continue;
+      const nextCalls = [...toolCalls];
+      nextCalls[callIndex] = { ...toolCall, ...updates };
+      const nextMessages = [...messages];
+      nextMessages[messageIndex] = { ...message, toolCalls: nextCalls };
+      return nextMessages;
+    }
+  }
+  return messages;
+};
+
 const readJSONArray = (key) => {
   try {
     const raw = localStorage.getItem(key);
@@ -370,6 +390,15 @@ const useChatStore = create((set, get) => ({
 
       case 'action_proposed':
         set((s) => ({
+          messages: updateMutationToolCall(
+            s.messages,
+            event,
+            {
+              action_id: event.action_id,
+              mutation_status: 'pending_confirmation',
+            },
+            true,
+          ),
           pendingActions: [
             ...s.pendingActions,
             {
@@ -386,6 +415,11 @@ const useChatStore = create((set, get) => ({
         // The confirmed mutation landed server-side. Drop the chip and tell
         // any data view (e.g. Watchlists) to refetch its now-stale state.
         set((s) => ({
+          messages: updateMutationToolCall(s.messages, event, {
+            mutation_status: 'executed',
+            output: event.result,
+            status: 'done',
+          }),
           pendingActions: s.pendingActions.filter(
             (a) => a.id !== event.action_id
           ),
@@ -402,19 +436,26 @@ const useChatStore = create((set, get) => ({
         // failure point so it persists in the transcript on scroll/reload
         // rather than as the transient, overwritable banner (GH #60). The
         // agent's reactive continuation streams in as normal token/done events.
-        set((s) => ({
-          pendingActions: s.pendingActions.filter(
-            (a) => a.id !== event.action_id
-          ),
-          messages: [
-            ...s.messages,
-            {
-              id: `action-failed-${event.action_id}-${Date.now()}`,
-              role: 'error',
-              content: event.message,
-            },
-          ],
-        }));
+        set((s) => {
+          const messages = updateMutationToolCall(s.messages, event, {
+            mutation_status: 'failed',
+            output: JSON.stringify({ error: event.message }),
+            status: 'done',
+          });
+          return {
+            pendingActions: s.pendingActions.filter(
+              (a) => a.id !== event.action_id
+            ),
+            messages: [
+              ...messages,
+              {
+                id: `action-failed-${event.action_id}-${Date.now()}`,
+                role: 'error',
+                content: event.message,
+              },
+            ],
+          };
+        });
         break;
 
       case 'done':
