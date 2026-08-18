@@ -217,6 +217,27 @@ class TurnLogger:
         }
         self._append(entry)
 
+    def log_verify_analysis(
+        self,
+        passed: bool,
+        failed_checks: list[str],
+        repaired: bool,
+    ) -> None:
+        """Log a claims-verifier decision (#256).
+
+        Records only the pass/fail verdict, the content-free check names that
+        failed, and whether a repair loop ran — never the figures themselves.
+        """
+        self._append(
+            {
+                "event": "verify_analysis",
+                "ts": _now_iso(),
+                "passed": passed,
+                "failed_checks": failed_checks,
+                "repaired": repaired,
+            }
+        )
+
     def log_memory_extraction(
         self,
         kind: str,
