@@ -3,6 +3,7 @@
 Every market-data tool wraps its result in this envelope so the agent
 can reason over data freshness before recommending mutations.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -13,11 +14,15 @@ from typing import Any
 @dataclass(frozen=True)
 class MarketMeta:
     """Freshness metadata for a market data result."""
+
     symbol: str
     as_of: datetime
     source: str
     ttl_seconds: int
     is_stale: bool
+    # When set, freshness is judged against this absolute instant (e.g. the
+    # next quarterly filing) instead of ttl_seconds. Must be timezone-aware.
+    expires_at: datetime | None = None
 
 
 def wrap_market_result(
@@ -27,6 +32,7 @@ def wrap_market_result(
     source: str,
     ttl_seconds: int,
     fetched_at: datetime | None = None,
+    expires_at: datetime | None = None,
     error: str | None = None,
     error_class: str | None = None,
 ) -> dict:
@@ -55,6 +61,9 @@ def wrap_market_result(
 
     if error is not None:
         is_stale = True
+    elif expires_at is not None:
+        # Absolute expiry (e.g. next quarterly filing) wins over ttl_seconds.
+        is_stale = now > expires_at
     else:
         age_seconds = (now - fetched_at).total_seconds()
         is_stale = age_seconds > ttl_seconds
@@ -65,6 +74,7 @@ def wrap_market_result(
         "source": source,
         "ttl_seconds": ttl_seconds,
         "is_stale": is_stale,
+        "expires_at": expires_at.isoformat() if expires_at is not None else None,
     }
     if error is not None:
         meta["error"] = error

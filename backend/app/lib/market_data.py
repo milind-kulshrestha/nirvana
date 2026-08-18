@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from app.lib.agent.market_envelope import wrap_market_result
+from app.lib import calendar_service
 from app.lib import market_cache
 from app.lib.providers.base import (
     ProviderError,
@@ -422,10 +423,29 @@ def get_technicals(symbol: str) -> dict:
     )
 
 
+def _next_filing_expiry(symbol: str) -> datetime | None:
+    """Next expected quarterly filing (≈ next earnings) as a tz-aware instant.
+
+    Fundamentals are fresh until the next filing, not for a fixed 24h. Sourced
+    from the earnings calendar; returns None when unknown so callers fall back
+    to the ttl. Never fetches a new provider path beyond the calendar chain.
+    """
+    result = calendar_service._earnings_date_for(symbol)
+    if not result or not result.get("date"):
+        return None
+    try:
+        return datetime.strptime(result["date"], "%Y-%m-%d").replace(
+            tzinfo=timezone.utc
+        )
+    except (ValueError, TypeError):
+        return None
+
+
 def get_fundamentals(symbol: str) -> dict:
     """Return a fundamentals envelope for ``symbol``."""
     sym = symbol.upper()
     cache_key = f"{sym}:fundamentals"
+    expires_at = _next_filing_expiry(sym)
 
     cached = market_cache.get_cached_fundamentals(cache_key)
     if cached is not None:
@@ -438,6 +458,7 @@ def get_fundamentals(symbol: str) -> dict:
             source="cache",
             ttl_seconds=_TTL_FUNDAMENTALS,
             fetched_at=fetched_at,
+            expires_at=expires_at,
         )
 
     try:
@@ -453,7 +474,11 @@ def get_fundamentals(symbol: str) -> dict:
         logger.debug("Cache write failed for fundamentals %s", sym, exc_info=True)
 
     return wrap_market_result(
-        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_FUNDAMENTALS
+        data=data,
+        symbol=sym,
+        source=provider_name,
+        ttl_seconds=_TTL_FUNDAMENTALS,
+        expires_at=expires_at,
     )
 
 
