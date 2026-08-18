@@ -1,4 +1,5 @@
 """market_data orchestrator — fallback, caching, envelope wrapping invariant."""
+
 from __future__ import annotations
 
 import logging
@@ -89,25 +90,49 @@ def fake_registry():
 @pytest.fixture(autouse=True)
 def stub_cache(monkeypatch):
     """Disable cache for all orchestrator tests so we exercise the chain."""
-    monkeypatch.setattr(market_data.market_cache, "get_cached_quote", lambda *a, **kw: None)
-    monkeypatch.setattr(market_data.market_cache, "get_quote_fetched_at", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        market_data.market_cache, "get_cached_quote", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        market_data.market_cache, "get_quote_fetched_at", lambda *a, **kw: None
+    )
     monkeypatch.setattr(market_data.market_cache, "cache_quote", lambda *a, **kw: None)
-    monkeypatch.setattr(market_data.market_cache, "get_cached_history", lambda *a, **kw: None)
-    monkeypatch.setattr(market_data.market_cache, "cache_history", lambda *a, **kw: None)
-    monkeypatch.setattr(market_data.market_cache, "get_cached_fundamentals", lambda *a, **kw: None)
-    monkeypatch.setattr(market_data.market_cache, "get_fundamentals_fetched_at", lambda *a, **kw: None)
-    monkeypatch.setattr(market_data.market_cache, "cache_fundamentals", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        market_data.market_cache, "get_cached_history", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        market_data.market_cache, "cache_history", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        market_data.market_cache, "get_cached_fundamentals", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        market_data.market_cache, "get_fundamentals_fetched_at", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        market_data.market_cache, "cache_fundamentals", lambda *a, **kw: None
+    )
 
 
 # ---------------------------------------------------------------------------
 # Envelope wrapping invariant
 # ---------------------------------------------------------------------------
 
+
 class TestEnvelopeInvariant:
     def test_success_path_returns_envelope(self, fake_registry):
         set_provider, set_chain = fake_registry
-        set_provider("yfinance", behavior={"quote": {"price": 150.0, "change": 1.0,
-                                                     "change_percent": 0.5, "volume": 1000}})
+        set_provider(
+            "yfinance",
+            behavior={
+                "quote": {
+                    "price": 150.0,
+                    "change": 1.0,
+                    "change_percent": 0.5,
+                    "volume": 1000,
+                }
+            },
+        )
         set_chain("quote", ["yfinance"])
 
         env = market_data.get_quote("AAPL")
@@ -134,12 +159,17 @@ class TestEnvelopeInvariant:
 # Fallback behavior
 # ---------------------------------------------------------------------------
 
+
 class TestFallback:
     def test_provider_error_falls_through_to_next(self, fake_registry):
         set_provider, set_chain = fake_registry
         set_provider("primary", behavior={"quote": ProviderTimeoutError("slow")})
-        set_provider("backup", behavior={"quote": {"price": 100.0, "change": 0,
-                                                   "change_percent": 0, "volume": 0}})
+        set_provider(
+            "backup",
+            behavior={
+                "quote": {"price": 100.0, "change": 0, "change_percent": 0, "volume": 0}
+            },
+        )
         set_chain("quote", ["primary", "backup"])
 
         env = market_data.get_quote("AAPL")
@@ -149,7 +179,9 @@ class TestFallback:
     def test_empty_result_triggers_fallback(self, fake_registry):
         set_provider, set_chain = fake_registry
         set_provider("primary", behavior={"history": []})
-        set_provider("backup", behavior={"history": [{"date": "2026-01-01", "close": 100.0}]})
+        set_provider(
+            "backup", behavior={"history": [{"date": "2026-01-01", "close": 100.0}]}
+        )
         set_chain("history", ["primary", "backup"])
 
         env = market_data.get_history("AAPL")
@@ -168,8 +200,12 @@ class TestFallback:
 
     def test_unknown_provider_in_chain_skipped(self, fake_registry):
         set_provider, set_chain = fake_registry
-        set_provider("real", behavior={"quote": {"price": 1.0, "change": 0,
-                                                 "change_percent": 0, "volume": 0}})
+        set_provider(
+            "real",
+            behavior={
+                "quote": {"price": 1.0, "change": 0, "change_percent": 0, "volume": 0}
+            },
+        )
         # "ghost" is not registered; orchestrator should skip and use "real".
         set_chain("quote", ["ghost", "real"])
 
@@ -182,11 +218,16 @@ class TestFallback:
 # Structured logging
 # ---------------------------------------------------------------------------
 
+
 class TestStructuredLogging:
     def test_attempt_logged_with_documented_fields(self, fake_registry, caplog):
         set_provider, set_chain = fake_registry
-        set_provider("p", behavior={"quote": {"price": 1.0, "change": 0,
-                                              "change_percent": 0, "volume": 0}})
+        set_provider(
+            "p",
+            behavior={
+                "quote": {"price": 1.0, "change": 0, "change_percent": 0, "volume": 0}
+            },
+        )
         set_chain("quote", ["p"])
 
         with caplog.at_level(logging.INFO, logger="app.lib.market_data"):
@@ -204,8 +245,12 @@ class TestStructuredLogging:
     def test_error_attempt_logs_reason(self, fake_registry, caplog):
         set_provider, set_chain = fake_registry
         set_provider("a", behavior={"quote": ProviderTimeoutError("slow")})
-        set_provider("b", behavior={"quote": {"price": 1.0, "change": 0,
-                                              "change_percent": 0, "volume": 0}})
+        set_provider(
+            "b",
+            behavior={
+                "quote": {"price": 1.0, "change": 0, "change_percent": 0, "volume": 0}
+            },
+        )
         set_chain("quote", ["a", "b"])
 
         with caplog.at_level(logging.INFO, logger="app.lib.market_data"):
@@ -222,6 +267,7 @@ class TestStructuredLogging:
 # Insider-trading SymbolNotFound is benign (returns empty list, not failure envelope)
 # ---------------------------------------------------------------------------
 
+
 class TestInsiderTradingEmpty:
     def test_symbol_not_found_returns_empty_list_envelope(self, fake_registry):
         set_provider, set_chain = fake_registry
@@ -235,3 +281,52 @@ class TestInsiderTradingEmpty:
         assert env["data"] == []
         assert env["meta"]["source"] == "sec_edgar"
         assert "error" not in env["meta"]
+
+
+# ---------------------------------------------------------------------------
+# Fundamentals carry next-filing expiry (#262)
+# ---------------------------------------------------------------------------
+
+
+class TestFundamentalsExpiry:
+    def test_expires_at_set_from_next_filing_date(self, fake_registry, monkeypatch):
+        set_provider, set_chain = fake_registry
+        set_provider("fmp", behavior={"fundamentals": {"eps": 6.0}})
+        set_chain("fundamentals", ["fmp"])
+        monkeypatch.setattr(
+            market_data.calendar_service,
+            "_earnings_date_for",
+            lambda sym: {"date": "2099-01-15"},
+        )
+
+        env = market_data.get_fundamentals("AAPL")
+        assert env["data"] == {"eps": 6.0}
+        # Next filing far in the future -> fresh, expires_at populated.
+        assert env["meta"]["expires_at"] == "2099-01-15T00:00:00+00:00"
+        assert env["meta"]["is_stale"] is False
+
+    def test_past_filing_date_is_stale_within_ttl(self, fake_registry, monkeypatch):
+        set_provider, set_chain = fake_registry
+        set_provider("fmp", behavior={"fundamentals": {"eps": 6.0}})
+        set_chain("fundamentals", ["fmp"])
+        monkeypatch.setattr(
+            market_data.calendar_service,
+            "_earnings_date_for",
+            lambda sym: {"date": "2000-01-15"},
+        )
+
+        env = market_data.get_fundamentals("AAPL")
+        # Just fetched (fresh vs 24h ttl) but past next-filing -> stale.
+        assert env["meta"]["is_stale"] is True
+
+    def test_no_filing_date_falls_back_to_ttl(self, fake_registry, monkeypatch):
+        set_provider, set_chain = fake_registry
+        set_provider("fmp", behavior={"fundamentals": {"eps": 6.0}})
+        set_chain("fundamentals", ["fmp"])
+        monkeypatch.setattr(
+            market_data.calendar_service, "_earnings_date_for", lambda sym: None
+        )
+
+        env = market_data.get_fundamentals("AAPL")
+        assert env["meta"]["expires_at"] is None
+        assert env["meta"]["is_stale"] is False  # fresh by ttl
