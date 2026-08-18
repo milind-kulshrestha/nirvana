@@ -534,6 +534,11 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "undo_last_action",
+        "description": "Undo the last agent watchlist or ETF mutation in this conversation. Reports a no-op if that action was already undone and reports unsupported action types without guessing.",
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
         "name": "get_portfolio",
         "description": "Read the portfolio: live-valued positions AND the account summary (total value, day P&L, total P&L, per-account breakdown) in one call. Use this for any 'how's my portfolio / what do I hold / what are my totals' question. Optionally filter to specific account(s) by number, name, or type — name/type are fuzzy-matched, so loose phrasing like 'my Roth IRA' or 'brokerage' works.",
         "input_schema": {

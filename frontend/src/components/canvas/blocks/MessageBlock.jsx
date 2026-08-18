@@ -4,6 +4,8 @@ import useChatStore from '../../../stores/chatStore';
 import AttachmentChip from '../AttachmentChip';
 import ToolResultArtifact from './artifacts/ToolResultArtifact';
 import ExecArtifacts from './artifacts/ExecArtifacts';
+import MutationResult from './MutationResult';
+import { isMutationTool } from './mutationTools';
 
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
@@ -34,6 +36,14 @@ export default function MessageBlock({ block }) {
               {tc.tool}
             </span>
           ))}
+        </div>
+      )}
+
+      {toolCalls && toolCalls.some((tc) => isMutationTool(tc.tool) && tc.status === 'done') && (
+        <div className="mb-3 space-y-2">
+          {toolCalls
+            .filter((tc) => isMutationTool(tc.tool) && tc.status === 'done')
+            .map((tc, j) => <MutationResult key={`mutation-${j}`} toolCall={tc} />)}
         </div>
       )}
 

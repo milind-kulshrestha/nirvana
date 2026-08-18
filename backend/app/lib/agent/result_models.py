@@ -214,7 +214,10 @@ class WatchlistMutationResult(StrictResultModel):
 
 class WatchlistResult(
     RootModel[
-        WatchlistsResult | MarketEnvelopeResult | WatchlistMutationResult | MessageResult
+        WatchlistsResult
+        | MarketEnvelopeResult
+        | WatchlistMutationResult
+        | MessageResult
     ]
 ):
     pass
@@ -337,6 +340,14 @@ class CodingTaskResult(StrictResultModel):
     note: str | None = None
 
 
+class UndoResult(StrictResultModel):
+    status: str
+    message: str
+    undone_action_type: str | None
+    target_state_log_id: int | None
+    resources: list[str]
+
+
 BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "search_prediction_markets": MarketEnvelopeResult,
     "get_prediction_market": MarketEnvelopeResult,
@@ -351,6 +362,7 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "get_etf_holdings": MarketEnvelopeResult,
     "add_etf_symbol": EtfAddResult,
     "remove_etf_symbol": EtfMutationResult,
+    "undo_last_action": UndoResult,
     "get_portfolio": PortfolioResult,
     "web_search": WebSearchResult,
     "save_script": ScriptSavedResult,
