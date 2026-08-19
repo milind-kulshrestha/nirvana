@@ -374,6 +374,254 @@ describe('chatStore confirmAction resume (GH #19)', () => {
   });
 });
 
+// A controllable fake SSE response whose reader emits queued chunks and only
+// closes when we call `.close()`. Lets a test hold stream A open while stream B
+// runs, reproducing the overlapping-stream race in #232.
+function controllableStream() {
+  const queue = [];
+  let closed = false;
+  let notify = null;
+  const encoder = new TextEncoder();
+  const push = (event) => {
+    queue.push(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+    if (notify) { const n = notify; notify = null; n(); }
+  };
+  const close = () => {
+    closed = true;
+    if (notify) { const n = notify; notify = null; n(); }
+  };
+  const res = {
+    ok: true,
+    body: {
+      getReader: () => ({
+        read: () =>
+          new Promise((resolve) => {
+            const drain = () => {
+              if (queue.length) return resolve({ done: false, value: queue.shift() });
+              if (closed) return resolve({ done: true, value: undefined });
+              notify = drain;
+            };
+            drain();
+          }),
+      }),
+    },
+  };
+  return { res, push, close };
+}
+
+describe('chatStore stream isolation + serialization (#232)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('a finished stream A cannot idle the UI or hijack an active stream B', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+
+    const a = controllableStream();
+    const b = controllableStream();
+    let call = 0;
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes('/send')) {
+        call += 1;
+        return Promise.resolve(call === 1 ? a.res : b.res);
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    // Start stream A (owns the operation). Do not await — it stays open.
+    const pA = useChatStore.getState().sendMessage('A');
+    await Promise.resolve();
+    a.push({ type: 'token', content: 'A1' });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const midA = useChatStore.getState();
+    const aBubbleId = midA.streamingMessageId;
+    expect(aBubbleId).not.toBeNull();
+
+    // A second send while A is active must be rejected/queued — no second POST,
+    // no second bubble stealing the target.
+    const pB = useChatStore.getState().sendMessage('B');
+    await new Promise((r) => setTimeout(r, 0));
+    const sendCalls = globalThis.fetch.mock.calls.filter((c) =>
+      String(c[0]).includes('/send'),
+    ).length;
+    expect(sendCalls).toBe(1);
+
+    // A finishes.
+    a.push({ type: 'done', conversation_id: 1 });
+    a.close();
+    await pA;
+    await pB;
+
+    const s = useChatStore.getState();
+    // A's done cleared its own stream; no leftover ghost target from B.
+    expect(s.isStreaming).toBe(false);
+    // Exactly one assistant bubble — A's — with A's token.
+    const assistants = s.messages.filter((m) => m.role === 'assistant');
+    expect(assistants).toHaveLength(1);
+    expect(assistants[0].content).toBe('A1');
+  });
+
+  it('ignores stale done/token events from a non-owning stream', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    // Seed an owning stream B.
+    const ownerId = 'owner-b';
+    useChatStore.setState({
+      activeStream: { id: ownerId, kind: 'send', actionId: null },
+      isStreaming: true,
+      streamingMessageId: 'bubble-b',
+      messages: [{ id: 'bubble-b', role: 'assistant', content: 'B1', toolCalls: [] }],
+    });
+
+    // A stale 'done' from a different (older) stream must not clear B's target.
+    useChatStore.getState()._applyStreamEvent({ type: 'done' }, 'stale-a');
+    expect(useChatStore.getState().streamingMessageId).toBe('bubble-b');
+    expect(useChatStore.getState().isStreaming).toBe(true);
+
+    // A stale token must not spawn a new bubble.
+    useChatStore.getState()._applyStreamEvent({ type: 'token', content: 'x' }, 'stale-a');
+    const assistants = useChatStore
+      .getState()
+      .messages.filter((m) => m.role === 'assistant');
+    expect(assistants).toHaveLength(1);
+    expect(assistants[0].content).toBe('B1');
+
+    // The owning stream's done closes its bubble (a follow-up turn opens a
+    // fresh one). Full teardown of isStreaming is _endStream's job once the
+    // response body closes, so it stays true here.
+    useChatStore.getState()._applyStreamEvent({ type: 'done' }, ownerId);
+    expect(useChatStore.getState().streamingMessageId).toBeNull();
+    expect(useChatStore.getState().isStreaming).toBe(true);
+  });
+});
+
+describe('chatStore per-action confirmation state (#232)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('double-clicking confirm on one action sends only one POST', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [{ id: 42, action_type: 'create_watchlist' }],
+      messages: [],
+    });
+
+    globalThis.fetch = vi.fn((url) =>
+      String(url).includes('/confirm/stream')
+        ? Promise.resolve(
+            sseResponse([
+              { type: 'action_executed', action_id: 42, action_type: 'create_watchlist' },
+              { type: 'done', conversation_id: 7 },
+            ]),
+          )
+        : Promise.resolve({ ok: true, json: () => Promise.resolve([]) }),
+    );
+
+    // Fire twice without awaiting the first — a double-click.
+    const p1 = useChatStore.getState().confirmAction(42);
+    const p2 = useChatStore.getState().confirmAction(42);
+    await Promise.all([p1, p2]);
+
+    const confirmCalls = globalThis.fetch.mock.calls.filter((c) =>
+      String(c[0]).includes('/confirm/stream'),
+    ).length;
+    expect(confirmCalls).toBe(1);
+  });
+
+  it('confirming a second card while an operation is active is serialized (no second POST)', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [
+        { id: 1, action_type: 'create_watchlist' },
+        { id: 2, action_type: 'add_to_watchlist' },
+      ],
+      messages: [],
+    });
+
+    const a = controllableStream();
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes('/confirm/stream')) return Promise.resolve(a.res);
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    const p1 = useChatStore.getState().confirmAction(1);
+    await new Promise((r) => setTimeout(r, 0));
+    // Second confirm while the first is still streaming: rejected/queued.
+    const p2 = useChatStore.getState().confirmAction(2);
+    await new Promise((r) => setTimeout(r, 0));
+
+    const confirmCalls = globalThis.fetch.mock.calls.filter((c) =>
+      String(c[0]).includes('/confirm/stream'),
+    ).length;
+    expect(confirmCalls).toBe(1);
+
+    a.push({ type: 'done', conversation_id: 1 });
+    a.close();
+    await Promise.all([p1, p2]);
+  });
+
+  it('tracks per-action state and clears it after resolution', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [{ id: 9, action_type: 'create_watchlist' }],
+      messages: [],
+    });
+
+    const a = controllableStream();
+    globalThis.fetch = vi.fn((url) =>
+      String(url).includes('/confirm/stream')
+        ? Promise.resolve(a.res)
+        : Promise.resolve({ ok: true, json: () => Promise.resolve([]) }),
+    );
+
+    const p = useChatStore.getState().confirmAction(9);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useChatStore.getState().actionStates[9]).toBe('confirming');
+
+    a.push({ type: 'action_executed', action_id: 9, action_type: 'create_watchlist' });
+    a.push({ type: 'done', conversation_id: 1 });
+    a.close();
+    await p;
+    // Resolved actions leave no lingering in-flight state.
+    expect(useChatStore.getState().actionStates[9]).toBeUndefined();
+  });
+
+  it('reconciles pending actions after stream completion', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.setState({
+      pendingActions: [
+        { id: 9, action_type: 'create_watchlist' },
+        { id: 10, action_type: 'add_to_watchlist' },
+      ],
+      messages: [],
+    });
+
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes('/confirm/stream')) {
+        return Promise.resolve(
+          sseResponse([{ type: 'done', conversation_id: 1 }]),
+        );
+      }
+      if (String(url).includes('/actions/pending')) {
+        // Server authoritatively still has action 10 pending.
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve([{ id: 10, action_type: 'add_to_watchlist' }]),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    await useChatStore.getState().confirmAction(9);
+
+    const ids = useChatStore.getState().pendingActions.map((a) => a.id);
+    expect(ids).toEqual([10]);
+  });
+});
+
 describe('chatStore action_executed resource refresh (GH #22)', () => {
   beforeEach(() => {
     Object.keys(store).forEach((k) => delete store[k]);
@@ -437,11 +685,20 @@ describe('chatStore confirmAction failure rollback (GH #21)', () => {
       messages: [],
     });
 
-    globalThis.fetch = vi.fn((url) =>
-      String(url).includes('/confirm/stream')
-        ? Promise.resolve({ ok: false, status: 500 })
-        : Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
-    );
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes('/confirm/stream')) {
+        return Promise.resolve({ ok: false, status: 500 });
+      }
+      // A failed confirm leaves the action pending server-side; reconciliation
+      // refetches it, so the chip survives (GH #21 contract, via #232 reconcile).
+      if (String(url).includes('/actions/pending')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve([{ id: 5, action_type: 'create_watchlist' }]),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
 
     const ok = await useChatStore.getState().confirmAction(5);
     expect(ok).toBe(false);
@@ -462,11 +719,18 @@ describe('chatStore confirmAction failure rollback (GH #21)', () => {
       messages: [],
     });
 
-    globalThis.fetch = vi.fn((url) =>
-      String(url).includes('/confirm/stream')
-        ? Promise.reject(new Error('network down'))
-        : Promise.resolve({ ok: true, json: () => Promise.resolve([]) })
-    );
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes('/confirm/stream')) {
+        return Promise.reject(new Error('network down'));
+      }
+      if (String(url).includes('/actions/pending')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve([{ id: 6, action_type: 'create_watchlist' }]),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
 
     const ok = await useChatStore.getState().confirmAction(6);
     expect(ok).toBe(false);
