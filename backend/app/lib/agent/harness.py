@@ -1662,11 +1662,13 @@ async def extract_memory_facts(
     schema-valid results may be persisted (#236).
     """
     if not settings.ANTHROPIC_API_KEY:
-        return MemoryExtractionResult(
+        result = MemoryExtractionResult(
             outcome=MemoryExtractionOutcome.PROVIDER_ERROR,
             kind=MemoryExtractionKind.LONG_TERM_FACTS,
             reason="no_api_key",
         )
+        record_memory_telemetry(turn_log, conversation_id, result, duration_ms=0)
+        return result
 
     start = time.monotonic()
     try:

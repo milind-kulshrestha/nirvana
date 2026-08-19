@@ -148,6 +148,28 @@ class TestExtractMemoryFacts:
         assert result.reason == "no_api_key"
 
     @pytest.mark.asyncio
+    async def test_no_api_key_records_provider_error_telemetry(
+        self, monkeypatch, tmp_path
+    ):
+        """The no_api_key provider-error outcome is telemetered like every
+        other outcome — it must not return before recording the event (#251)."""
+        _set_api_key(monkeypatch, "")
+        monkeypatch.setenv("NIRVANA_LOGS_DIR", str(tmp_path))
+        from app.lib.agent.harness import extract_memory_facts
+        from app.lib.agent.turn_logger import TurnLogger, read_log
+
+        tl = TurnLogger(1251)
+        await extract_memory_facts("User: hi", 1, turn_log=tl)
+
+        entries = read_log(1251, log_dir=tmp_path)
+        mem = [e for e in entries if e.get("event") == "memory_extraction"]
+        assert len(mem) == 1
+        e = mem[0]
+        assert e["kind"] == "long_term_facts"
+        assert e["outcome"] == "provider-error"
+        assert e["reason"] == "no_api_key"
+
+    @pytest.mark.asyncio
     async def test_records_telemetry_with_usage_and_no_content(
         self, monkeypatch, tmp_path
     ):
