@@ -66,11 +66,13 @@ async def extract_session_summary(
         key = None
 
     if not key:
-        return MemoryExtractionResult(
+        result = MemoryExtractionResult(
             outcome=MemoryExtractionOutcome.PROVIDER_ERROR,
             kind=MemoryExtractionKind.SESSION_SUMMARY,
             reason="no_api_key",
         )
+        record_memory_telemetry(turn_log, conversation_id, result, duration_ms=0)
+        return result
 
     start = time.monotonic()
     try:

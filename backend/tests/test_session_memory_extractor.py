@@ -146,6 +146,33 @@ class TestExtractSessionSummary:
         assert result.outcome is MemoryExtractionOutcome.PROVIDER_ERROR
         assert result.reason == "no_api_key"
 
+    @pytest.mark.asyncio
+    async def test_no_api_key_records_provider_error_telemetry(
+        self, monkeypatch, tmp_path
+    ):
+        """The no_api_key provider-error outcome is telemetered like every
+        other outcome — it must not return before recording the event (#251)."""
+        from app.config import settings
+
+        monkeypatch.setattr(
+            type(settings), "ANTHROPIC_API_KEY", property(lambda self: "")
+        )
+        monkeypatch.setenv("NIRVANA_LOGS_DIR", str(tmp_path))
+        from app.lib.agent.turn_logger import TurnLogger, read_log
+
+        tl = TurnLogger(1251)
+        await extract_session_summary(
+            tool_results="data", query="q", api_key=None, turn_log=tl
+        )
+
+        entries = read_log(1251, log_dir=tmp_path)
+        mem = [e for e in entries if e.get("event") == "memory_extraction"]
+        assert len(mem) == 1
+        e = mem[0]
+        assert e["kind"] == "session_summary"
+        assert e["outcome"] == "provider-error"
+        assert e["reason"] == "no_api_key"
+
 
 class TestUpdateSessionMemory:
     def test_stores_summary_on_conversation(self):
@@ -197,9 +224,7 @@ async def test_session_summary_applies_timeout_and_disables_litellm_retries(
     monkeypatch,
 ):
     monkeypatch.setenv("LLM_OVERALL_TIMEOUT_SECONDS", "9")
-    mock_response = _mock_response(
-        json.dumps({"summary": "summary", "key_facts": []})
-    )
+    mock_response = _mock_response(json.dumps({"summary": "summary", "key_facts": []}))
     captured_kwargs = {}
 
     async def fake_acompletion(**kwargs):
