@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 
 import litellm
 
+from app.lib.agent.circuit_breaker import CircuitBreaker
 from app.lib.agent.llm_retry import nonstream_completion_with_retry
 from app.lib.agent.memory_extraction import (
     MemoryExtractionKind,
@@ -50,6 +51,7 @@ async def extract_session_summary(
     api_key: str | None = None,
     turn_log: "TurnLogger | None" = None,
     conversation_id: int | None = None,
+    breaker: CircuitBreaker | None = None,
 ) -> MemoryExtractionResult:
     """Extract a session summary from the current turn using Haiku.
 
@@ -92,6 +94,7 @@ async def extract_session_summary(
             },
             logger=logger,
             operation="session-memory",
+            breaker=breaker,
         )
         result = validate_session_summary(response)
         fill_cost_fallback(

@@ -945,6 +945,11 @@ class InvestmentAgent:
                             tool_results=scratchpad.get_tool_results(),
                             query=query_text,
                             turn_log=turn_log,
+                            # #252: share the turn-scoped llm breaker so this
+                            # end-of-turn extraction counts against the same
+                            # cumulative failure/spend bound as the turn's LLM
+                            # calls, instead of getting a fresh retry budget.
+                            breaker=llm_breaker,
                         )
                         if (
                             summary_result.outcome is MemoryExtractionOutcome.SUCCESS
