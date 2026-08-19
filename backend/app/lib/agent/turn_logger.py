@@ -443,8 +443,14 @@ def list_logged_conversations() -> list[dict]:
                         entry = json.loads(line)
                         event_count += 1
                         last_ts = entry.get("ts", last_ts)
-                        if entry.get("event") == "turn_end":
+                        event = entry.get("event")
+                        # Cost aggregates from every llm_call — the ground-truth
+                        # per-call record — so interrupted turns that never reach
+                        # turn_end still count (#233). turn_end.cost is a summary
+                        # of its own calls; summing it too would double-count.
+                        if event == "llm_call":
                             total_cost += _as_number(entry.get("cost"))
+                        elif event == "turn_end":
                             total_in_tok += int(_as_number(entry.get("in_tok")))
                             total_out_tok += int(_as_number(entry.get("out_tok")))
                             total_tools += int(_as_number(entry.get("tools")))
