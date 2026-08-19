@@ -83,11 +83,24 @@ const useChatStore = create((set, get) => ({
   conversations: [],
   currentConversationId: null,
   messages: [],
+  // Derived from `activeStream` — kept in sync so existing consumers
+  // (ComposeBar, CanvasStream, ChatMessageList, MessageBlock, MutationResult)
+  // read one boolean. True while any conversation operation owns a stream.
   isStreaming: false,
   // Id of the assistant bubble the current stream is writing into. Null until
   // the first content event (token/tool_call) lazily creates it, so a turn that
   // streams nothing never leaves an empty ghost bubble (GH #21).
   streamingMessageId: null,
+  // The single in-flight operation for this conversation, or null when idle.
+  // Shape: { id, kind: 'send'|'confirm', actionId }. We serialize: only one
+  // operation may own a stream at a time, and only the owner may mutate
+  // streamingMessageId / clear it on done (#232). `id` is a client request id;
+  // every consumed event is tagged with the owning stream id so a finished
+  // stream can't idle the UI or hijack a newer stream's bubble.
+  activeStream: null,
+  // Per-action resolution state: id -> 'confirming' | 'rejecting'. Absent =
+  // idle. Drives immediate button disable + in-progress cue (#232).
+  actionStates: {},
   pendingActions: [],
   tokenUsage: null,
   error: null,
@@ -226,7 +239,13 @@ const useChatStore = create((set, get) => ({
 
   // Send message with SSE streaming
   sendMessage: async (content, componentContext = null) => {
-    const { currentConversationId } = get();
+    const { currentConversationId, activeStream } = get();
+
+    // Serialize: never start a second operation while one owns the stream.
+    // An overlapping send would race the shared streaming state (#232).
+    if (activeStream) return;
+
+    const streamId = `send-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     // Add user message to UI immediately. Carry component context in
     // metadata so the canvas/chat views can render an attachment chip
@@ -242,6 +261,7 @@ const useChatStore = create((set, get) => ({
     };
     set((s) => ({
       messages: [...s.messages, userMessage],
+      activeStream: { id: streamId, kind: 'send', actionId: null },
       isStreaming: true,
       // The assistant bubble is created lazily on the first content event so a
       // turn that streams nothing leaves no empty bubble (GH #21).
@@ -269,11 +289,12 @@ const useChatStore = create((set, get) => ({
         throw new Error(`Chat request failed: ${res.status}`);
       }
 
-      await get()._consumeStream(res);
+      await get()._consumeStream(res, streamId);
     } catch (error) {
       set({ error: error.message });
     } finally {
-      set({ isStreaming: false });
+      // Only the owning stream tears down shared state (#232).
+      get()._endStream(streamId);
       // Refresh conversations list
       get().loadConversations();
     }
@@ -281,7 +302,9 @@ const useChatStore = create((set, get) => ({
 
   // Read an SSE response body and apply each event to chat state. Shared by
   // sendMessage and the action-confirm resume path so both behave identically.
-  _consumeStream: async (res) => {
+  // `streamId` tags every event with its owning operation so a finished stream
+  // can't clobber a newer one's state (#232).
+  _consumeStream: async (res, streamId) => {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -301,11 +324,39 @@ const useChatStore = create((set, get) => ({
 
         try {
           const event = JSON.parse(data);
-          get()._applyStreamEvent(event);
+          get()._applyStreamEvent(event, streamId);
         } catch (e) {
           console.error('Failed to parse SSE event:', e);
         }
       }
+    }
+  },
+
+  // True when the given stream still owns the active operation. Stale streams
+  // (an older request whose finally fires late, or events arriving after a
+  // newer op took over) fail this and are ignored for state ownership (#232).
+  _ownsStream: (streamId) => get().activeStream?.id === streamId,
+
+  // Tear down shared streaming state — but only if `streamId` still owns it.
+  // A late finally from a superseded stream must not idle a live one (#232).
+  _endStream: (streamId) => {
+    if (!get()._ownsStream(streamId)) return;
+    set({ activeStream: null, isStreaming: false, streamingMessageId: null });
+  },
+
+  // Re-fetch the server's authoritative pending list and replace the local
+  // one. Called after an operation completes or the transport fails, so the
+  // UI can't drift from the backend on duplicate/stale actions (#232).
+  _reconcilePendingActions: async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/chat/actions/pending`, {
+        credentials: 'include',
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) set({ pendingActions: data });
+    } catch (error) {
+      console.error('Failed to reconcile pending actions:', error);
     }
   },
 
@@ -333,7 +384,21 @@ const useChatStore = create((set, get) => ({
     return id;
   },
 
-  _applyStreamEvent: (event) => {
+  _applyStreamEvent: (event, streamId) => {
+    // Content/lifecycle events only apply if their stream still owns the
+    // operation. A stale token would spawn a ghost bubble; a stale done would
+    // idle a live stream and clear its target (#232). action_* events are keyed
+    // by action_id (not the bubble) and serialization guarantees one owner, so
+    // they apply unconditionally — this keeps _applyStreamEvent unit-testable
+    // for action events without seeding an activeStream.
+    const contentEvent =
+      event.type === 'token' ||
+      event.type === 'tool_call' ||
+      event.type === 'tool_result' ||
+      event.type === 'done';
+    if (streamId !== undefined && contentEvent && !get()._ownsStream(streamId)) {
+      return;
+    }
     switch (event.type) {
       case 'token': {
         // Append token to the (lazily created) assistant bubble.
@@ -465,6 +530,9 @@ const useChatStore = create((set, get) => ({
         if (event.usage) {
           set({ tokenUsage: event.usage });
         }
+        // Owner-only (gated above): close the current bubble so a follow-up
+        // turn in the same stream starts a fresh one. Full teardown of
+        // activeStream/isStreaming happens in _endStream once the body closes.
         set({ streamingMessageId: null });
         break;
 
@@ -476,13 +544,26 @@ const useChatStore = create((set, get) => ({
 
   // Actions
   confirmAction: async (actionId) => {
+    const { activeStream, actionStates } = get();
+    // Serialize + de-dupe: reject if any operation owns the stream (another
+    // send/confirm in flight) or this action is already resolving. This kills
+    // double-click double-POSTs and concurrent-card confirmations (#232).
+    if (activeStream || actionStates[actionId]) return false;
+
     // Don't touch the chip up front: the `action_executed` event removes it once
     // the mutation actually lands server-side. If the request fails (transport,
     // non-OK, or executor error) the chip simply stays, so the user keeps an
     // affordance to retry or reject — no rollback bookkeeping needed (GH #21).
     // The assistant bubble is created lazily on the first streamed token, so a
     // failed or text-free continuation leaves no empty bubble.
-    set({ isStreaming: true, streamingMessageId: null, error: null });
+    const streamId = `confirm-${actionId}-${Date.now()}`;
+    set((s) => ({
+      activeStream: { id: streamId, kind: 'confirm', actionId },
+      actionStates: { ...s.actionStates, [actionId]: 'confirming' },
+      isStreaming: true,
+      streamingMessageId: null,
+      error: null,
+    }));
 
     try {
       const res = await fetch(
@@ -497,19 +578,32 @@ const useChatStore = create((set, get) => ({
       if (!res.ok) {
         throw new Error(`Confirm request failed: ${res.status}`);
       }
-      await get()._consumeStream(res);
+      await get()._consumeStream(res, streamId);
       return true;
     } catch (error) {
       console.error('Failed to confirm action:', error);
       set({ error: error.message });
       return false;
     } finally {
-      set({ isStreaming: false, streamingMessageId: null });
+      get()._endStream(streamId);
+      set((s) => {
+        const next = { ...s.actionStates };
+        delete next[actionId];
+        return { actionStates: next };
+      });
+      // Reconcile against the server so a duplicate/stale chip can't linger and
+      // become independently clickable (#232).
+      await get()._reconcilePendingActions();
       get().loadConversations();
     }
   },
 
   rejectAction: async (actionId) => {
+    // De-dupe: one rejection per action at a time.
+    if (get().actionStates[actionId]) return false;
+    set((s) => ({
+      actionStates: { ...s.actionStates, [actionId]: 'rejecting' },
+    }));
     try {
       const res = await fetch(`${API_BASE}/api/chat/actions/${actionId}/reject`, {
         method: 'POST',
@@ -523,6 +617,12 @@ const useChatStore = create((set, get) => ({
       }
     } catch (error) {
       console.error('Failed to reject action:', error);
+    } finally {
+      set((s) => {
+        const next = { ...s.actionStates };
+        delete next[actionId];
+        return { actionStates: next };
+      });
     }
     return false;
   },
@@ -536,6 +636,9 @@ const useChatStore = create((set, get) => ({
     messages: [],
     currentConversationId: null,
     pendingActions: [],
+    activeStream: null,
+    actionStates: {},
+    isStreaming: false,
     streamingMessageId: null,
     error: null,
   }),

@@ -102,4 +102,34 @@ describe('PendingActionsBar', () => {
     expect(container.innerHTML).toContain('watch AAPL');
     expect(container.innerHTML).not.toContain('Details');
   });
+
+  it('disables both controls and shows in-progress state while confirming (#232)', async () => {
+    useChatStore.setState({
+      pendingActions: [
+        { id: 4, action_type: 'create_watchlist', description: 'make list' },
+      ],
+      actionStates: { 4: 'confirming' },
+    });
+
+    const { container } = await mount();
+    const buttons = [...container.querySelectorAll('button')];
+    // Every control for this card is disabled while resolution is in flight.
+    expect(buttons.every((b) => b.disabled)).toBe(true);
+    // A visible in-progress cue is present.
+    expect(container.innerHTML).toContain('Approving');
+  });
+
+  it('disables controls while rejecting (#232)', async () => {
+    useChatStore.setState({
+      pendingActions: [
+        { id: 5, action_type: 'create_watchlist', description: 'make list' },
+      ],
+      actionStates: { 5: 'rejecting' },
+    });
+
+    const { container } = await mount();
+    const buttons = [...container.querySelectorAll('button')];
+    expect(buttons.every((b) => b.disabled)).toBe(true);
+    expect(container.innerHTML).toContain('Rejecting');
+  });
 });
