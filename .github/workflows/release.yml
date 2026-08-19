@@ -48,11 +48,11 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Bundle Python backend
-        shell: bash
-        run: |
-          chmod +x scripts/bundle-python.sh
-          scripts/bundle-python.sh
+      # Python-sidecar bundling is not built yet: tauri.conf.json has no
+      # bundle.resources/externalBin and lib.rs resolves the dev .venv, so a
+      # release ships an app that can't start its backend. The step that ran a
+      # never-existent scripts/bundle-python.sh is removed; real bundling is
+      # tracked in #272.
 
       - name: Install frontend dependencies
         working-directory: frontend
