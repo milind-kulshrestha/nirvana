@@ -21,7 +21,8 @@ one-off chat answer.
 3. **Prefer bindings over static values** for anything market-live (prices,
    ratios, returns). Use static values only for hand-computed or qualitative
    numbers, and say so in an adjacent markdown block.
-4. **Compose, then save** with `save_view`. Keep views focused: a title that
+4. **Compose, then save** with `workspace(operation="save", slug, view)`.
+   Keep views focused: a title that
    says what question the view answers, a markdown block of framing up top,
    then the data blocks.
 5. **Tell the user where it lives.** After saving, point them to
@@ -30,7 +31,8 @@ one-off chat answer.
 
 **Constraints**
 
-- `save_view` overwrites — call `get_view` first when the user asks to change
+- `workspace(operation="save")` overwrites — call
+  `workspace(operation="get", slug)` first when the user asks to change
   an existing view, and modify rather than rebuild.
 - The `compute` block kind is reserved and renders an inert placeholder; don't
   emit it unless the user explicitly asks to stub future computation.

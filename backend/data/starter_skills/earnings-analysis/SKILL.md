@@ -7,8 +7,9 @@ description: Research a company's earnings and persist the takeaways as the per-
 
 ### 1. Read what's already on file
 
-`get_research(symbol)` **first**. `save_research` overwrites the whole
-document — carry forward the thesis, metrics, and risks that still hold, and
+`workspace(operation="get", slug)` **first** (or `search` by subject to find
+the note). `workspace(operation="save", template="research")` overwrites the
+whole document — carry forward the thesis, metrics, and risks that still hold, and
 revise what the new quarter changed. If nothing exists, you're writing the
 first draft.
 
@@ -16,7 +17,7 @@ first draft.
 
 - `get_earnings(symbol)` — quarterly revenue / net income / EPS trajectory.
 - `get_fundamentals(symbol)` — margins, valuation, balance-sheet ratios.
-- `get_quote(symbol)` — current price for context vs. the post-earnings move.
+- `stocks(operation="quote", symbol)` — current price for context vs. the post-earnings move.
 - `web_search` for the earnings call: management commentary and Q&A takeaways.
 
 ### 3. Compose the document
@@ -56,7 +57,7 @@ anything market-derived so the Research tab stays current; use a static
 
 ### 5. Save
 
-`save_research(symbol, body, name, conviction, tags, metrics)`. Conviction is
+`workspace(operation="save", template="research", symbol, body, name, conviction, tags, metrics)`. Conviction is
 one of `high | medium | low | none` — justify changes to it in the thesis.
 `last_updated` is set automatically. The doc appears on the watchlist
 Research tab for that symbol; tell the user it's there.

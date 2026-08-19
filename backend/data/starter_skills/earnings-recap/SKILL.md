@@ -9,7 +9,7 @@ description: Summarize a company's most recent earnings report — beats/misses,
 
 - `get_earnings(symbol, limit=4)` — last 4 quarters, EPS actual vs. estimate.
 - `get_fundamentals(symbol)` — revenue trajectory, margins.
-- `get_quote(symbol)` — current price for context vs. the post-earnings move.
+- `stocks(operation="quote", symbol)` — current price for context vs. the post-earnings move.
 
 ### 2. Locate the SEC filing
 

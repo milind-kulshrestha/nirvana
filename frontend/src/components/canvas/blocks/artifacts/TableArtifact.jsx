@@ -9,11 +9,11 @@ import {
 import { formatValue } from '@/components/blocks/formatNumber';
 
 // Normalize the three table-shaped tool outputs to { columns, rows, meta }:
-//   - query_market_data: flat { columns: string[], rows: object[] }
-//   - get_portfolio_positions: envelope { data: { positions: object[] }, meta }
-//   - get_watchlist_items: envelope { data: object[], meta }
+//   - stocks(sql): flat { columns: string[], rows: object[] }
+//   - get_portfolio: envelope { data: { positions: object[] }, meta }
+//   - watchlist(items): envelope { data: object[], meta }
 function normalize(data) {
-  // Flat query_market_data result.
+  // Flat stocks(sql) result.
   if (Array.isArray(data?.columns) && Array.isArray(data?.rows)) {
     return { columns: data.columns, rows: data.rows, meta: null };
   }

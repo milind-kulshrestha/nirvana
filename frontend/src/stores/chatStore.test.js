@@ -241,7 +241,7 @@ describe('chatStore confirmAction resume (GH #19)', () => {
     const { default: useChatStore } = await import('./chatStore');
     // Seed a pending action chip.
     useChatStore.setState({
-      pendingActions: [{ id: 42, action_type: 'create_watchlist' }],
+      pendingActions: [{ id: 42, action_type: 'watchlist' }],
       messages: [],
     });
 
@@ -249,7 +249,7 @@ describe('chatStore confirmAction resume (GH #19)', () => {
       if (String(url).includes('/confirm/stream')) {
         return Promise.resolve(
           sseResponse([
-            { type: 'action_executed', action_id: 42, action_type: 'create_watchlist' },
+            { type: 'action_executed', action_id: 42, action_type: 'watchlist' },
             { type: 'token', content: 'Done — ' },
             { type: 'token', content: 'created it.' },
             { type: 'done', conversation_id: 7 },
@@ -275,7 +275,7 @@ describe('chatStore confirmAction resume (GH #19)', () => {
   it('emits a state-changed event so data views refetch', async () => {
     const { default: useChatStore, STATE_CHANGED_EVENT } = await import('./chatStore');
     useChatStore.setState({
-      pendingActions: [{ id: 9, action_type: 'add_to_watchlist' }],
+      pendingActions: [{ id: 9, action_type: 'watchlist' }],
       messages: [],
     });
 
@@ -287,7 +287,7 @@ describe('chatStore confirmAction resume (GH #19)', () => {
       String(url).includes('/confirm/stream')
         ? Promise.resolve(
             sseResponse([
-              { type: 'action_executed', action_id: 9, action_type: 'add_to_watchlist' },
+              { type: 'action_executed', action_id: 9, action_type: 'watchlist' },
               { type: 'done', conversation_id: 1 },
             ])
           )
@@ -304,7 +304,7 @@ describe('chatStore confirmAction resume (GH #19)', () => {
   it('clears the chip and surfaces the error when the confirmed action fails (GH #28)', async () => {
     const { default: useChatStore } = await import('./chatStore');
     useChatStore.setState({
-      pendingActions: [{ id: 13, action_type: 'add_to_watchlist' }],
+      pendingActions: [{ id: 13, action_type: 'watchlist' }],
       messages: [],
       error: null,
     });
@@ -316,7 +316,7 @@ describe('chatStore confirmAction resume (GH #19)', () => {
               {
                 type: 'action_failed',
                 action_id: 13,
-                action_type: 'add_to_watchlist',
+                action_type: 'watchlist',
                 message: 'Watchlist not found',
               },
               { type: 'token', content: "That list doesn't exist — " },
@@ -348,7 +348,7 @@ describe('chatStore confirmAction resume (GH #19)', () => {
   it('_applyStreamEvent(action_failed) appends an error message and drops the chip (GH #60)', async () => {
     const { default: useChatStore } = await import('./chatStore');
     useChatStore.setState({
-      pendingActions: [{ id: 21, action_type: 'add_to_watchlist' }],
+      pendingActions: [{ id: 21, action_type: 'watchlist' }],
       messages: [{ id: 'a1', role: 'assistant', content: 'before' }],
       error: null,
     });
@@ -356,7 +356,7 @@ describe('chatStore confirmAction resume (GH #19)', () => {
     useChatStore.getState()._applyStreamEvent({
       type: 'action_failed',
       action_id: 21,
-      action_type: 'add_to_watchlist',
+      action_type: 'watchlist',
       message: 'provider exploded',
     });
 
@@ -405,7 +405,7 @@ describe('chatStore action_executed resource refresh (GH #22)', () => {
   it('falls back to the keyword heuristic when the event omits resources', async () => {
     const seen = await emitAndCapture({
       action_id: 2,
-      action_type: 'add_to_watchlist',
+      action_type: 'watchlist',
     });
     expect(seen[0].resources).toEqual(['watchlists']);
   });
@@ -433,7 +433,7 @@ describe('chatStore confirmAction failure rollback (GH #21)', () => {
   it('keeps the pending chip and leaves no empty bubble when confirm returns non-OK', async () => {
     const { default: useChatStore } = await import('./chatStore');
     useChatStore.setState({
-      pendingActions: [{ id: 5, action_type: 'create_watchlist' }],
+      pendingActions: [{ id: 5, action_type: 'watchlist' }],
       messages: [],
     });
 
@@ -458,7 +458,7 @@ describe('chatStore confirmAction failure rollback (GH #21)', () => {
   it('keeps the pending chip when the network request throws', async () => {
     const { default: useChatStore } = await import('./chatStore');
     useChatStore.setState({
-      pendingActions: [{ id: 6, action_type: 'create_watchlist' }],
+      pendingActions: [{ id: 6, action_type: 'watchlist' }],
       messages: [],
     });
 
@@ -480,7 +480,7 @@ describe('chatStore confirmAction failure rollback (GH #21)', () => {
   it('leaves no empty assistant bubble when the resumed agent streams no text', async () => {
     const { default: useChatStore } = await import('./chatStore');
     useChatStore.setState({
-      pendingActions: [{ id: 8, action_type: 'create_watchlist' }],
+      pendingActions: [{ id: 8, action_type: 'watchlist' }],
       messages: [],
     });
 
@@ -488,7 +488,7 @@ describe('chatStore confirmAction failure rollback (GH #21)', () => {
       String(url).includes('/confirm/stream')
         ? Promise.resolve(
             sseResponse([
-              { type: 'action_executed', action_id: 8, action_type: 'create_watchlist' },
+              { type: 'action_executed', action_id: 8, action_type: 'watchlist' },
               { type: 'done', conversation_id: 3 },
             ])
           )

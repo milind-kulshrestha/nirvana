@@ -17,7 +17,7 @@ If they've already specified, skip this.
 
 ### 2. Gather data (tools, in parallel where possible)
 
-- `get_quote(symbol)` — current price, change, market cap.
+- `stocks(operation="quote", symbol)` — current price, change, market cap.
 - `get_history(symbol, period="6mo")` — recent trend, support/resistance.
 - `get_fundamentals(symbol)` — margins, growth, balance sheet.
 - `get_insider_trading(symbol, limit=20)` — Form 4 activity, last 90 days.

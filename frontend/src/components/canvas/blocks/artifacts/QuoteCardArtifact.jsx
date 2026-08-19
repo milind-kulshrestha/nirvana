@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatFixed as fmt } from '@/components/blocks/formatNumber';
 
-// Render the get_quote envelope { data: { price, change, change_percent, symbol, ma_200, ... }, meta }.
+// Render the stocks(quote) envelope { data: { price, change, change_percent, symbol, ma_200, ... }, meta }.
 export default function QuoteCardArtifact({ data }) {
   const d = data?.data || {};
   const meta = data?.meta;

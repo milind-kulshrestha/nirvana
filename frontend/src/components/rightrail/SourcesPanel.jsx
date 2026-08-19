@@ -3,10 +3,13 @@ import { Database, Globe, FileText } from 'lucide-react';
 
 // Map tool names to source types
 const TOOL_SOURCE_MAP = {
-  // quote/history/metrics/search/sql folded into the stocks composite (#220).
+  // Per-op tools folded into composites (#217): quote/history/metrics/search/sql
+  // -> stocks (#220); the six watchlist ops -> watchlist (#218); save/get/search
+  // notes+views -> workspace (#223); positions+summary -> get_portfolio (#221).
   stocks: { type: 'market', label: 'Market Data', icon: Database },
-  get_watchlists: { type: 'local', label: 'Watchlists', icon: FileText },
-  get_watchlist_items: { type: 'local', label: 'Watchlist Items', icon: FileText },
+  watchlist: { type: 'local', label: 'Watchlists', icon: FileText },
+  get_portfolio: { type: 'local', label: 'Portfolio', icon: FileText },
+  workspace: { type: 'local', label: 'Notes & Views', icon: FileText },
   get_financial_ratios: { type: 'market', label: 'Fundamentals', icon: Database },
   export_report: { type: 'local', label: 'Export', icon: FileText },
   skill: { type: 'skill', label: 'Skill', icon: Globe },
