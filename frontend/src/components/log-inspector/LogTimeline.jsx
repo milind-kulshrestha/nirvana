@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import useLogStore from '../../stores/logStore';
 import { formatCost } from './formatCost';
+import { computeLogSummary } from './logSummary';
 
 function formatTokens(n) {
   if (!n) return '0';
@@ -275,15 +276,9 @@ export default function LogTimeline() {
     );
   }
 
-  // Compute summary from turn_end events
-  const turnEnds = events.filter((e) => e.event === 'turn_end');
-  const summary = {
-    turns: turnEnds.length,
-    totalTokens: turnEnds.reduce((s, e) => s + (e.in_tok || 0) + (e.out_tok || 0), 0),
-    totalCost: turnEnds.reduce((s, e) => s + (e.cost || 0), 0),
-    totalTools: turnEnds.reduce((s, e) => s + (e.tools || 0), 0),
-    totalDuration: turnEnds.reduce((s, e) => s + (e.dur_ms || 0), 0),
-  };
+  // Cost totals from every llm_call so interrupted turns count and the
+  // timeline matches the conversation list (#233); see computeLogSummary.
+  const summary = computeLogSummary(events);
 
   return (
     <div className="flex flex-col h-full">
