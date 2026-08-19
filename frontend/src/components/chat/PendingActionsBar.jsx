@@ -9,7 +9,12 @@ function ActionPreview({ action }) {
   const payload = action.payload;
   if (payload == null) return null;
 
-  if (action.action_type === 'save_research' && typeof payload.body === 'string') {
+  // save_research / save_view folded into workspace(operation="save") (#217/#223):
+  // a research save carries template="research" + a markdown body; a plain view
+  // save carries a composed `view` dict. Branch on the payload, not action_type.
+  const isResearchSave =
+    payload.operation === 'save' && payload.template === 'research';
+  if (isResearchSave && typeof payload.body === 'string') {
     return (
       <div className="rounded-lg border border-border bg-card px-3 py-2 max-h-80 overflow-y-auto">
         <div className="text-[10px] font-mono text-muted-foreground mb-1.5">
@@ -22,7 +27,7 @@ function ActionPreview({ action }) {
   }
 
   const json = JSON.stringify(
-    action.action_type === 'save_view' && payload.view ? payload.view : payload,
+    payload.operation === 'save' && payload.view ? payload.view : payload,
     null,
     2,
   );

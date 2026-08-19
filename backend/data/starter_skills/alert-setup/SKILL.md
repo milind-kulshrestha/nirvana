@@ -10,9 +10,9 @@ description: Turn a thesis or risk into a well-placed price alert. Use when the 
 A good alert fires when a *decision* is due, not when a round number prints.
 Derive the level before creating anything:
 
-- `get_price_history(symbol)` — recent support/resistance, 6-month high/low,
-  distance from MA200.
-- From research on file (`get_research(symbol)`) — thesis triggers already
+- `stocks(operation="history", symbol)` — recent support/resistance, 6-month
+  high/low, distance from MA200.
+- From research on file (`workspace(operation="get", slug)`) — thesis triggers already
   written down.
 - From the user's own stated basis ("I'd add below my cost of $142").
 

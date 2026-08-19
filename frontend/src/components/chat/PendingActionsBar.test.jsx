@@ -45,14 +45,16 @@ describe('PendingActionsBar', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('toggles a markdown preview for save_research payloads', async () => {
+  it('toggles a markdown preview for workspace research saves', async () => {
     useChatStore.setState({
       pendingActions: [
         {
           id: 1,
-          action_type: 'save_research',
-          description: 'Agent wants to: save_research …',
+          action_type: 'workspace',
+          description: 'Agent wants to: workspace …',
           payload: {
+            operation: 'save',
+            template: 'research',
             symbol: 'AAPL',
             conviction: 'high',
             body: '## Thesis\n\nServices flywheel.',
@@ -70,14 +72,15 @@ describe('PendingActionsBar', () => {
     expect(container.innerHTML).toContain('high conviction');
   });
 
-  it('shows pretty-printed view JSON for save_view payloads', async () => {
+  it('shows pretty-printed view JSON for workspace view saves', async () => {
     useChatStore.setState({
       pendingActions: [
         {
           id: 2,
-          action_type: 'save_view',
-          description: 'Agent wants to: save_view …',
+          action_type: 'workspace',
+          description: 'Agent wants to: workspace …',
           payload: {
+            operation: 'save',
             slug: 'semis',
             view: { schema_version: 1, title: 'Semis', blocks: [] },
           },

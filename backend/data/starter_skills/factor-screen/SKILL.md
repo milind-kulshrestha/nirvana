@@ -5,7 +5,7 @@ description: Rank a universe of symbols by quantitative factors (momentum, trend
 
 ## The one thing to get right
 
-**The local cache is not the market.** `query_market_data` and
+**The local cache is not the market.** `stocks(operation="sql")` and
 `nirvana_data.history` only know symbols this app has already fetched —
 watchlists, portfolio, ETF dashboard. A screen runs over *the user's
 universe*, not "all stocks". Say this up front; for market-wide discovery,
@@ -15,16 +15,17 @@ universe*, not "all stocks". Say this up front; for market-wide discovery,
 
 ### 1. Define the universe
 
-- Default: every symbol across `get_watchlists` + `get_watchlist_items`,
-  plus `get_portfolio_positions` holdings.
+- Default: every symbol across `watchlist(operation="list")` +
+  `watchlist(operation="items")`, plus `get_portfolio` holdings.
 - Or the user names one ("screen my Semis list").
-- Warm the cache: any symbol without history needs one `get_price_history`
-  call before it can be screened. Skip symbols that still return empty, and
+- Warm the cache: any symbol without history needs one
+  `stocks(operation="history")` call before it can be screened. Skip symbols
+  that still return empty, and
   name them in the output.
 
 ### 2. Compute factors
 
-Quick SQL cut — `query_market_data` over `daily_prices (symbol, date, open,
+Quick SQL cut — `stocks(operation="sql")` over `daily_prices (symbol, date, open,
 high, low, close, volume)`:
 
 ```sql

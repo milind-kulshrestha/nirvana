@@ -9,7 +9,7 @@ One tool call, one-line answer. Do not over-engineer.
 
 ### 1. Pull
 
-`get_quote(symbol)`.
+`stocks(operation="quote", symbol)`.
 
 ### 2. Format
 

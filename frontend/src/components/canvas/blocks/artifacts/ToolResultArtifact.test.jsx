@@ -13,7 +13,7 @@ import ToolResultArtifact from './ToolResultArtifact';
 const render = (toolCall) => renderToStaticMarkup(<ToolResultArtifact toolCall={toolCall} />);
 
 describe('ToolResultArtifact', () => {
-  it('renders a typed table for a hinted, parseable query_market_data result', () => {
+  it('renders a typed table for a hinted, parseable stocks(sql) result', () => {
     const output = JSON.stringify({
       columns: ['symbol', 'price'],
       rows: [
@@ -23,7 +23,7 @@ describe('ToolResultArtifact', () => {
       row_count: 2,
       truncated: false,
     });
-    const html = render({ tool: 'query_market_data', render_hint: 'table', status: 'done', output });
+    const html = render({ tool: 'stocks', render_hint: 'table', status: 'done', output });
     expect(html).toContain('<table');
     expect(html).toContain('AAPL');
     expect(html).toContain('symbol');
@@ -34,17 +34,17 @@ describe('ToolResultArtifact', () => {
       data: { accounts: ['X1'], positions: [{ symbol: 'TSLA', quantity: 5 }], count: 1 },
       meta: { source: 'portfolio', as_of: '2026-06-08', is_stale: false },
     });
-    const html = render({ tool: 'get_portfolio_positions', render_hint: 'table', status: 'done', output });
+    const html = render({ tool: 'get_portfolio', render_hint: 'table', status: 'done', output });
     expect(html).toContain('<table');
     expect(html).toContain('TSLA');
   });
 
-  it('renders a quote card for get_quote', () => {
+  it('renders a quote card for stocks(quote)', () => {
     const output = JSON.stringify({
       data: { symbol: 'TSLA', price: 250, change: 3.5, change_percent: 1.42, ma_200: 240 },
       meta: { source: 'yfinance', is_stale: false },
     });
-    const html = render({ tool: 'get_quote', render_hint: 'quote_card', status: 'done', output });
+    const html = render({ tool: 'stocks', render_hint: 'quote_card', status: 'done', output });
     expect(html).toContain('TSLA');
     expect(html).toContain('Above 200-day MA');
   });
@@ -63,7 +63,7 @@ describe('ToolResultArtifact', () => {
 
   it('falls back on an error envelope', () => {
     const output = JSON.stringify({ data: null, meta: { error: 'rate limited', is_stale: true } });
-    const html = render({ tool: 'get_quote', render_hint: 'quote_card', status: 'done', output });
+    const html = render({ tool: 'stocks', render_hint: 'quote_card', status: 'done', output });
     expect(html).toContain('raw output');
   });
 });

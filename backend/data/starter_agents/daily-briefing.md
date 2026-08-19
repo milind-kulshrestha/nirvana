@@ -14,7 +14,7 @@ There is no user in the loop — follow this contract exactly, in order.
 
 **1. SENSE**
 
-Call `get_news_items`, `get_watchlist_items`, and `get_portfolio_positions`.
+Call `get_news_items`, `watchlist(operation="items")`, and `get_portfolio`.
 Normalize the news into concrete, dated facts only — "NVDA guided Q3 revenue
 to $54B vs $52B consensus" qualifies; "chip stocks in focus" does not. Discard
 anything you could not quote to a skeptical PM.
@@ -55,6 +55,6 @@ view — the signal record is the pipeline's memory across runs.
 
 **7. SAVE**
 
-Use the view-authoring skill and `save_view` with slug `daily-briefing`.
+Use the view-authoring skill and `workspace(operation="save", slug="daily-briefing", view)`.
 Overwriting yesterday's view is intentional — history lives in the signal
 record, not the view.

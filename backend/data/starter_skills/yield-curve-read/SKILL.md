@@ -7,7 +7,7 @@ description: Interpret the current Treasury yield curve and tie it to cycle stag
 
 ### 1. Pull the curve
 
-Use `get_quote` on these proxies (Treasury futures / ETFs):
+Use `stocks(operation="quote")` on these proxies (Treasury futures / ETFs):
 
 - 3M T-bill: `^IRX`
 - 2Y: `^FVX` (5Y as proxy if 2Y unavailable) — or `SHY` ETF

@@ -7,9 +7,8 @@ description: Quantify concentration, correlation, beta, and drawdown across the 
 
 ### 1. Pull the book
 
-- `get_portfolio_summary()` — total value, day change.
-- `get_portfolio_positions()` — per-position market value (filter by account
-  if asked).
+- `get_portfolio()` — one read returns the summary (total value, day change)
+  and per-position market value (filter by account if asked).
 - No positions? Say the risk read needs actual holdings and offer the
   watchlist-level scan instead. Don't fake weights from a watchlist.
 

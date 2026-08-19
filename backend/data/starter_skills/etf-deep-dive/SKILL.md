@@ -8,7 +8,7 @@ description: Analyze an ETF's holdings, concentration, and sector tilt — or th
 ### 1. Pull the data
 
 - `get_etf_holdings(symbol)` — top holdings with weights (cached 24 h).
-- `get_quote(symbol)` — price, day move, for the snapshot line.
+- `stocks(operation="quote", symbol)` — price, day move, for the snapshot line.
 - `get_etf_snapshot()` — where this ETF sits on the user's dashboard, if it's
   tracked there.
 - Expense ratio, AUM, index methodology: usually not in the holdings payload —

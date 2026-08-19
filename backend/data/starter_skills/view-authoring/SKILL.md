@@ -1,6 +1,6 @@
 ---
 name: View authoring
-description: Authoritative schema for composing saved dashboard views — block kinds, live binding sources, and slug rules. Load before any save_view call.
+description: Authoritative schema for composing saved dashboard views — block kinds, live binding sources, and slug rules. Load before any workspace(operation="save") view call.
 ---
 
 ## View document shape
@@ -19,7 +19,8 @@ description: Authoritative schema for composing saved dashboard views — block 
   `subjects` (ticker list) are optional but recommended.
 - Slug rules: lowercase letters, digits, hyphens; must start with a letter
   (`semi-margins` ✓, `2026-picks` ✗). The view renders at `/views/{slug}`.
-- `save_view` overwrites the slug — `get_view` first when editing.
+- `workspace(operation="save", slug, view)` overwrites the slug —
+  `workspace(operation="get", slug)` first when editing.
 
 ## Block kinds
 
