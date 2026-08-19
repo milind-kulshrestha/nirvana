@@ -9,7 +9,7 @@ from typing import Any, AsyncGenerator, Awaitable, Callable
 import litellm
 
 from app.config import settings
-from app.lib.agent.breaker_box import BreakerBox
+from app.lib.agent.circuit_breaker import CircuitBreaker
 
 
 class FailureClass(str, Enum):
@@ -227,11 +227,18 @@ async def nonstream_completion_with_retry(
     *,
     logger: logging.Logger,
     operation: str,
+    breaker: CircuitBreaker | None = None,
 ) -> Any:
     call_kwargs = dict(kwargs)
     call_kwargs["timeout"] = settings.LLM_OVERALL_TIMEOUT_SECONDS
     call_kwargs["num_retries"] = 0
-    breaker = BreakerBox().get("llm")
+    # #252/#240: the breaker MUST be shared across the calls in a turn so
+    # cumulative cross-call failures trip the circuit and bound turn spend
+    # (C117 burned $6.0967 over 20 calls with no cumulative bound). Callers in
+    # a turn thread the turn-scoped ``llm`` breaker; a fresh per-call breaker
+    # is only the standalone fallback for callers with no turn context.
+    if breaker is None:
+        breaker = CircuitBreaker()
 
     for attempt in range(1, settings.LLM_RETRY_COUNT + 2):
         try:
