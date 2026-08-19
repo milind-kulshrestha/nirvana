@@ -97,6 +97,35 @@ def test_anthropic_completion_fails_when_output_metadata_is_missing():
 
 
 @pytest.mark.asyncio
+async def test_stream_surfaces_typed_error_for_unmapped_model():
+    """An unmapped provider model must not brick the turn (#250).
+
+    After #235 derived the required output-token limit from model metadata, a
+    model absent from that map made ``_required_output_limit`` raise on every
+    turn, crashing the generator. Fail closed instead: surface one typed
+    ``error`` event and end the turn cleanly — no uncaught exception, no
+    silently-guessed cap.
+    """
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    db.query.return_value.filter.return_value.first.return_value = None
+
+    # Unmapped anthropic model: metadata lookup yields no output limit.
+    with patch("app.lib.agent.harness.litellm.get_max_tokens", return_value=None):
+        agent = _build_agent(db)
+        agent.model = "anthropic/claude-does-not-exist"
+        events = []
+        async for event in agent.stream_response([{"role": "user", "content": "hi"}]):
+            events.append(event)
+
+    errors = [e for e in events if e["type"] == "error"]
+    assert errors, f"expected a typed error event, got {events}"
+    assert "claude-does-not-exist" in errors[0]["message"]
+    # The turn ended cleanly — no ``done`` masquerading as success.
+    assert not any(e["type"] == "done" for e in events), events
+
+
+@pytest.mark.asyncio
 async def test_memory_fact_extraction_keeps_bounded_output_limit():
     from app.lib.agent.harness import extract_memory_facts
 
@@ -953,7 +982,10 @@ _COMPAT_STREAM_SCENARIOS = [
     ),
     (
         "native_finish_malformed_marker_fails_closed",
-        [_make_chunk(content="cut off"), _make_chunk(finish_reason="MALFORMED_FUNCTION_CALL")],
+        [
+            _make_chunk(content="cut off"),
+            _make_chunk(finish_reason="MALFORMED_FUNCTION_CALL"),
+        ],
         {"incomplete": True, "reason": "MALFORMED_FUNCTION_CALL"},
     ),
 ]
@@ -1025,8 +1057,12 @@ async def test_compat_fragmented_parallel_tool_calls_reassemble():
 
     # Fragment 1: both calls open — ids, names, and the first argument shard.
     # Fragment 2: both calls continue — no id/name, the rest of the arguments.
-    tc0a = _make_tool_fragment(0, call_id="call_0", name="get_quote", arguments='{"symbol":"AAP')
-    tc1a = _make_tool_fragment(1, call_id="call_1", name="get_news", arguments='{"symbol":"TSL')
+    tc0a = _make_tool_fragment(
+        0, call_id="call_0", name="get_quote", arguments='{"symbol":"AAP'
+    )
+    tc1a = _make_tool_fragment(
+        1, call_id="call_1", name="get_news", arguments='{"symbol":"TSL'
+    )
     tc0b = _make_tool_fragment(0, arguments='L"}')
     tc1b = _make_tool_fragment(1, arguments='A"}')
 
@@ -1093,9 +1129,10 @@ async def test_compat_fragmented_parallel_tool_calls_reassemble():
     tool_calls = [e for e in events if e["type"] == "tool_call"]
     assert len(tool_calls) == 2, f"expected 2 reassembled calls, got {tool_calls}"
     by_tool = {e["tool"]: e["input"] for e in tool_calls}
-    assert by_tool == {"get_quote": {"symbol": "AAPL"}, "get_news": {"symbol": "TSLA"}}, (
-        f"fragmented args must reassemble per index: {by_tool}"
-    )
+    assert by_tool == {
+        "get_quote": {"symbol": "AAPL"},
+        "get_news": {"symbol": "TSLA"},
+    }, f"fragmented args must reassemble per index: {by_tool}"
     ids = {e["tool"]: e["tool_use_id"] for e in tool_calls}
     assert ids == {"get_quote": "call_0", "get_news": "call_1"}, ids
 

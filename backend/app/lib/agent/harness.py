@@ -82,11 +82,21 @@ logger = logging.getLogger(__name__)
 _CLEAN_FINISH_REASONS = frozenset({"stop"})
 
 
+class UnmappedModelError(ValueError):
+    """A model whose required output-token limit can't be derived from metadata.
+
+    Subclasses ``ValueError`` so the pre-#250 ``pytest.raises(ValueError, ...)``
+    contract on ``_build_litellm_kwargs`` still holds, while giving the streaming
+    loop a distinct type to catch and fail closed on (#250) — a clear one-time
+    surfaced error, never a per-turn uncaught crash and never a guessed cap.
+    """
+
+
 def _required_output_limit(model: str) -> int | None:
     try:
         _, provider, _, _ = litellm.get_llm_provider(model)
     except Exception as exc:
-        raise ValueError(
+        raise UnmappedModelError(
             f"Unable to resolve provider metadata for model '{model}'"
         ) from exc
 
@@ -96,13 +106,13 @@ def _required_output_limit(model: str) -> int | None:
     try:
         limit = litellm.get_max_tokens(model)
     except Exception as exc:
-        raise ValueError(
+        raise UnmappedModelError(
             f"Provider '{provider}' requires an explicit output-token limit, but "
             f"model '{model}' has no output-token metadata"
         ) from exc
 
     if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
-        raise ValueError(
+        raise UnmappedModelError(
             f"Provider '{provider}' requires an explicit output-token limit, but "
             f"model '{model}' has no output-token metadata"
         )
@@ -546,7 +556,22 @@ class InvestmentAgent:
             api_messages = context_messages + [
                 {"role": "user", "content": current_prompt}
             ]
-            kwargs = self._build_litellm_kwargs(api_messages, all_tool_schemas)
+            try:
+                kwargs = self._build_litellm_kwargs(api_messages, all_tool_schemas)
+            except UnmappedModelError as exc:
+                # An unmapped model can't yield the provider-required output-token
+                # limit derived in #235. Fail closed with one clear surfaced error
+                # instead of letting the ValueError crash the generator every turn
+                # (#250) — and never guess a numeric cap.
+                logger.warning(
+                    "Unmapped model %s — failing closed: %s",
+                    self.model,
+                    exc,
+                    extra=self._log_extra(iteration),
+                )
+                turn_log.log_turn_end()
+                yield {"type": "error", "message": str(exc)}
+                return
 
             restart_iteration = False
             llm_attempt = 0
