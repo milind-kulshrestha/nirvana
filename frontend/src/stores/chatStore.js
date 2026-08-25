@@ -536,6 +536,30 @@ const useChatStore = create((set, get) => ({
         set({ streamingMessageId: null });
         break;
 
+      case 'verifier_disclosure': {
+        // Attach disclosure to the last assistant message so canvasStore can
+        // render it as a distinct block below the prose (#279).
+        const { messages: msgs } = get();
+        const lastAssistant = [...msgs].reverse().find((m) => m.role === 'assistant');
+        if (lastAssistant) {
+          set((s) => ({
+            messages: s.messages.map((m) =>
+              m.id === lastAssistant.id
+                ? {
+                    ...m,
+                    verifierDisclosure: {
+                      checks_failed: event.checks_failed,
+                      disclosure: event.disclosure,
+                      repaired: event.repaired,
+                    },
+                  }
+                : m
+            ),
+          }));
+        }
+        break;
+      }
+
       case 'error':
         set({ error: event.message });
         break;
