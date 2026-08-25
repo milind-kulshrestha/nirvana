@@ -18,43 +18,56 @@ const useCanvasStore = create((set, get) => ({
     // Keep user-created blocks (no sourceMessageId) in their positions
     const userBlocks = existing.filter((b) => !b.sourceMessageId);
 
-    const messageBlocks = messages.map((msg, i) => {
+    const messageBlocks = messages.flatMap((msg, i) => {
       // Reuse existing block if message already tracked
       const prev = existingByMsgId.get(msg.id);
       const componentContext = msg.metadata?.component_context || null;
-      if (prev) {
-        // Update content if message content changed (streaming)
-        return {
-          ...prev,
-          content: {
-            ...prev.content,
-            text: msg.content,
-            toolCalls: msg.toolCalls || [],
-          },
-          metadata: {
-            ...prev.metadata,
-            // Optimistic msgs may not have metadata yet; pick it up when it arrives.
-            componentContext: componentContext ?? prev.metadata?.componentContext ?? null,
-          },
-        };
-      }
+      const msgBlock = prev
+        ? {
+            ...prev,
+            content: {
+              ...prev.content,
+              text: msg.content,
+              toolCalls: msg.toolCalls || [],
+            },
+            metadata: {
+              ...prev.metadata,
+              componentContext: componentContext ?? prev.metadata?.componentContext ?? null,
+            },
+          }
+        : {
+            id: nextId(),
+            type: 'message',
+            sourceMessageId: msg.id,
+            role: msg.role,
+            content: {
+              text: msg.content,
+              toolCalls: msg.toolCalls || [],
+            },
+            metadata: {
+              pinned: false,
+              createdAt: msg.created_at || new Date().toISOString(),
+              componentContext,
+            },
+            order: i,
+          };
 
-      return {
-        id: nextId(),
-        type: 'message',
-        sourceMessageId: msg.id,
-        role: msg.role,
-        content: {
-          text: msg.content,
-          toolCalls: msg.toolCalls || [],
-        },
-        metadata: {
-          pinned: false,
-          createdAt: msg.created_at || new Date().toISOString(),
-          componentContext,
-        },
-        order: i,
-      };
+      // Emit a discrete verifier_disclosure block after the message (#279).
+      if (msg.verifierDisclosure) {
+        return [
+          msgBlock,
+          {
+            id: `${msgBlock.id}_vd`,
+            type: 'verifier_disclosure',
+            sourceMessageId: msg.id,
+            role: null,
+            content: msg.verifierDisclosure,
+            metadata: { pinned: false, createdAt: msgBlock.metadata.createdAt },
+            order: i,
+          },
+        ];
+      }
+      return [msgBlock];
     });
 
     // Merge: message blocks first (in order), then user blocks at the end

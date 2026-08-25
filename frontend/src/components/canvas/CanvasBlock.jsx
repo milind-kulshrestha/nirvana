@@ -2,6 +2,7 @@ import { useState } from 'react';
 import useCanvasStore from '../../stores/canvasStore';
 import MessageBlock from './blocks/MessageBlock';
 import NoteBlock from './blocks/NoteBlock';
+import VerifierDisclosureBlock from './blocks/VerifierDisclosureBlock';
 import { Pin, PinOff, Trash2, GripVertical, Copy, Check } from 'lucide-react';
 
 const BLOCK_RENDERERS = {
@@ -13,6 +14,15 @@ export default function CanvasBlock({ block }) {
   const { removeBlock, togglePin } = useCanvasStore();
   const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // Disclosure blocks render as a bare callout — no toolbar, no role badge.
+  if (block.type === 'verifier_disclosure') {
+    return (
+      <div className="pl-6">
+        <VerifierDisclosureBlock block={block} />
+      </div>
+    );
+  }
 
   const Renderer = BLOCK_RENDERERS[block.type];
   if (!Renderer) return null;

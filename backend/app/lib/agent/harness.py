@@ -522,6 +522,22 @@ class InvestmentAgent:
 
         # Prior conversation turns are static context; we rebuild the last user turn each iteration
         context_messages = list(messages[:-1])
+
+        # Inject ephemeral verifier feedback from the previous failed turn (#279).
+        # Stored in session_memory by the prior stream_response; cleared here after
+        # reading so it fires exactly once and is never persisted as a Message.
+        if conversation is not None:
+            _sm = conversation.session_memory or {}
+            _vf = _sm.get("verifier_feedback") if isinstance(_sm, dict) else None
+            if _vf:
+                context_messages.append({"role": "user", "content": _vf})
+                try:
+                    _sm_copy = dict(_sm)
+                    _sm_copy.pop("verifier_feedback", None)
+                    conversation.session_memory = _sm_copy
+                    self.db.commit()
+                except Exception:
+                    pass  # non-fatal
         # iteration 1: raw query, or the resume prompt when continuing after a
         # confirmed action (already carries the executed tool result).
         current_prompt = resume_prompt if resume_prompt else query_text
@@ -946,10 +962,12 @@ class InvestmentAgent:
                         "content": full_response_text or None,
                     }
                     return
-                # Post-turn verification (#277): reconcile the answer's numeric
-                # figures against this session's tool-call envelopes. An empty
-                # registry is a valid input — every figure is then unprovenanced.
-                # A fully-provenanced (or figure-free) turn passes unmodified.
+                # Post-turn verification (#277/#279): reconcile the answer's
+                # numeric figures against this session's tool-call envelopes.
+                # Failed verification yields a discrete verifier_disclosure
+                # event AFTER done — not inline prose — and stores feedback for
+                # injection into the next turn's context (#279).
+                vr = None
                 if full_response_text:
                     artifact = _extract_numeric_artifact(full_response_text)
                     if artifact.claims:
@@ -958,8 +976,6 @@ class InvestmentAgent:
                             session_tool_calls=session_tool_calls,
                             turn_logger=turn_log,
                         )
-                        if not vr.passed:
-                            full_response_text += f"\n\n> {vr.disclosure}"
 
                 yield {
                     "type": "done",
@@ -978,6 +994,40 @@ class InvestmentAgent:
                         "complete": usage_complete and cost_complete,
                     },
                 }
+
+                if vr is not None and not vr.passed:
+                    yield {
+                        "type": "verifier_disclosure",
+                        "checks_failed": [f.check for f in vr.failures],
+                        "disclosure": vr.disclosure,
+                        "repaired": vr.repaired,
+                    }
+                    # Persist feedback for next-turn injection (#279). Ephemeral:
+                    # read and cleared at the start of the following stream_response.
+                    if self.conversation_id and self.db:
+                        try:
+                            from app.models.conversation import Conversation
+
+                            conv = (
+                                self.db.query(Conversation)
+                                .filter(Conversation.id == self.conversation_id)
+                                .first()
+                            )
+                            if conv is not None:
+                                existing = dict(conv.session_memory or {})
+                                checks = ", ".join(f.check for f in vr.failures)
+                                detail = "; ".join(f.detail for f in vr.failures)
+                                existing["verifier_feedback"] = (
+                                    f"[VERIFIER] The previous answer was withheld. "
+                                    f"Failed checks: {checks}. "
+                                    f"Unresolved figures: {detail}. "
+                                    f"To resolve: call the appropriate market data tool "
+                                    f"and cite the tool_use_id as the source."
+                                )
+                                conv.session_memory = existing
+                                self.db.commit()
+                        except Exception:
+                            pass  # non-fatal — feedback injection is best-effort
                 turn_log.log_turn_end(response_length=len(full_response_text))
                 # Extract session memory at end of turn (F-M4). Extraction is
                 # best-effort and typed: only a ``success`` outcome with a real
