@@ -33,6 +33,8 @@ from app.lib.agent.prompts import (
     build_iteration_prompt,
 )
 from app.lib.agent.scratchpad import Scratchpad
+from app.lib.agent.claims_verifier import verify_analysis
+from app.lib.agent.numeric_claims import _extract_numeric_artifact
 from app.lib.agent.builtin_tools import build_builtin_registry, resolve_activity_text
 from app.lib.agent.tool_protocol import MutationTrigger, ToolClassification, ToolContext
 from app.lib.agent.tool_executor import execute_tool, execute_tool_batch
@@ -549,6 +551,10 @@ class InvestmentAgent:
         usage_complete = True  # False if any call lacked token telemetry
         cost_complete = True  # False if any call lacked a computable cost
 
+        # tool_use_id → raw envelope, accumulated across the turn's tool calls.
+        # The end-of-turn verifier reconciles the answer's figures against it (#277).
+        session_tool_calls: dict = {}
+
         while iteration < self.config.max_iterations:
             iteration += 1
             full_response_text = ""
@@ -940,6 +946,21 @@ class InvestmentAgent:
                         "content": full_response_text or None,
                     }
                     return
+                # Post-turn verification (#277): reconcile the answer's numeric
+                # figures against this session's tool-call envelopes. An empty
+                # registry is a valid input — every figure is then unprovenanced.
+                # A fully-provenanced (or figure-free) turn passes unmodified.
+                if full_response_text:
+                    artifact = _extract_numeric_artifact(full_response_text)
+                    if artifact.claims:
+                        vr = verify_analysis(
+                            artifact,
+                            session_tool_calls=session_tool_calls,
+                            turn_logger=turn_log,
+                        )
+                        if not vr.passed:
+                            full_response_text += f"\n\n> {vr.disclosure}"
+
                 yield {
                     "type": "done",
                     "content": full_response_text,
@@ -1464,7 +1485,16 @@ class InvestmentAgent:
 
                 # Record in scratchpad
                 scratchpad.record_tool_call(tool_name, query_arg)
-                scratchpad.add_tool_result(tool_name, tool_input, result)
+                scratchpad.add_tool_result(
+                    tool_name, tool_input, result, tool_use_id=tool_use_id
+                )
+                # Mirror the parsed envelope into the session registry the
+                # end-of-turn verifier reads (#277). Same parse as the scratchpad.
+                if tool_use_id:
+                    try:
+                        session_tool_calls[tool_use_id] = json.loads(result)
+                    except (json.JSONDecodeError, TypeError):
+                        session_tool_calls[tool_use_id] = result
 
                 # propose_action event
                 if tool_name == "propose_action":
