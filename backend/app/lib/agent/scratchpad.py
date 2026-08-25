@@ -63,8 +63,19 @@ class Scratchpad:
             }
         )
 
-    def add_tool_result(self, tool_name: str, args: dict, result: str) -> None:
-        """Record a tool result to the scratchpad."""
+    def add_tool_result(
+        self,
+        tool_name: str,
+        args: dict,
+        result: str,
+        *,
+        tool_use_id: str | None = None,
+    ) -> None:
+        """Record a tool result to the scratchpad.
+
+        ``tool_use_id`` keys the session tool-call registry the verifier reads
+        (#277); it stays ``None`` for callers that don't carry one.
+        """
         try:
             parsed = json.loads(result)
         except (json.JSONDecodeError, TypeError):
@@ -77,8 +88,24 @@ class Scratchpad:
                 "toolName": tool_name,
                 "args": args,
                 "result": parsed,
+                "tool_use_id": tool_use_id,
             }
         )
+
+    def get_session_tool_calls(self) -> dict:
+        """Return ``{tool_use_id: envelope}`` for entries that carry an id (#277).
+
+        The verifier resolves each figure's provenance against this map. Entries
+        with no ``tool_use_id`` (e.g. resume-primed or legacy) are omitted.
+        """
+        calls: dict = {}
+        for entry in self._read_entries():
+            if entry.get("type") != "tool_result":
+                continue
+            tuid = entry.get("tool_use_id")
+            if tuid:
+                calls[tuid] = entry.get("result")
+        return calls
 
     def add_thinking(self, thought: str) -> None:
         """Record a thinking step."""
@@ -294,6 +321,9 @@ class Scratchpad:
 
     def _append(self, entry: dict) -> None:
         """Append a JSON entry to the scratchpad file."""
+        # ``agent`` identifies the writer so H2 (#202) parallel agents can tag
+        # their entries without a schema migration. None for the primary agent.
+        entry.setdefault("agent", None)
         try:
             with open(self._filepath, "a") as f:
                 f.write(json.dumps(entry) + "\n")
@@ -302,9 +332,26 @@ class Scratchpad:
 
     def _read_entries(self) -> list[dict]:
         """Read all valid JSONL entries from the scratchpad file."""
+        return self._parse_jsonl(self._filepath)
+
+    @classmethod
+    def read_entries(
+        cls, conv_id: int, scratchpad_dir: Path | None = None
+    ) -> list[dict]:
+        """Read a conversation's JSONL without instantiating (no init write) (#277).
+
+        The clean read interface for external consumers (verification /
+        analytics agents) that share the conversation file but must not perturb
+        it with an ``init`` entry.
+        """
+        base = scratchpad_dir or (_NIRVANA_DIR / "scratchpad")
+        return cls._parse_jsonl(base / f"conv_{conv_id}.jsonl")
+
+    @staticmethod
+    def _parse_jsonl(filepath: Path) -> list[dict]:
         entries = []
         try:
-            with open(self._filepath) as f:
+            with open(filepath) as f:
                 for line in f:
                     line = line.strip()
                     if not line:

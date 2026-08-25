@@ -14,6 +14,7 @@ No verification logic lives here — #256 consumes these claims.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pydantic import ConfigDict
@@ -73,3 +74,42 @@ def recalled_claim(*, value: float, unit: str) -> NumericClaim:
     ``source`` is ``None`` (never a fabricated id); #256 blocks on it later.
     """
     return NumericClaim(value=value, unit=unit, as_of=None, source=None)
+
+
+# Figure patterns → (regex, unit). Anchored on the marker ($, %, x) so a bare
+# integer year or count is never picked up as a figure. Each carries source=None
+# so the verifier's provenance check flags it against the session tool calls.
+_FIGURE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\$(\d+(?:\.\d+)?)"), "usd"),
+    (re.compile(r"(\d+(?:\.\d+)?)%"), "percent"),
+    (re.compile(r"(\d+(?:\.\d+)?)x\b"), "ratio"),
+]
+
+# Non-figure numeric contexts to drop: fiscal-year labels, version strings, page
+# references. Matched over the raw text; any span they cover is masked out before
+# figure scanning so e.g. ``FY2024`` never yields a 2024 figure.
+_MASKS: list[re.Pattern[str]] = [
+    re.compile(r"\bFY\s*\d{4}\b", re.IGNORECASE),
+    re.compile(r"\bv\d+(?:\.\d+)+\b", re.IGNORECASE),
+    re.compile(r"\bpage\s+\d+\b", re.IGNORECASE),
+]
+
+
+def _extract_numeric_artifact(text: str) -> NumericArtifact:
+    """Regex-scan answer prose into a :class:`NumericArtifact` (#277).
+
+    Conservative: only marked figures ($, %, x) become claims — a bare integer
+    (year, page, count) is left alone. Version/fiscal/page contexts are masked
+    first so their digits never surface. Every claim gets ``source=None`` so the
+    verifier's provenance check reconciles it against the session tool calls.
+    """
+    masked = text
+    for mask in _MASKS:
+        masked = mask.sub(lambda m: " " * len(m.group(0)), masked)
+
+    claims: list[NumericClaim] = []
+    for pattern, unit in _FIGURE_PATTERNS:
+        for m in pattern.finditer(masked):
+            claims.append(recalled_claim(value=float(m.group(1)), unit=unit))
+
+    return NumericArtifact(prose=text, claims=claims)
