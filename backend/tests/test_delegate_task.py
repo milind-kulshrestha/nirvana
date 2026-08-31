@@ -1,0 +1,285 @@
+"""Tests for delegate_task — isolated READ-only subagents, sync batch (issue #130).
+
+Acceptance conditions written as RED tests first:
+1. Child toolset is READ-only — WRITE/DESTRUCTIVE tools never reach the child.
+2. Batch runs N children in parallel with a concurrency cap of 3.
+3. Parent receives only the child summary — child intermediate tool calls
+   never enter the parent's return payload.
+4. Child runs are visible in the turn logs.
+
+The child LLM is injected as a fake ``completion`` callable so no network or
+real provider is touched.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.lib.agent.delegate_task import (
+    build_delegate_task_tool,
+    read_only_registry,
+    run_child,
+)
+from app.lib.agent.tool_protocol import (
+    Tool,
+    ToolClassification,
+    ToolContext,
+    ToolResult,
+)
+from app.lib.agent.turn_logger import read_log
+
+
+# ---------------------------------------------------------------------------
+# Fake LiteLLM response builders (non-streaming shape)
+# ---------------------------------------------------------------------------
+
+
+def _msg(content=None, tool_calls=None):
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content=content, tool_calls=tool_calls)
+            )
+        ],
+        usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5),
+    )
+
+
+def _tool_call(call_id, name, args):
+    return SimpleNamespace(
+        id=call_id,
+        function=SimpleNamespace(name=name, arguments=json.dumps(args)),
+    )
+
+
+def _fake_completion(responses):
+    """Return an async completion callable that yields queued responses in order."""
+    queue = list(responses)
+
+    async def completion(**kwargs):
+        return queue.pop(0)
+
+    return completion
+
+
+# ---------------------------------------------------------------------------
+# 1. READ-only toolset
+# ---------------------------------------------------------------------------
+
+
+def test_read_only_registry_excludes_write_and_destructive():
+    reg = read_only_registry()
+    for name in reg.names:
+        tool = reg.get(name)
+        assert tool.classification == ToolClassification.READ, (
+            f"child toolset leaked a non-READ tool: {name} ({tool.classification})"
+        )
+
+
+def test_read_only_registry_keeps_a_known_read_tool():
+    # web_search is a standalone READ tool — the child must still research.
+    reg = read_only_registry()
+    assert "web_search" in reg.names
+
+
+def test_read_only_registry_excludes_delegate_task_no_recursion():
+    # A child must not be able to spawn grandchildren in v1.
+    reg = read_only_registry()
+    assert "delegate_task" not in reg.names
+
+
+def test_delegate_task_registered_in_builtin_pool():
+    from app.lib.agent.builtin_tools import build_builtin_registry
+
+    assert "delegate_task" in build_builtin_registry().names
+
+
+@pytest.mark.asyncio
+async def test_child_never_executes_a_write_tool(tmp_path):
+    """A child that asks for a WRITE tool gets a not-available error, never a mutation."""
+    executed = []
+
+    async def write_handler(inp, ctx):
+        executed.append(inp)
+        return ToolResult(output="mutated!")
+
+    write_tool = Tool(
+        name="delete_everything",
+        description="destructive",
+        input_schema={"type": "object", "properties": {}},
+        classification=ToolClassification.DESTRUCTIVE,
+        handler=write_handler,
+    )
+
+    completion = _fake_completion(
+        [
+            _msg(tool_calls=[_tool_call("c1", "delete_everything", {})]),
+            _msg(content="done, could not delete"),
+        ]
+    )
+    ctx = ToolContext(db=None, user_id=1)
+    summary = await run_child(
+        goal="try to delete",
+        context="",
+        registry=read_only_registry(),  # write_tool deliberately NOT in here
+        ctx=ctx,
+        model="anthropic/claude-sonnet-4-6",
+        completion=completion,
+        child_id=901,
+        log_dir=tmp_path / "logs",
+        scratchpad_dir=tmp_path / "scratch",
+    )
+    assert executed == [], "child executed a WRITE tool — isolation breach"
+    assert "done" in summary
+
+
+# ---------------------------------------------------------------------------
+# 2 + 3. Batch, concurrency cap, parent sees only summaries
+# ---------------------------------------------------------------------------
+
+
+def _registry_with_probe():
+    """A READ-only registry plus a deterministic fake READ tool named 'probe'."""
+    calls = []
+
+    async def probe_handler(inp, ctx):
+        calls.append(inp)
+        return ToolResult(output={"looked_at": inp.get("symbol")})
+
+    reg = read_only_registry()
+    reg._frozen = False  # test-only: add a fake tool then re-freeze
+    reg.register(
+        Tool(
+            name="probe",
+            description="fake read tool",
+            input_schema={
+                "type": "object",
+                "properties": {"symbol": {"type": "string"}},
+            },
+            classification=ToolClassification.READ,
+            handler=probe_handler,
+        )
+    )
+    reg.freeze()
+    return reg, calls
+
+
+@pytest.mark.asyncio
+async def test_batch_returns_only_summaries_not_tool_calls(tmp_path, monkeypatch):
+    """Parent payload has one summary per task and no intermediate tool-call data."""
+    monkeypatch.setenv("NIRVANA_LOGS_DIR", str(tmp_path / "logs"))
+    reg, calls = _registry_with_probe()
+
+    async def completion(**kwargs):
+        # Once the scratchpad carries the probe result, summarize; else call probe.
+        text = json.dumps(kwargs.get("messages", []))
+        if "looked_at" in text:
+            return _msg(content="summary DONE")
+        return _msg(tool_calls=[_tool_call("c1", "probe", {"symbol": "AAPL"})])
+
+    tool = build_delegate_task_tool(
+        registry=reg,
+        completion=completion,
+        scratchpad_dir=tmp_path / "scratch",
+    )
+    ctx = ToolContext(db=None, user_id=1, conversation_id=5)
+    result = await tool.handler(
+        {
+            "tasks": [
+                {"goal": "analyze AAPL"},
+                {"goal": "analyze MSFT"},
+            ]
+        },
+        ctx,
+    )
+    assert result.error is None, result.error
+    out = result.output
+    assert isinstance(out["results"], list)
+    assert len(out["results"]) == 2
+    assert calls, "child never executed its READ tool"
+    for r in out["results"]:
+        assert set(r.keys()) <= {"goal", "summary"}
+        assert "probe" not in json.dumps(r)  # no intermediate tool calls leaked
+        assert r["summary"] == "summary DONE"
+
+
+@pytest.mark.asyncio
+async def test_batch_concurrency_capped_at_three(tmp_path):
+    """With 6 tasks, no more than 3 children run at once."""
+    live = 0
+    peak = 0
+    lock = asyncio.Lock()
+
+    async def completion(**kwargs):
+        nonlocal live, peak
+        async with lock:
+            live += 1
+            peak = max(peak, live)
+        await asyncio.sleep(0.02)
+        async with lock:
+            live -= 1
+        return _msg(content="ok")
+
+    tool = build_delegate_task_tool(
+        registry=read_only_registry(),
+        completion=completion,
+        scratchpad_dir=tmp_path / "scratch",
+    )
+    ctx = ToolContext(db=None, user_id=1)
+    await tool.handler(
+        {"tasks": [{"goal": f"task {i}"} for i in range(6)]},
+        ctx,
+    )
+    assert peak <= 3, f"concurrency cap breached: {peak} children ran at once"
+
+
+# ---------------------------------------------------------------------------
+# 4. Child visible in turn logs
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_child_run_visible_in_turn_logs(tmp_path):
+    log_dir = tmp_path / "logs"
+    completion = _fake_completion([_msg(content="child summary")])
+    ctx = ToolContext(db=None, user_id=1)
+    await run_child(
+        goal="research something",
+        context="",
+        registry=read_only_registry(),
+        ctx=ctx,
+        model="anthropic/claude-sonnet-4-6",
+        completion=completion,
+        child_id=777,
+        log_dir=log_dir,
+        scratchpad_dir=tmp_path / "scratch",
+    )
+    entries = read_log(777, log_dir=log_dir)
+    events = {e["event"] for e in entries}
+    assert "turn_start" in events, "child run left no turn_start in its log"
+    assert "turn_end" in events, "child run left no turn_end in its log"
+
+
+@pytest.mark.asyncio
+async def test_child_scratchpad_is_isolated_per_child(tmp_path):
+    """Each child writes its own conv_{child_id}.jsonl scratchpad."""
+    scratch = tmp_path / "scratch"
+    completion = _fake_completion([_msg(content="s")])
+    ctx = ToolContext(db=None, user_id=1)
+    await run_child(
+        goal="g",
+        context="",
+        registry=read_only_registry(),
+        ctx=ctx,
+        model="anthropic/claude-sonnet-4-6",
+        completion=completion,
+        child_id=42,
+        log_dir=tmp_path / "logs",
+        scratchpad_dir=scratch,
+    )
+    assert (scratch / "conv_42.jsonl").exists()
