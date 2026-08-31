@@ -184,6 +184,17 @@ class SignalHistoryResult(StrictResultModel):
     signals: list[SignalResult]
 
 
+class ConversationSearchResult(StrictResultModel):
+    """search_conversations output — one of matches / conversations / messages,
+    depending on the mode (search / browse / scroll). All optional so a single
+    model covers every mode without a discriminated union."""
+
+    matches: list[dict] | None = None
+    conversations: list[dict] | None = None
+    messages: list[dict] | None = None
+    conversation_id: int | None = None
+
+
 class RejectedSignalResult(StrictResultModel):
     subject: str | None
     reason: str
@@ -385,6 +396,7 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "get_news_items": NewsItemsResult,
     "get_signal_history": SignalHistoryResult,
     "record_signals": RecordSignalsResult,
+    "search_conversations": ConversationSearchResult,
     "watchlist": WatchlistResult,
     "stocks": StocksResult,
     "workspace": WorkspaceResult,

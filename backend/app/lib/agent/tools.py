@@ -608,6 +608,43 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "search_conversations",
+        "description": (
+            "Recall past conversations across sessions — a grep over your own "
+            "chat history, no LLM call. With `query`, returns flat matches "
+            "(conversation id, message id, one-line snippet), newest first; page "
+            "with `limit`/`offset`. With no `query`, browses recent "
+            "conversations. With `around_message_id`, scrolls the surrounding "
+            "messages of a match so you can read it in context. Use it to answer "
+            "'what did I say about X before?' or 'what was my thesis in May?'."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Full-text search terms. Omit to browse recent conversations.",
+                },
+                "around_message_id": {
+                    "type": "integer",
+                    "description": "Scroll mode: return the messages surrounding this message id.",
+                },
+                "window": {
+                    "type": "integer",
+                    "description": "Scroll mode: messages to include on each side (default 3).",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Max results per page (default 20, max 100).",
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "Result offset for paging (default 0).",
+                },
+            },
+        },
+    },
+    {
         "name": "get_signal_history",
         "description": (
             "Get past briefing signals for a subject (symbol or theme) so the "

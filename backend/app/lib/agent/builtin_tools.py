@@ -30,6 +30,7 @@ from app.models.pending_action import PendingAction
 from app.models.memory_fact import MemoryFact
 from app.lib import market_data, prediction_markets
 from app.lib.portfolio_match import resolve_accounts
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -1369,6 +1370,163 @@ async def handle_get_signal_history(input: dict, ctx: ToolContext) -> ToolResult
     )
 
 
+def _snippet(content: str, width: int = 160) -> str:
+    """One-line snippet: collapse whitespace, truncate to `width` chars."""
+    flat = " ".join((content or "").split())
+    return flat if len(flat) <= width else flat[: width - 1] + "…"
+
+
+async def handle_search_conversations(input: dict, ctx: ToolContext) -> ToolResult:
+    """Cross-session recall over past conversations (issue #127).
+
+    A lean grep primitive, agent-driven, zero LLM cost. Three modes:
+    - ``around_message_id`` set -> scroll: a context window around that message.
+    - ``query`` set -> search: flat matches (conversation id, message id, snippet).
+    - neither -> browse: recent conversations, newest first.
+
+    Dual-mode: SQLite uses the FTS5 ``messages_fts`` index; Postgres falls back
+    to an ILIKE scan over the live messages table.
+    """
+    from sqlalchemy import func, text
+
+    from app.models.conversation import Conversation
+    from app.models.message import Message
+
+    limit = max(1, min(int(input.get("limit") or 20), 100))
+    offset = max(0, int(input.get("offset") or 0))
+
+    # --- scroll mode ---------------------------------------------------------
+    if input.get("around_message_id") is not None:
+        anchor = (
+            ctx.db.query(Message)
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .filter(Message.id == input["around_message_id"])
+            .filter(Conversation.user_id == ctx.user_id)
+            .first()
+        )
+        if anchor is None:
+            return ToolResult(
+                error=f"Message {input['around_message_id']} not found",
+                error_code="message_not_found",
+            )
+        window = max(1, min(int(input.get("window") or 3), 25))
+        rows = (
+            ctx.db.query(Message)
+            .filter(Message.conversation_id == anchor.conversation_id)
+            .order_by(Message.created_at, Message.id)
+            .all()
+        )
+        idx = next(i for i, r in enumerate(rows) if r.id == anchor.id)
+        around = rows[max(0, idx - window) : idx + window + 1]
+        return ToolResult(
+            output={
+                "conversation_id": anchor.conversation_id,
+                "messages": [
+                    {"id": r.id, "role": r.role, "content": r.content} for r in around
+                ],
+            }
+        )
+
+    # --- browse mode ---------------------------------------------------------
+    query = (input.get("query") or "").strip()
+    if not query:
+        rows = (
+            ctx.db.query(
+                Conversation.id,
+                Conversation.title,
+                Conversation.updated_at,
+                func.count(Message.id).label("message_count"),
+            )
+            .outerjoin(Message, Message.conversation_id == Conversation.id)
+            .filter(Conversation.user_id == ctx.user_id)
+            .group_by(Conversation.id)
+            .order_by(Conversation.updated_at.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        return ToolResult(
+            output={
+                "conversations": [
+                    {
+                        "id": r.id,
+                        "title": r.title,
+                        "updated_at": r.updated_at.isoformat()
+                        if r.updated_at
+                        else None,
+                        "message_count": r.message_count,
+                    }
+                    for r in rows
+                ]
+            }
+        )
+
+    # --- search mode ---------------------------------------------------------
+    if settings.is_sqlite:
+        # FTS5 MATCH, joined back to messages/conversations for the snippet and
+        # ownership filter. Wrap the query as a phrase so user input can't be
+        # read as FTS operator syntax.
+        try:
+            fts_rows = ctx.db.execute(
+                text(
+                    "SELECT m.id AS mid, m.conversation_id AS cid, m.role AS role, "
+                    "m.content AS content, c.title AS title "
+                    "FROM messages_fts f "
+                    "JOIN messages m ON m.id = f.rowid "
+                    "JOIN conversations c ON c.id = m.conversation_id "
+                    "WHERE f.content MATCH :q AND c.user_id = :uid "
+                    "ORDER BY m.id DESC LIMIT :lim OFFSET :off"
+                ),
+                {
+                    "q": f'"{query}"',
+                    "uid": ctx.user_id,
+                    "lim": limit,
+                    "off": offset,
+                },
+            ).all()
+        except Exception as exc:  # FTS table absent / corrupt -> error state
+            logger.warning("search_conversations FTS query failed: %s", exc)
+            return ToolResult(
+                error="Conversation search index is unavailable",
+                error_code="fts_unavailable",
+            )
+        matches = [
+            {
+                "conversation_id": r.cid,
+                "message_id": r.mid,
+                "role": r.role,
+                "snippet": _snippet(r.content),
+                "conversation_title": r.title,
+            }
+            for r in fts_rows
+        ]
+    else:
+        # ponytail: Postgres ILIKE scan, contract-sanctioned fallback. Swap for
+        # a tsvector GIN index if search volume ever makes this scan hurt.
+        rows = (
+            ctx.db.query(Message, Conversation.title)
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .filter(Conversation.user_id == ctx.user_id)
+            .filter(Message.content.ilike(f"%{query}%"))
+            .order_by(Message.id.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        matches = [
+            {
+                "conversation_id": m.conversation_id,
+                "message_id": m.id,
+                "role": m.role,
+                "snippet": _snippet(m.content),
+                "conversation_title": title,
+            }
+            for m, title in rows
+        ]
+
+    return ToolResult(output={"matches": matches})
+
+
 def _validate_signal(sig: dict) -> str | None:
     """Mechanical CHECK backstop — reject vague items. Returns a reason or None."""
     evidence = (sig.get("evidence") or "").strip()
@@ -1757,6 +1915,13 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.READ,
             "Signal History",
             None,
+        ),
+        (
+            "search_conversations",
+            handle_search_conversations,
+            ToolClassification.READ,
+            "Search Conversations",
+            "Recalling past conversations",
         ),
         (
             "record_signals",
