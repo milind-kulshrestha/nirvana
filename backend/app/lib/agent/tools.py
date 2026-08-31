@@ -322,6 +322,53 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "remember_fact",
+        "description": (
+            "Deliberately save a durable fact the user stated about themselves "
+            "(a preference, holding, strategy, or risk tolerance) so it persists "
+            "across conversations. Use when the user says things like 'remember "
+            "I never buy airlines'. A near-duplicate of an existing fact updates "
+            "that fact in place instead of adding a second copy."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string",
+                    "description": "The fact to remember, in plain language.",
+                },
+                "fact_type": {
+                    "type": "string",
+                    "enum": [
+                        "preference",
+                        "portfolio",
+                        "strategy",
+                        "risk_tolerance",
+                    ],
+                    "description": "Category of the fact.",
+                },
+            },
+            "required": ["content", "fact_type"],
+        },
+    },
+    {
+        "name": "forget_fact",
+        "description": (
+            "Permanently delete a remembered fact by its id (get the id from "
+            "get_user_memory). Use to remove a stale or wrong fact."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "fact_id": {
+                    "type": "integer",
+                    "description": "Id of the fact to forget.",
+                },
+            },
+            "required": ["fact_id"],
+        },
+    },
+    {
         "name": "create_monitor",
         "description": "Create a background price monitor/alert for a symbol",
         "input_schema": {

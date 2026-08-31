@@ -51,6 +51,20 @@ class MemoryFactsResult(RootModel[list[MemoryFactResult]]):
     pass
 
 
+class RememberFactResult(StrictResultModel):
+    fact_id: int
+    content: str
+    fact_type: str
+    # True when a near-duplicate was updated in place instead of a new row
+    # being appended (issue #128).
+    updated: bool
+
+
+class ForgetFactResult(StrictResultModel):
+    fact_id: int
+    forgotten: bool
+
+
 class PendingActionResult(StrictResultModel):
     pending_action_id: int
     requires_confirmation: bool
@@ -353,6 +367,8 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "get_prediction_market": MarketEnvelopeResult,
     "scan_prediction_arbitrage": ArbitrageScanResult,
     "get_user_memory": MemoryFactsResult,
+    "remember_fact": RememberFactResult,
+    "forget_fact": ForgetFactResult,
     "skill": StringResult,
     "heartbeat": StringResult,
     "propose_action": PendingActionResult,

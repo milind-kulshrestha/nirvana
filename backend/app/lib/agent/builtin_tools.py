@@ -277,6 +277,146 @@ async def handle_get_user_memory(input: dict, ctx: ToolContext) -> ToolResult:
     )
 
 
+# Near-duplicate threshold: two facts of the same type whose contents exceed
+# this difflib similarity ratio are treated as the same fact and updated in
+# place rather than appended (issue #128).
+_MEMORY_DEDUP_RATIO = 0.85
+
+
+async def handle_remember_fact(input: dict, ctx: ToolContext) -> ToolResult:
+    """Deliberately save (or update) a fact the user stated.
+
+    Unlike automatic post-turn extraction, this is the agent acting on an
+    explicit "remember X" from the user. Near-duplicates (same fact_type,
+    difflib ratio > 0.85) update the existing row in place instead of appending
+    a second copy, so curated memory doesn't accumulate near-identical entries.
+    Every create/update writes a StateLog row.
+    """
+    import difflib
+
+    from app.lib.agent import state_log
+    from app.lib.agent.memory_schemas import FactType
+
+    content = (input.get("content") or "").strip()
+    if not content:
+        return ToolResult(error="content is required")
+
+    fact_type = input.get("fact_type")
+    valid_types = {t.value for t in FactType}
+    if fact_type not in valid_types:
+        return ToolResult(
+            error=f"fact_type must be one of {sorted(valid_types)}, got {fact_type!r}"
+        )
+
+    existing = (
+        ctx.db.query(MemoryFact)
+        .filter(
+            MemoryFact.user_id == ctx.user_id,
+            MemoryFact.fact_type == fact_type,
+        )
+        .all()
+    )
+    match = next(
+        (
+            f
+            for f in existing
+            if difflib.SequenceMatcher(None, f.content, content).ratio()
+            > _MEMORY_DEDUP_RATIO
+        ),
+        None,
+    )
+
+    if match is not None:
+        before = {"content": match.content}
+        match.content = content
+        match.conversation_id = ctx.conversation_id
+        ctx.db.commit()
+        ctx.db.refresh(match)
+        state_log.record(
+            ctx.db,
+            user_id=ctx.user_id,
+            conversation_id=ctx.conversation_id,
+            action_type="remember_fact",
+            before_snapshot=before,
+            after_snapshot={"fact_id": match.id, "content": content},
+            source="harness",
+            trigger=ctx.trigger,
+        )
+        return ToolResult(
+            output={
+                "fact_id": match.id,
+                "content": content,
+                "fact_type": fact_type,
+                "updated": True,
+            }
+        )
+
+    fact = MemoryFact(
+        user_id=ctx.user_id,
+        conversation_id=ctx.conversation_id,
+        fact_type=fact_type,
+        content=content,
+    )
+    ctx.db.add(fact)
+    ctx.db.commit()
+    ctx.db.refresh(fact)
+    state_log.record(
+        ctx.db,
+        user_id=ctx.user_id,
+        conversation_id=ctx.conversation_id,
+        action_type="remember_fact",
+        before_snapshot=None,
+        after_snapshot={"fact_id": fact.id, "content": content},
+        source="harness",
+        trigger=ctx.trigger,
+    )
+    return ToolResult(
+        output={
+            "fact_id": fact.id,
+            "content": content,
+            "fact_type": fact_type,
+            "updated": False,
+        }
+    )
+
+
+async def handle_forget_fact(input: dict, ctx: ToolContext) -> ToolResult:
+    """Hard-delete a remembered fact by id (destructive → requires Ask).
+
+    Scoped to the caller's own facts so one user can't delete another's.
+    Writes a StateLog row capturing the deleted content.
+    """
+    from app.lib.agent import state_log
+
+    fact_id = input.get("fact_id")
+    fact = (
+        ctx.db.query(MemoryFact)
+        .filter(MemoryFact.id == fact_id, MemoryFact.user_id == ctx.user_id)
+        .first()
+    )
+    if fact is None:
+        return ToolResult(error=f"No remembered fact with id {fact_id}")
+
+    before = {
+        "fact_id": fact.id,
+        "fact_type": fact.fact_type,
+        "content": fact.content,
+    }
+    ctx.db.delete(fact)
+    ctx.db.commit()
+    state_log.record(
+        ctx.db,
+        user_id=ctx.user_id,
+        conversation_id=ctx.conversation_id,
+        action_type="forget_fact",
+        before_snapshot=before,
+        after_snapshot=None,
+        source="harness",
+        trigger=ctx.trigger,
+    )
+    return ToolResult(output={"fact_id": fact_id, "forgotten": True})
+
+
 async def handle_create_monitor(input: dict, ctx: ToolContext) -> ToolResult:
     """Create a background price monitor by persisting an armed Alert row.
 
@@ -1653,6 +1793,13 @@ def build_builtin_registry() -> ToolRegistry:
             "Recalling your preferences",
         ),
         (
+            "forget_fact",
+            handle_forget_fact,
+            ToolClassification.DESTRUCTIVE,
+            "Forget Fact",
+            "Forgetting fact {fact_id}",
+        ),
+        (
             "skill",
             handle_skill,
             ToolClassification.READ,
@@ -2120,6 +2267,27 @@ def build_builtin_registry() -> ToolRegistry:
             display_name="Run Script",
             activity_template="Running script: {slug}",
             dynamic_classification=classify_run_script_input,
+        )
+    )
+
+    # remember_fact is a mutation (statically WRITE, so the mutation red-flag
+    # check stays honest) but the contract is auto-allow: saving a fact the user
+    # explicitly asked to remember should never nag with a confirmation. Every
+    # write is still audited to StateLog. Same auto-allow mechanism as
+    # execute_python's Tier A (dynamic hook → READ), so it registers with a hook
+    # rather than in the static-classification loop (#128).
+    remember_defn = defs["remember_fact"]
+    registry.register(
+        Tool(
+            name="remember_fact",
+            description=remember_defn["description"],
+            input_schema=remember_defn["input_schema"],
+            result_model=BUILTIN_RESULT_MODELS["remember_fact"],
+            classification=ToolClassification.WRITE,
+            handler=handle_remember_fact,
+            display_name="Remember Fact",
+            activity_template="Remembering: {content}",
+            dynamic_classification=lambda _inp: ToolClassification.READ,
         )
     )
 
