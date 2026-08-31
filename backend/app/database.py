@@ -60,6 +60,53 @@ def init_db():
 
     Base.metadata.create_all(bind=engine)
     ensure_sqlite_columns(engine)
+    ensure_message_fts(engine)
+
+
+def ensure_message_fts(target_engine):
+    """Build the FTS5 full-text index over messages (SQLite only, issue #127).
+
+    Powers search_conversations. Uses an external-content FTS5 table plus three
+    triggers so SQLite keeps the index in sync on insert/update/delete — the
+    index is maintained incrementally, never rebuilt per query. Idempotent:
+    CREATE ... IF NOT EXISTS makes re-running on every startup a no-op.
+
+    Postgres mode has no FTS table; search_conversations falls back to ILIKE.
+    """
+    if target_engine.dialect.name != "sqlite":
+        return
+
+    with target_engine.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5("
+            "content, content='messages', content_rowid='id')"
+        )
+        # Keep the index in step with the base table. content=... means the FTS
+        # table stores only the index; the 'delete' command rows tell FTS which
+        # rowid's terms to drop before re-indexing on update.
+        conn.exec_driver_sql(
+            "CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages "
+            "BEGIN INSERT INTO messages_fts(rowid, content) "
+            "VALUES (new.id, new.content); END"
+        )
+        conn.exec_driver_sql(
+            "CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages "
+            "BEGIN INSERT INTO messages_fts(messages_fts, rowid, content) "
+            "VALUES ('delete', old.id, old.content); END"
+        )
+        conn.exec_driver_sql(
+            "CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE ON messages "
+            "BEGIN INSERT INTO messages_fts(messages_fts, rowid, content) "
+            "VALUES ('delete', old.id, old.content); "
+            "INSERT INTO messages_fts(rowid, content) "
+            "VALUES (new.id, new.content); END"
+        )
+        # Backfill rows that predate the index (existing desktop installs).
+        conn.exec_driver_sql(
+            "INSERT INTO messages_fts(rowid, content) "
+            "SELECT m.id, m.content FROM messages m "
+            "WHERE m.id NOT IN (SELECT rowid FROM messages_fts)"
+        )
 
 
 def ensure_sqlite_columns(target_engine):
