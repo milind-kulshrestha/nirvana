@@ -348,6 +348,21 @@ class UndoResult(StrictResultModel):
     resources: list[str]
 
 
+class DelegatedTaskResult(StrictResultModel):
+    """One child's contribution to the parent: only its goal and summary.
+
+    The child's intermediate tool calls never appear here — that isolation is
+    the whole point of delegation (issue #130).
+    """
+
+    goal: str
+    summary: str
+
+
+class DelegateTaskResult(StrictResultModel):
+    results: list[DelegatedTaskResult]
+
+
 BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "search_prediction_markets": MarketEnvelopeResult,
     "get_prediction_market": MarketEnvelopeResult,
@@ -375,4 +390,5 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "workspace": WorkspaceResult,
     "execute_python": PythonExecutionResult,
     "run_script": ScriptExecutionResult,
+    "delegate_task": DelegateTaskResult,
 }

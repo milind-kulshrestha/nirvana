@@ -2123,4 +2123,11 @@ def build_builtin_registry() -> ToolRegistry:
         )
     )
 
+    # delegate_task fans research out to isolated read-only subagents (#130). It
+    # resolves its own child pool + LLM lazily at call time, so it needs no
+    # injected deps here.
+    from app.lib.agent.delegate_task import build_delegate_task_tool
+
+    registry.register(build_delegate_task_tool())
+
     return registry
