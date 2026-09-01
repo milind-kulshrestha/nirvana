@@ -198,6 +198,17 @@ class SignalHistoryResult(StrictResultModel):
     signals: list[SignalResult]
 
 
+class ConversationSearchResult(StrictResultModel):
+    """search_conversations output — one of matches / conversations / messages,
+    depending on the mode (search / browse / scroll). All optional so a single
+    model covers every mode without a discriminated union."""
+
+    matches: list[dict] | None = None
+    conversations: list[dict] | None = None
+    messages: list[dict] | None = None
+    conversation_id: int | None = None
+
+
 class RejectedSignalResult(StrictResultModel):
     subject: str | None
     reason: str
@@ -362,6 +373,21 @@ class UndoResult(StrictResultModel):
     resources: list[str]
 
 
+class DelegatedTaskResult(StrictResultModel):
+    """One child's contribution to the parent: only its goal and summary.
+
+    The child's intermediate tool calls never appear here — that isolation is
+    the whole point of delegation (issue #130).
+    """
+
+    goal: str
+    summary: str
+
+
+class DelegateTaskResult(StrictResultModel):
+    results: list[DelegatedTaskResult]
+
+
 BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "search_prediction_markets": MarketEnvelopeResult,
     "get_prediction_market": MarketEnvelopeResult,
@@ -386,9 +412,11 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "get_news_items": NewsItemsResult,
     "get_signal_history": SignalHistoryResult,
     "record_signals": RecordSignalsResult,
+    "search_conversations": ConversationSearchResult,
     "watchlist": WatchlistResult,
     "stocks": StocksResult,
     "workspace": WorkspaceResult,
     "execute_python": PythonExecutionResult,
     "run_script": ScriptExecutionResult,
+    "delegate_task": DelegateTaskResult,
 }

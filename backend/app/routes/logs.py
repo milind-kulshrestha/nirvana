@@ -3,15 +3,18 @@
 URL surface::
 
     GET /api/logs                         list conversations with log files
+    GET /api/logs/insights                aggregate token/cost/tool analytics
     GET /api/logs/{conversation_id}       return parsed JSONL events
 """
+
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.lib.agent.turn_logger import list_logged_conversations, read_log
+from app.lib.agent.usage_insights import compute_usage_insights
 from app.models.conversation import Conversation
 from app.models.user import User
 from app.routes.auth import get_current_user
@@ -49,6 +52,18 @@ async def list_logs(
         log["title"] = title_map.get(cid, f"Conversation {cid}")
 
     return logs
+
+
+@router.get("/insights")
+async def get_usage_insights(
+    days: int = Query(30, ge=1, le=365),
+    current_user: User = Depends(get_current_user),
+):
+    """Aggregate token/cost/tool-usage analytics over the last ``days`` days.
+
+    Reads the local turn logs only (no DB), so it works in both run modes.
+    """
+    return compute_usage_insights(days=days)
 
 
 @router.get("/{conversation_id}")

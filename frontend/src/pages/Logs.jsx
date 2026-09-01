@@ -3,6 +3,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import useLogStore from '../stores/logStore';
 import ConversationLogList from '../components/log-inspector/ConversationLogList';
 import LogTimeline from '../components/log-inspector/LogTimeline';
+import UsageInsights from '../components/log-inspector/UsageInsights';
 
 export default function Logs() {
   const fetchConversations = useLogStore((s) => s.fetchConversations);
@@ -21,6 +22,7 @@ export default function Logs() {
         <div className="flex items-center justify-between h-14 px-4 border-b border-border shrink-0">
           <h1 className="text-sm font-semibold text-foreground">Agent Logs</h1>
         </div>
+        <UsageInsights />
         <div className="flex-1 overflow-hidden pt-2">
           <ConversationLogList />
         </div>

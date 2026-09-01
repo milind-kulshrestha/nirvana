@@ -16,6 +16,13 @@ The agent system coordinates specialized roles for investment research, market m
 - Sub-agents receive **scoped tool pools**, **budget limits**, and **instruction layers**.
 - Context sharing is deliberate: summaries and artifacts, not raw data dumps.
 - State mutations route through pending approval flows.
+- Concrete surface: the `delegate_task` tool (`app/lib/agent/delegate_task.py`,
+  #130) fans research out to isolated **read-only** subagents — each with its
+  own scratchpad (`conv_{child_id}.jsonl`) and TurnLogger. Batch mode runs
+  children in parallel behind a concurrency cap of 3; the parent receives only
+  each child's summary. v1 is sync-batch only (no background re-entry) and
+  children cannot spawn grandchildren (`delegate_task` is excluded from the
+  child pool).
 
 ### Instruction Layers
 - **System instructions**: compliance, safety, and governance.
