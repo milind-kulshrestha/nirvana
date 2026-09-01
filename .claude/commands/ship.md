@@ -28,6 +28,9 @@ or proceed" — then continue (soft gate, same as the others).
 - Verify no .env or secret files are staged.
 - Confirm the diff is scoped to the linked issue — flag any unrelated "while I
   was here" changes.
+- **Doc-impact gate.** The PR body must carry a `Doc impact:` line — either the
+  affected docs updated in this same diff, or `Doc impact: none — <why>`. If it
+  is missing, STOP: update the docs or add the line before proceeding.
 
 !`git diff --cached --name-only`
 
@@ -54,6 +57,8 @@ Format the output as:
 
 ## Risk Assessment
 (What could break, migration steps if any)
+
+Doc impact: (docs updated in this diff, or `none — <why>`)
 ```
 
 End the PR body with `Closes #<issue>` (from Step 0) so the merge closes the
@@ -72,6 +77,7 @@ record rather than re-deriving; only re-check from scratch if it's absent.
 - [ ] PR description is clear
 - [ ] Changes are focused (single responsibility)
 - [ ] PR closes its linked issue (`Closes #N`)
+- [ ] PR body has a `Doc impact:` line (docs updated, or `none — <why>`)
 
 ## Step 6 — Update flow state
 If `.nirvana-flow.json` exists, set `stage:"ship"` and `next` to the literal
