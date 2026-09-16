@@ -53,8 +53,8 @@ from app.lib.agent.tool_adapter import (
 from app.lib.agent.models import (
     DEFAULT_MODEL,
     MEMORY_EXTRACTION_MODEL,
-    MODEL_IDS,
-    MODEL_REGISTRY,
+    get_model_ids,
+    get_model_registry,
 )
 from app.lib.agent.skills import SkillManager
 from app.lib.agent.turn_logger import TurnLogger
@@ -261,7 +261,7 @@ def resolve_model(conversation) -> str:
     from app.lib.files.base import SlugError
 
     candidate = getattr(conversation, "model", None) if conversation else None
-    if candidate and candidate in MODEL_IDS:
+    if candidate and candidate in get_model_ids():
         return candidate
 
     agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
@@ -270,7 +270,7 @@ def resolve_model(conversation) -> str:
             agent = files_agents.get_agent(agent_slug)
         except SlugError:
             agent = None
-        if agent and agent.model and agent.model in MODEL_IDS:
+        if agent and agent.model and agent.model in get_model_ids():
             return agent.model
 
     return DEFAULT_MODEL
@@ -278,17 +278,18 @@ def resolve_model(conversation) -> str:
 
 def _get_api_key_for_model(model_id: str) -> str | None:
     """Get the API key for the given model from config/env."""
-    for entry in MODEL_REGISTRY:
+    from app.lib.config_manager import config_manager
+
+    for entry in get_model_registry():
         if entry["id"] == model_id:
-            config_key = entry["config_key"]
-            if config_key == "anthropic_api_key":
-                return settings.ANTHROPIC_API_KEY or None
-            elif config_key == "openai_api_key":
-                return settings.OPENAI_API_KEY or None
-            elif config_key == "google_api_key":
-                return settings.GOOGLE_API_KEY or None
-            elif config_key == "groq_api_key":
-                return settings.GROQ_API_KEY or None
+            return config_manager.get(entry["config_key"]) or None
+    return None
+
+
+def _get_base_url_for_model(model_id: str) -> str | None:
+    for entry in get_model_registry():
+        if entry["id"] == model_id:
+            return entry.get("base_url") or None
     return None
 
 
@@ -338,7 +339,7 @@ class InvestmentAgent:
 
         # Model: explicit override (e.g. user picked a chip) wins, otherwise
         # silent fallback through conversation.model → agent.model → DEFAULT.
-        if model and model in MODEL_IDS:
+        if model and model in get_model_ids():
             self.model = model
         else:
             self.model = resolve_model(conversation)
@@ -446,6 +447,11 @@ class InvestmentAgent:
             kwargs["max_tokens"] = output_limit
         if api_key:
             kwargs["api_key"] = api_key
+        base_url = _get_base_url_for_model(self.model)
+        if base_url:
+            kwargs["api_base"] = base_url
+            if not api_key:
+                kwargs["api_key"] = "local"  # LiteLLM requires a non-empty key
         if openai_tools:
             kwargs["tools"] = openai_tools
             kwargs["tool_choice"] = "auto"

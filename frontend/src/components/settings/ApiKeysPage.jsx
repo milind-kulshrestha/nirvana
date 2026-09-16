@@ -9,8 +9,8 @@ import { Eye, EyeOff, CheckCircle, XCircle, Loader2 } from 'lucide-react';
 import { API_BASE } from '../../config';
 
 /**
- * Provider/service keys: Anthropic (required), OpenAI, Google, Groq, Tavily,
- * Exa, and FRED (macro calendar data, not a chat provider).
+ * Provider/service keys: Anthropic (required), OpenAI, Google, Groq, ZhipuAI,
+ * Tavily, Exa, and FRED (macro calendar data, not a chat provider).
  *
  * Only Anthropic gets a "Test" button (it's the only one we can validate
  * end-to-end via /api/chat/health). The others save silently; the chat
@@ -66,6 +66,13 @@ const PROVIDERS = [
     placeholder: '32-char key',
     link: 'https://fred.stlouisfed.org/docs/api/api_key.html',
     linkLabel: 'fred.stlouisfed.org',
+  },
+  {
+    field: 'zai_api_key',
+    label: 'Z.AI (GLM)',
+    placeholder: 'your-zai-key',
+    link: 'https://open.bigmodel.cn/usercenter/apikeys',
+    linkLabel: 'open.bigmodel.cn',
   },
 ];
 

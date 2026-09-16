@@ -20,6 +20,7 @@ class UpdateSettingsRequest(BaseModel):
     tavily_api_key: Optional[str] = None
     exa_api_key: Optional[str] = None
     fred_api_key: Optional[str] = None
+    zai_api_key: Optional[str] = None
     kalshi_api_key_id: Optional[str] = None
     kalshi_private_key_pem: Optional[str] = None
     default_model: Optional[str] = None
@@ -56,11 +57,11 @@ async def update_settings(req: UpdateSettingsRequest):
 @router.get("/models")
 async def get_available_models():
     """Return all supported LLM models (without internal config_key detail)."""
-    from app.lib.agent.models import MODEL_REGISTRY
+    from app.lib.agent.models import get_model_registry
 
     return [
         {"id": m["id"], "display_name": m["display_name"], "provider": m["provider"]}
-        for m in MODEL_REGISTRY
+        for m in get_model_registry()
     ]
 
 
