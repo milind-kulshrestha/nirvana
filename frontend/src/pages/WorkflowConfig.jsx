@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Clock, ExternalLink, Loader2 } from 'lucide-react';
+import { ArrowLeft, Clock, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { API_BASE } from '../config';
 import { humanizeSchedule } from '../lib/schedule';
 import { Button } from '../components/ui/button';
 import { Textarea } from '../components/ui/textarea';
 import { Label } from '../components/ui/label';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../components/ui/dialog';
 import CompositionChips from '../components/composer/CompositionChips';
 import { ScheduleEditor } from '../components/views/ScheduleEditor';
 
@@ -34,6 +42,8 @@ export default function WorkflowConfig() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [saved, setSaved] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     // Option set for the schedule editor, single-sourced from the #176 validator.
@@ -68,6 +78,19 @@ export default function WorkflowConfig() {
     };
   }, [slug]);
 
+  const deleteWorkflow = useCallback(async () => {
+    setDeleting(true);
+    try {
+      await fetch(`${API_BASE}/api/files/views/${slug}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      navigate('/workflows');
+    } finally {
+      setDeleting(false);
+    }
+  }, [slug, navigate]);
+
   const setField = (key, value) => {
     setSaved(false);
     setDraft((w) => ({ ...w, [key]: value }));
@@ -85,7 +108,7 @@ export default function WorkflowConfig() {
         method: 'PUT',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextView),
+        body: JSON.stringify({ payload: nextView }),
       });
       if (!res.ok) {
         // The validator returns 422 {detail: "<field-named message>"} (#176);
@@ -153,7 +176,39 @@ export default function WorkflowConfig() {
             <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
             View output
           </button>
+          <button
+            onClick={() => setConfirmDelete(true)}
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive transition-colors shrink-0"
+            title="Delete workflow"
+            aria-label="Delete workflow"
+          >
+            <Trash2 className="h-4 w-4" strokeWidth={2} />
+          </button>
         </div>
+
+        <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Delete workflow?</DialogTitle>
+              <DialogDescription>
+                "{view?.title}" will be permanently deleted. This cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" size="sm" onClick={() => setConfirmDelete(false)} disabled={deleting}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={deleteWorkflow}
+                disabled={deleting}
+              >
+                {deleting ? 'Deleting…' : 'Delete'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Schedule + last run summary */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">

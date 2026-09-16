@@ -46,3 +46,20 @@ def list_jobs(current_user: User = Depends(get_current_user)):
         )
     jobs.sort(key=lambda j: (j["type"] != "agentic", j["next_run_time"] or ""))
     return jobs
+
+
+@router.delete("/jobs/{job_id}", status_code=204)
+def delete_job(job_id: str, current_user: User = Depends(get_current_user)):
+    from app.lib.scheduler import scheduler
+    from fastapi import HTTPException
+
+    if job_id.startswith("view_workflow:"):
+        raise HTTPException(
+            status_code=400,
+            detail="Delete view workflows via DELETE /api/files/views/{slug}",
+        )
+    job = scheduler.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found")
+    scheduler.remove_job(job_id)
+    return None

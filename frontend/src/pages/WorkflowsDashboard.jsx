@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarClock, Play, Plus, RefreshCw } from 'lucide-react';
+import { CalendarClock, Play, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import SlugDialog from '../components/workspace/SlugDialog';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import { API_BASE } from '../config';
 import { humanizeCronTrigger, humanizeSchedule, nextScheduleRun } from '../lib/schedule';
 
@@ -46,6 +54,10 @@ export default function WorkflowsDashboard() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null); // slug to delete
+  const [deleting, setDeleting] = useState(false);
+  const [deleteJobTarget, setDeleteJobTarget] = useState(null); // job id to delete
+  const [deletingJob, setDeletingJob] = useState(false);
   // slug → { status, error, runId, lastRunAt } for runs started this session.
   const [runs, setRuns] = useState({});
   const pollTimers = useRef({});
@@ -69,7 +81,7 @@ export default function WorkflowsDashboard() {
     try {
       const res = await fetch(`${API_BASE}/api/scheduler/jobs`, { credentials: 'include' });
       const data = res.ok ? await res.json() : [];
-      setSystemJobs(Array.isArray(data) ? data : []);
+      setSystemJobs((Array.isArray(data) ? data : []).filter((j) => !j.id.startsWith('view_workflow:')));
     } catch {
       setSystemJobs([]);
     }
@@ -145,6 +157,36 @@ export default function WorkflowsDashboard() {
   );
 
   // Create a bare workflow view, then open its config page (/workflows/:slug) to
+  const deleteJob = useCallback(async () => {
+    if (!deleteJobTarget) return;
+    setDeletingJob(true);
+    try {
+      await fetch(`${API_BASE}/api/scheduler/jobs/${deleteJobTarget}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      setSystemJobs((j) => j.filter((job) => job.id !== deleteJobTarget));
+      setDeleteJobTarget(null);
+    } finally {
+      setDeletingJob(false);
+    }
+  }, [deleteJobTarget]);
+
+  const deleteWorkflow = useCallback(async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await fetch(`${API_BASE}/api/files/views/${deleteTarget}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      setRows((r) => r.filter((v) => v.slug !== deleteTarget));
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  }, [deleteTarget]);
+
   // set prompt + schedule + persona. SlugDialog surfaces any thrown error (e.g.
   // 409 slug-taken) and only closes on success.
   const createWorkflow = useCallback(
@@ -276,6 +318,14 @@ export default function WorkflowsDashboard() {
                           >
                             Edit
                           </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setDeleteTarget(v.slug)}
+                            className="text-muted-foreground hover:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                          </Button>
                         </td>
                       </tr>
                     );
@@ -325,7 +375,7 @@ export default function WorkflowsDashboard() {
                               ? new Date(job.next_run_time).toLocaleString()
                               : '—'}
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
                             {job.id === 'daily_briefing' && (
                               <Button
                                 variant="ghost"
@@ -337,6 +387,14 @@ export default function WorkflowsDashboard() {
                                 Run now
                               </Button>
                             )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setDeleteJobTarget(job.id)}
+                              className="text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                            </Button>
                           </td>
                         </tr>
                       );
@@ -357,6 +415,46 @@ export default function WorkflowsDashboard() {
         onSubmit={createWorkflow}
         onClose={() => setCreating(false)}
       />
+
+      <Dialog open={Boolean(deleteJobTarget)} onOpenChange={(open) => !open && setDeleteJobTarget(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Remove job?</DialogTitle>
+            <DialogDescription>
+              "{systemJobs.find((j) => j.id === deleteJobTarget)?.name || deleteJobTarget}" will be
+              removed until the next restart.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setDeleteJobTarget(null)} disabled={deletingJob}>
+              Cancel
+            </Button>
+            <Button variant="destructive" size="sm" onClick={deleteJob} disabled={deletingJob}>
+              {deletingJob ? 'Removing…' : 'Remove'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete workflow?</DialogTitle>
+            <DialogDescription>
+              "{rows.find((v) => v.slug === deleteTarget)?.title || deleteTarget}" will be
+              permanently deleted. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+              Cancel
+            </Button>
+            <Button variant="destructive" size="sm" onClick={deleteWorkflow} disabled={deleting}>
+              {deleting ? 'Deleting…' : 'Delete'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
