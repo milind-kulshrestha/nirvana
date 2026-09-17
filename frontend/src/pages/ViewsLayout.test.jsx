@@ -17,6 +17,7 @@ vi.mock('../stores/filesStore', () => ({
     selector({
       views: store.views,
       loadKind: () => {},
+      deleteFile: () => Promise.resolve(),
     }),
 }));
 
