@@ -381,6 +381,47 @@ async def handle_remember_fact(input: dict, ctx: ToolContext) -> ToolResult:
     )
 
 
+async def handle_add_model(input: dict, ctx: ToolContext) -> ToolResult:
+    """Append a new model entry to the live registry in ~/.nirvana/config.json."""
+    from app.lib.config_manager import config_manager
+    from app.lib.agent.models import (
+        _PROVIDER_CONFIG_KEY,
+        get_model_registry,
+    )
+
+    model_id = (input.get("id") or "").strip()
+    display_name = (input.get("display_name") or "").strip()
+    provider = (input.get("provider") or "").strip()
+    if not model_id or not display_name or not provider:
+        return ToolResult(error="id, display_name, and provider are required")
+
+    config_key = (input.get("config_key") or "").strip() or _PROVIDER_CONFIG_KEY.get(
+        provider, f"{provider}_api_key"
+    )
+
+    registry = get_model_registry()
+    if any(m["id"] == model_id for m in registry):
+        return ToolResult(
+            output={"id": model_id, "added": False, "reason": "already in registry"}
+        )
+
+    entry: dict = {
+        "id": model_id,
+        "display_name": display_name,
+        "provider": provider,
+        "config_key": config_key,
+    }
+    base_url = (input.get("base_url") or "").strip()
+    if base_url:
+        entry["base_url"] = base_url
+
+    registry.append(entry)
+    config_manager.set("model_registry", registry)
+    return ToolResult(
+        output={"id": model_id, "display_name": display_name, "added": True}
+    )
+
+
 async def handle_forget_fact(input: dict, ctx: ToolContext) -> ToolResult:
     """Hard-delete a remembered fact by id (destructive → requires Ask).
 
@@ -729,6 +770,77 @@ async def handle_remove_from_watchlist(input: dict, ctx: ToolContext) -> ToolRes
         payload=watchlist_snapshot(wl),
     )
     return ToolResult(output={"message": f"Removed {symbol}"}, state_patch=patch)
+
+
+async def handle_watchlist_performance(input: dict, ctx: ToolContext) -> ToolResult:
+    """Rank all watchlist stocks by multi-period returns with factor indicators."""
+    watchlist_id = input.get("watchlist_id")
+
+    if watchlist_id:
+        wl = (
+            ctx.db.query(Watchlist)
+            .filter(Watchlist.id == watchlist_id, Watchlist.user_id == ctx.user_id)
+            .first()
+        )
+        if not wl:
+            return ToolResult(error="Watchlist not found")
+        symbol_pairs = [(item.symbol, wl.name) for item in wl.items]
+    else:
+        wls = ctx.db.query(Watchlist).filter(Watchlist.user_id == ctx.user_id).all()
+        symbol_pairs = [(item.symbol, wl.name) for wl in wls for item in wl.items]
+
+    # deduplicate — keep first watchlist association
+    seen: set[str] = set()
+    unique: list[tuple[str, str]] = []
+    for sym, wl_name in symbol_pairs:
+        if sym not in seen:
+            seen.add(sym)
+            unique.append((sym, wl_name))
+
+    if not unique:
+        return ToolResult(error="No symbols found in watchlist(s)")
+
+    rows = []
+    for sym, wl_name in unique:
+        perf = market_data.get_performance(sym).get("data") or {}
+        tech = market_data.get_technicals(sym).get("data") or {}
+        fund = market_data.get_fundamentals(sym).get("data") or {}
+        rows.append(
+            {
+                "symbol": sym,
+                "watchlist": wl_name,
+                "name": fund.get("name"),
+                "sector": fund.get("sector"),
+                "one_day": perf.get("one_day_return"),
+                "one_week": perf.get("one_week_return"),
+                "one_month": perf.get("one_month_return"),
+                "three_month": perf.get("three_month_return"),
+                "ytd": perf.get("ytd_return"),
+                "rsi_14": tech.get("rsi_14"),
+                "dist_ma200": tech.get("dist_ma200"),
+                "vol_30d": tech.get("vol_30d"),
+            }
+        )
+
+    def _rank(key: str) -> list[dict]:
+        return sorted(
+            [r for r in rows if r.get(key) is not None],
+            key=lambda r: r[key],
+            reverse=True,
+        )
+
+    return ToolResult(
+        output={
+            "today": _rank("one_day"),
+            "week": _rank("one_week"),
+            "mtd": _rank("one_month"),
+            "quarter": _rank("three_month"),
+            "ytd": _rank("ytd"),
+            "all_symbols": rows,
+            "total_symbols": len(rows),
+            "as_of": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
 
 async def handle_get_etf_snapshot(input: dict, ctx: ToolContext) -> ToolResult:
@@ -2111,6 +2223,10 @@ def build_builtin_registry() -> ToolRegistry:
             "to a watchlist_id.\n"
             "- `items`: the stocks in one watchlist with live quotes "
             "(requires watchlist_id).\n"
+            "- `performance`: rank all watchlist stocks by multi-period returns "
+            "(today/week/MTD/quarter/YTD) with technicals and sector for factor "
+            "analysis. Pass watchlist_id to scope to one list; omit for all. "
+            "Use this when the user asks who outperformed, led, or topped a period.\n"
             "- `create`: a new watchlist by name; optionally seed it with "
             "symbols[] in one step.\n"
             "- `add`: add a symbol to an existing watchlist "
@@ -2169,6 +2285,11 @@ def build_builtin_registry() -> ToolRegistry:
                 ToolClassification.WRITE,
                 "Removing {symbol} from watchlist",
                 required=("watchlist_id", "symbol"),
+            ),
+            "performance": Op(
+                handle_watchlist_performance,
+                ToolClassification.READ,
+                "Ranking watchlist performance",
             ),
             "delete": Op(
                 handle_delete_watchlist,
@@ -2453,6 +2574,20 @@ def build_builtin_registry() -> ToolRegistry:
             display_name="Remember Fact",
             activity_template="Remembering: {content}",
             dynamic_classification=lambda _inp: ToolClassification.READ,
+        )
+    )
+
+    add_model_defn = defs["add_model"]
+    registry.register(
+        Tool(
+            name="add_model",
+            description=add_model_defn["description"],
+            input_schema=add_model_defn["input_schema"],
+            result_model=BUILTIN_RESULT_MODELS["add_model"],
+            classification=ToolClassification.WRITE,
+            handler=handle_add_model,
+            display_name="Add Model",
+            activity_template="Adding model {id}",
         )
     )
 

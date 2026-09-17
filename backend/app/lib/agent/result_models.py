@@ -25,6 +25,7 @@ class MarketMetaResult(StrictResultModel):
     source: str
     ttl_seconds: int
     is_stale: bool
+    expires_at: str | None = None
     error: str | None = None
     error_class: str | None = None
 
@@ -63,6 +64,13 @@ class RememberFactResult(StrictResultModel):
 class ForgetFactResult(StrictResultModel):
     fact_id: int
     forgotten: bool
+
+
+class AddModelResult(StrictResultModel):
+    id: str
+    added: bool
+    display_name: str | None = None
+    reason: str | None = None
 
 
 class PendingActionResult(StrictResultModel):
@@ -237,11 +245,38 @@ class WatchlistMutationResult(StrictResultModel):
     symbols_added: list[str] | None = None
 
 
+class PerformanceRowResult(StrictResultModel):
+    symbol: str
+    watchlist: str | None = None
+    name: str | None = None
+    sector: str | None = None
+    one_day: float | None = None
+    one_week: float | None = None
+    one_month: float | None = None
+    three_month: float | None = None
+    ytd: float | None = None
+    rsi_14: float | None = None
+    dist_ma200: float | None = None
+    vol_30d: float | None = None
+
+
+class WatchlistPerformanceResult(StrictResultModel):
+    today: list[PerformanceRowResult]
+    week: list[PerformanceRowResult]
+    mtd: list[PerformanceRowResult]
+    quarter: list[PerformanceRowResult]
+    ytd: list[PerformanceRowResult]
+    all_symbols: list[PerformanceRowResult]
+    total_symbols: int
+    as_of: str
+
+
 class WatchlistResult(
     RootModel[
         WatchlistsResult
         | MarketEnvelopeResult
         | WatchlistMutationResult
+        | WatchlistPerformanceResult
         | MessageResult
     ]
 ):
@@ -395,6 +430,7 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "get_user_memory": MemoryFactsResult,
     "remember_fact": RememberFactResult,
     "forget_fact": ForgetFactResult,
+    "add_model": AddModelResult,
     "skill": StringResult,
     "heartbeat": StringResult,
     "propose_action": PendingActionResult,
