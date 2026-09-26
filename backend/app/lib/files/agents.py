@@ -6,7 +6,7 @@ An agent file is markdown with YAML frontmatter and a system-prompt body:
     name: Macro Strategist
     description: Top-down macro lens
     icon: globe
-    model: anthropic/claude-sonnet-4-6
+    model: <model_registry id; defaults to models.DEFAULT_MODEL>
     default_skills: [yield-curve-read]
     default_mcp_servers: [yfinance, sec-edgar]
     default_custom_instructions: [show-citations]
