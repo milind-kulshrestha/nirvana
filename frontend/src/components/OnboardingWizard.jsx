@@ -8,12 +8,12 @@ import { API_BASE } from '../config';
 
 const STEPS = [
   {
-    key: 'anthropic_api_key',
-    title: 'Anthropic API Key',
-    description: 'Power the AI assistant with Claude. This key enables conversational analysis of your watchlists.',
-    placeholder: 'sk-ant-...',
-    linkText: 'Get your key at console.anthropic.com',
-    linkUrl: 'https://console.anthropic.com',
+    key: 'openrouter_api_key',
+    title: 'OpenRouter API Key',
+    description: 'One key powers the AI assistant across every supported model. Direct provider keys can be added later in Settings > API Keys > Advanced.',
+    placeholder: 'sk-or-v1-...',
+    linkText: 'Get your key at openrouter.ai/keys',
+    linkUrl: 'https://openrouter.ai/keys',
   },
 ];
 
