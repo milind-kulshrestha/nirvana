@@ -5,12 +5,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
-import { Eye, EyeOff, CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, CheckCircle, XCircle, Loader2, ChevronDown, ChevronRight } from 'lucide-react';
 import { API_BASE } from '../../config';
 
 /**
- * Provider/service keys: Anthropic (required), OpenAI, Google, Groq, ZhipuAI,
- * Tavily, Exa, and FRED (macro calendar data, not a chat provider).
+ * Provider/service keys: OpenRouter (primary, #304), then Tavily, Exa, and
+ * FRED (macro calendar data, not a chat provider). Direct provider keys
+ * (Anthropic, OpenAI, Google, Groq, ZhipuAI) are flagged `advanced` and render
+ * in a collapsed "Advanced" section.
  *
  * Only Anthropic gets a "Test" button (it's the only one we can validate
  * end-to-end via /api/chat/health). The others save silently; the chat
@@ -18,12 +20,20 @@ import { API_BASE } from '../../config';
  */
 const PROVIDERS = [
   {
+    field: 'openrouter_api_key',
+    label: 'OpenRouter',
+    placeholder: 'sk-or-v1-...',
+    link: 'https://openrouter.ai/keys',
+    linkLabel: 'openrouter.ai/keys',
+  },
+  {
     field: 'anthropic_api_key',
     label: 'Anthropic',
     placeholder: 'sk-ant-...',
     link: 'https://console.anthropic.com',
     linkLabel: 'console.anthropic.com',
     hasTest: true,
+    advanced: true,
   },
   {
     field: 'openai_api_key',
@@ -31,6 +41,7 @@ const PROVIDERS = [
     placeholder: 'sk-...',
     link: 'https://platform.openai.com/api-keys',
     linkLabel: 'platform.openai.com',
+    advanced: true,
   },
   {
     field: 'google_api_key',
@@ -38,6 +49,7 @@ const PROVIDERS = [
     placeholder: 'AIza...',
     link: 'https://aistudio.google.com/apikey',
     linkLabel: 'aistudio.google.com',
+    advanced: true,
   },
   {
     field: 'groq_api_key',
@@ -45,6 +57,7 @@ const PROVIDERS = [
     placeholder: 'gsk_...',
     link: 'https://console.groq.com/keys',
     linkLabel: 'console.groq.com',
+    advanced: true,
   },
   {
     field: 'tavily_api_key',
@@ -73,12 +86,16 @@ const PROVIDERS = [
     placeholder: 'your-zai-key',
     link: 'https://open.bigmodel.cn/usercenter/apikeys',
     linkLabel: 'open.bigmodel.cn',
+    advanced: true,
   },
 ];
 
 // Kalshi needs two credentials: an API key-ID and an RSA/EC private key (PEM).
 // Both are masked secrets; the PEM is paste-only (multiline text, no file path).
 const KALSHI_FIELDS = ['kalshi_api_key_id', 'kalshi_private_key_pem'];
+
+const PRIMARY = PROVIDERS.filter((p) => !p.advanced);
+const ADVANCED = PROVIDERS.filter((p) => p.advanced);
 
 export default function ApiKeysPage() {
   const [masked, setMasked] = useState({});
@@ -88,6 +105,7 @@ export default function ApiKeysPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [testStatus, setTestStatus] = useState(null); // 'testing'|'success'|'error'|null
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE}/api/settings`, { credentials: 'include' })
@@ -154,6 +172,64 @@ export default function ApiKeysPage() {
     setTimeout(() => setTestStatus(null), 5000);
   };
 
+  const renderField = (p) => (
+    <div className="space-y-2">
+      <Label htmlFor={p.field}>{p.label}</Label>
+      {masked[p.field] && (
+        <p className="text-xs text-muted-foreground">
+          Current: <code className="bg-muted px-1 py-0.5 rounded text-xs">{masked[p.field]}</code>
+        </p>
+      )}
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <Input
+            id={p.field}
+            type={reveal[p.field] ? 'text' : 'password'}
+            placeholder={p.placeholder}
+            value={drafts[p.field] || ''}
+            onChange={(e) => setDraft(p.field, e.target.value)}
+          />
+          <button
+            type="button"
+            onClick={() => setReveal((r) => ({ ...r, [p.field]: !r[p.field] }))}
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            aria-label={reveal[p.field] ? 'Hide key' : 'Show key'}
+          >
+            {reveal[p.field] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+        </div>
+        {p.hasTest && (
+          testStatus === 'testing' ? (
+            <Button variant="outline" size="sm" disabled>
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+              Testing
+            </Button>
+          ) : testStatus === 'success' ? (
+            <Badge variant="success" className="gap-1">
+              <CheckCircle className="h-3 w-3" />
+              Valid
+            </Badge>
+          ) : testStatus === 'error' ? (
+            <Badge variant="destructive" className="gap-1">
+              <XCircle className="h-3 w-3" />
+              Invalid
+            </Badge>
+          ) : (
+            <Button variant="outline" size="sm" onClick={testAnthropic}>
+              Test
+            </Button>
+          )
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Get a key at{' '}
+        <a href={p.link} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+          {p.linkLabel}
+        </a>
+      </p>
+    </div>
+  );
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20 text-muted-foreground">
@@ -169,69 +245,38 @@ export default function ApiKeysPage() {
       <CardHeader>
         <CardTitle>API Keys</CardTitle>
         <CardDescription>
-          Anthropic is required for the agent. Other providers are optional —
-          add a key and the model picker will surface its models.
+          OpenRouter is the one key the agent needs. Direct provider keys live
+          under Advanced — add one and the model picker will surface its models.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {PROVIDERS.map((p, idx) => (
+        {PRIMARY.map((p, idx) => (
           <div key={p.field}>
             {idx > 0 && <Separator className="mb-6" />}
-            <div className="space-y-2">
-              <Label htmlFor={p.field}>{p.label}</Label>
-              {masked[p.field] && (
-                <p className="text-xs text-muted-foreground">
-                  Current: <code className="bg-muted px-1 py-0.5 rounded text-xs">{masked[p.field]}</code>
+            {renderField(p)}
+            {idx === 0 && (
+              <div className="mt-6">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  aria-expanded={showAdvanced}
+                  className="flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
+                >
+                  {showAdvanced ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                  Advanced
+                </button>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Direct provider keys. Optional when an OpenRouter key is set.
                 </p>
-              )}
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Input
-                    id={p.field}
-                    type={reveal[p.field] ? 'text' : 'password'}
-                    placeholder={p.placeholder}
-                    value={drafts[p.field] || ''}
-                    onChange={(e) => setDraft(p.field, e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setReveal((r) => ({ ...r, [p.field]: !r[p.field] }))}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    aria-label={reveal[p.field] ? 'Hide key' : 'Show key'}
-                  >
-                    {reveal[p.field] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-                {p.hasTest && (
-                  testStatus === 'testing' ? (
-                    <Button variant="outline" size="sm" disabled>
-                      <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                      Testing
-                    </Button>
-                  ) : testStatus === 'success' ? (
-                    <Badge variant="success" className="gap-1">
-                      <CheckCircle className="h-3 w-3" />
-                      Valid
-                    </Badge>
-                  ) : testStatus === 'error' ? (
-                    <Badge variant="destructive" className="gap-1">
-                      <XCircle className="h-3 w-3" />
-                      Invalid
-                    </Badge>
-                  ) : (
-                    <Button variant="outline" size="sm" onClick={testAnthropic}>
-                      Test
-                    </Button>
-                  )
+                {showAdvanced && (
+                  <div className="mt-4 space-y-6 border-l border-border pl-4">
+                    {ADVANCED.map((a) => (
+                      <div key={a.field}>{renderField(a)}</div>
+                    ))}
+                  </div>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">
-                Get a key at{' '}
-                <a href={p.link} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
-                  {p.linkLabel}
-                </a>
-              </p>
-            </div>
+            )}
           </div>
         ))}
 

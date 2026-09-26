@@ -135,11 +135,9 @@ class TestExtractSessionSummary:
     @pytest.mark.asyncio
     async def test_no_api_key_returns_provider_error(self, monkeypatch):
         """Missing API key (config not set) is a non-fatal provider-error."""
-        from app.config import settings
+        from app.lib.agent import harness
 
-        monkeypatch.setattr(
-            type(settings), "ANTHROPIC_API_KEY", property(lambda self: "")
-        )
+        monkeypatch.setattr(harness, "_get_api_key_for_model", lambda _m: None)
         result = await extract_session_summary(
             tool_results="data", query="q", api_key=None
         )
@@ -152,11 +150,9 @@ class TestExtractSessionSummary:
     ):
         """The no_api_key provider-error outcome is telemetered like every
         other outcome — it must not return before recording the event (#251)."""
-        from app.config import settings
+        from app.lib.agent import harness
 
-        monkeypatch.setattr(
-            type(settings), "ANTHROPIC_API_KEY", property(lambda self: "")
-        )
+        monkeypatch.setattr(harness, "_get_api_key_for_model", lambda _m: None)
         monkeypatch.setenv("NIRVANA_LOGS_DIR", str(tmp_path))
         from app.lib.agent.turn_logger import TurnLogger, read_log
 

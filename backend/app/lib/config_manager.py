@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 # Default configuration schema
 DEFAULT_CONFIG = {
+    "openrouter_api_key": "",
     "anthropic_api_key": "",
     "openai_api_key": "",
     "google_api_key": "",
@@ -34,6 +35,7 @@ DEFAULT_CONFIG = {
 
 # Keys that contain secrets (should be masked in GET responses).
 SECRET_KEYS = {
+    "openrouter_api_key",
     "anthropic_api_key",
     "openai_api_key",
     "google_api_key",
@@ -47,9 +49,9 @@ SECRET_KEYS = {
 }
 
 # Keys the app genuinely cannot function without — used by onboarding to
-# decide whether the wizard should prompt. Tavily/OpenAI/Google/Groq/Exa are
-# optional alternatives, not required.
-REQUIRED_KEYS = {"anthropic_api_key"}
+# decide whether the wizard should prompt. OpenRouter is the primary LLM key;
+# a legacy Anthropic key also satisfies it (see get_missing_keys).
+REQUIRED_KEYS = {"openrouter_api_key"}
 
 CONFIG_DIR = Path.home() / ".nirvana"
 CONFIG_PATH = CONFIG_DIR / "config.json"
@@ -132,18 +134,17 @@ class ConfigManager:
     def get_missing_keys(self) -> list[str]:
         """Return required secret keys that are empty or missing.
 
-        Only ``REQUIRED_KEYS`` (currently ``anthropic_api_key``) is treated as
-        a hard requirement. Optional providers (OpenAI / Google / Groq /
-        Tavily) are not reported as missing.
+        Only ``openrouter_api_key`` is required, and it counts as present when
+        a direct ``anthropic_api_key`` is set, so existing Anthropic users are
+        not re-onboarded. Other providers are optional.
         """
         with self._lock:
             self._ensure_loaded()
-            missing = []
-            for key in REQUIRED_KEYS:
-                val = self._cache.get(key, "")
-                if not val:
-                    missing.append(key)
-            return missing
+            if self._cache.get("openrouter_api_key") or self._cache.get(
+                "anthropic_api_key"
+            ):
+                return []
+            return sorted(REQUIRED_KEYS)
 
     def reload(self) -> None:
         """Force reload from disk (useful after external changes)."""

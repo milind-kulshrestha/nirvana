@@ -321,6 +321,11 @@ def _get_base_url_for_model(model_id: str) -> str | None:
     return None
 
 
+def _api_base_kwargs(model_id: str) -> dict:
+    base_url = _get_base_url_for_model(model_id)
+    return {"api_base": base_url} if base_url else {}
+
+
 class InvestmentAgent:
     """Manages agent lifecycle for a user session."""
 
@@ -1805,7 +1810,8 @@ async def extract_memory_facts(
     extraction must not break the chat response, and only complete,
     schema-valid results may be persisted (#236).
     """
-    if not settings.ANTHROPIC_API_KEY:
+    api_key = _get_api_key_for_model(MEMORY_EXTRACTION_MODEL)
+    if not api_key:
         result = MemoryExtractionResult(
             outcome=MemoryExtractionOutcome.PROVIDER_ERROR,
             kind=MemoryExtractionKind.LONG_TERM_FACTS,
@@ -1829,8 +1835,9 @@ async def extract_memory_facts(
                     },
                     {"role": "user", "content": content},
                 ],
-                "api_key": settings.ANTHROPIC_API_KEY,
+                "api_key": api_key,
                 "stream": False,
+                **_api_base_kwargs(MEMORY_EXTRACTION_MODEL),
             },
             logger=logger,
             operation="memory-facts",

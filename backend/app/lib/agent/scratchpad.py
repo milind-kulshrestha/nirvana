@@ -13,6 +13,8 @@ from pathlib import Path
 
 import litellm
 
+from app.lib.agent.models import DEFAULT_MODEL
+
 logger = logging.getLogger(__name__)
 
 _NIRVANA_DIR = Path.home() / ".nirvana"
@@ -258,7 +260,7 @@ class Scratchpad:
         self,
         system_prompt: str,
         query: str,
-        model: str = "anthropic/claude-sonnet-4-6",
+        model: str = DEFAULT_MODEL,
         prior_messages: list[dict] | None = None,
         tools: list[dict] | None = None,
     ) -> int:

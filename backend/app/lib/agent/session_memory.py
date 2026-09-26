@@ -61,11 +61,12 @@ async def extract_session_summary(
     non-fatal failure. Never raises — extraction must not break the turn.
     """
     try:
-        from app.config import settings
+        from app.lib.agent.harness import _api_base_kwargs, _get_api_key_for_model
 
-        key = api_key or settings.ANTHROPIC_API_KEY
+        key = api_key or _get_api_key_for_model(MEMORY_EXTRACTION_MODEL)
+        base_kwargs = _api_base_kwargs(MEMORY_EXTRACTION_MODEL)
     except Exception:  # config resolution must never break the turn
-        key = None
+        key, base_kwargs = None, {}
 
     if not key:
         result = MemoryExtractionResult(
@@ -93,6 +94,7 @@ async def extract_session_summary(
                 ],
                 "api_key": key,
                 "stream": False,
+                **base_kwargs,
             },
             logger=logger,
             operation="session-memory",

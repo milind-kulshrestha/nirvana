@@ -13,6 +13,7 @@ router = APIRouter()
 
 
 class UpdateSettingsRequest(BaseModel):
+    openrouter_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
     openai_api_key: Optional[str] = None
     google_api_key: Optional[str] = None
