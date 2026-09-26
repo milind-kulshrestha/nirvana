@@ -285,7 +285,7 @@ def stage_news_items(db, items: list[FeedItem], user_id: int | None = None) -> i
                 title=item.title,
                 link=item.link,
                 summary=item.summary,
-                published_at=item.published_at.replace(tzinfo=None)
+                published_at=item.published_at.astimezone(timezone.utc).replace(tzinfo=None)
                 if item.published_at
                 else None,
                 published_missing=item.published_missing,

@@ -76,7 +76,12 @@ def test_conditions_lists_registry_with_param_schemas():
     assert resp.status_code == 200
     conditions = resp.json()["conditions"]
     by_type = {c["condition_type"]: c for c in conditions}
-    assert set(by_type) == {"price_above", "price_below", "arbitrage_opportunity"}
+    assert set(by_type) == {
+        "price_above",
+        "price_below",
+        "arbitrage_opportunity",
+        "news_breaking",
+    }
     assert by_type["price_above"]["param_schema"]["threshold"]["type"] == "number"
 
 
