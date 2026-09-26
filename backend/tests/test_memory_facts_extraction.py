@@ -26,11 +26,9 @@ def _mock_response(content, finish_reason="stop"):
 
 
 def _set_api_key(monkeypatch, value):
-    from app.config import settings
+    from app.lib.agent import harness
 
-    monkeypatch.setattr(
-        type(settings), "ANTHROPIC_API_KEY", property(lambda self: value)
-    )
+    monkeypatch.setattr(harness, "_get_api_key_for_model", lambda _m: value or None)
 
 
 class TestExtractMemoryFacts:

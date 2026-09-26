@@ -134,14 +134,15 @@ async def test_memory_fact_extraction_keeps_bounded_output_limit():
     response.choices[0].message.content = "[]"
 
     with (
-        patch("app.lib.agent.harness.settings") as mocked_settings,
+        patch(
+            "app.lib.agent.harness._get_api_key_for_model", return_value="test-key"
+        ),
         patch(
             "app.lib.agent.harness.litellm.acompletion",
             new_callable=AsyncMock,
             return_value=response,
         ) as completion,
     ):
-        mocked_settings.ANTHROPIC_API_KEY = "test-key"
         await extract_memory_facts("content", user_id=1)
 
     assert completion.await_args.kwargs["max_tokens"] == 500

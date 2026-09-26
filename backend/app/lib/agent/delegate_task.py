@@ -281,8 +281,10 @@ def build_delegate_task_tool(
         child_registry = registry or read_only_registry()
 
         if completion is not None:
+            from app.lib.agent.models import DEFAULT_MODEL
+
             completion_fn = completion
-            model = "anthropic/claude-sonnet-4-6"
+            model = DEFAULT_MODEL
             api_key = None
         else:
             import litellm
