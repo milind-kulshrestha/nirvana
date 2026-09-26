@@ -17,6 +17,9 @@ There is no user in the loop — follow this contract exactly, in order.
 Call `get_news_items`, `watchlist(operation="items")`, and `get_portfolio`.
 Headlines are pre-linked to held symbols: `get_news_items(holdings_only=true)`
 returns exactly the ones that touch the user's holdings — cite that count as fact.
+Call `get_market_internals` for today's computed regime (risk-on / neutral /
+risk-off, 0–100 score, component breakdown). It is context for the day, not a
+signal to score — per-fact scoring below is unchanged.
 Normalize the news into concrete, dated facts only — "NVDA guided Q3 revenue
 to $54B vs $52B consensus" qualifies; "chip stocks in focus" does not. Discard
 anything you could not quote to a skeptical PM.
@@ -38,7 +41,8 @@ this subject" — do not invent a track record.
 **4. WRITE**
 
 Compose the view: a markdown narrative first (3–6 sentences on what kind of
-day it is), then one card per shortlisted idea with Why now / What changed /
+day it is — open by naming the regime from `get_market_internals` and its
+biggest drivers; if the score is null say inputs were unavailable, never guess), then one card per shortlisted idea with Why now / What changed /
 Recommended move (`watch` | `dig-deeper` | `review-position` | `none`) / Last
 time, then a closing table of ALL scored signals.
 

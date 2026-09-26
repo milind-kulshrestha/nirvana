@@ -64,9 +64,19 @@ def patched(monkeypatch, db):
     return monkeypatch
 
 
+REGIME = {
+    "as_of": "2026-07-06T13:00:00+00:00",
+    "regime": "risk-off",
+    "score": 38,
+    "components": [],
+    "meta": {"provider": "computed", "fetched_at": "t", "inputs_stale": []},
+}
+
+
 def _run(db, **kw):
     kw.setdefault("run_date", RUN_DATE)
     kw.setdefault("fetch", lambda: [])
+    kw.setdefault("regime", lambda db, user_id: REGIME)
     return runner.run_daily_briefing(db=db, **kw)
 
 
@@ -137,7 +147,9 @@ def test_force_reruns(db, patched):
     result = _run(db, force=True)
     assert result["status"] == "completed"
     assert db.query(BriefingRun).count() == 1  # row reused, unique guard holds
-    assert db.query(Signal).count() == 0  # superseded run's signals replaced
+    # superseded run's signals replaced; this run's one __regime__ row remains
+    assert db.query(Signal).filter(Signal.subject != "__regime__").count() == 0
+    assert db.query(Signal).filter(Signal.subject == "__regime__").count() == 1
     assert len(FakeAgent.instances) == 2
 
 
@@ -163,3 +175,36 @@ def test_fetch_failure_is_not_fatal(db, patched):
 
     result = _run(db, fetch=exploding_fetch)
     assert result["status"] == "completed"  # quiet day, not a failure
+
+
+# --- market regime (#181) -----------------------------------------------------
+
+
+def test_records_one_regime_signal_per_run(db, patched):
+    _run(db)
+    row = db.query(Signal).filter(Signal.subject == "__regime__").one()
+    assert row.subject_type == "theme"
+    assert row.signal_type == "regime"
+    assert row.score == 38
+    assert '"risk-off"' in row.evidence
+    run = db.query(BriefingRun).one()
+    assert row.run_id == run.id
+    assert run.signal_count == 0  # regime row isn't an LLM-scored signal
+
+
+def test_regime_failure_does_not_fail_run(db, patched):
+    def boom(db, user_id):
+        raise RuntimeError("yahoo down")
+
+    assert _run(db, regime=boom)["status"] == "completed"
+    assert db.query(Signal).count() == 0
+
+
+def test_run_allows_market_internals_and_contract_calls_it():
+    from pathlib import Path
+
+    assert "get_market_internals" in runner.RUN_ALLOW
+    contract = (
+        Path(__file__).parent.parent / "data/starter_agents/daily-briefing.md"
+    ).read_text()
+    assert "get_market_internals" in contract

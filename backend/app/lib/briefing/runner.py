@@ -30,7 +30,14 @@ TURN_TIMEOUT_SECONDS = 600
 # mandatory, not defensive. Deny beats allow, so the user's own deny rules and
 # this lockdown both survive the merge. save_view folded into the workspace
 # composite (#223), so the composite itself is allowed here.
-RUN_ALLOW = ("workspace", "record_signals", "get_news_items", "get_signal_history")
+RUN_ALLOW = (
+    "workspace",
+    "record_signals",
+    "get_news_items",
+    "get_signal_history",
+    "get_market_internals",
+)
+REGIME_SUBJECT = "__regime__"
 RUN_DENY = (
     "execute_python",
     "run_script",
@@ -102,6 +109,39 @@ def _default_fetch():
     return fetch_all_feeds(load_feeds_config())
 
 
+def _default_regime(db, user_id: int) -> dict:
+    from app.lib.market_internals import regime_for_user
+
+    return regime_for_user(db, user_id)
+
+
+def _record_regime(db, run, user_id: int, regime) -> None:
+    """One __regime__ Signal per run — regime history on the signals table."""
+    import json
+
+    from app.models.briefing import Signal
+
+    try:
+        result = regime(db, user_id)
+    except Exception:
+        logger.warning("briefing: regime composite failed", exc_info=True)
+        return
+    db.add(
+        Signal(
+            user_id=user_id,
+            run_id=run.id,
+            run_date=run.run_date,
+            subject=REGIME_SUBJECT,
+            subject_type="theme",
+            signal_type="regime",
+            evidence=json.dumps(result),
+            score=result.get("score"),
+            included_in_briefing=False,
+        )
+    )
+    db.commit()
+
+
 async def _run_agent_turn(
     db,
     user_id: int,
@@ -132,6 +172,7 @@ def run_daily_briefing(
     force: bool = False,
     db=None,
     fetch=None,
+    regime=None,
     trigger: MutationTrigger = MutationTrigger.WORKFLOW_RUN,
 ) -> dict:
     """Run the daily briefing pipeline for one (user, day). Sync; owns its session.
@@ -192,6 +233,8 @@ def run_daily_briefing(
             logger.warning("briefing: feed staging failed", exc_info=True)
             run.news_count = 0
 
+        _record_regime(db, run, user.id, regime or _default_regime)
+
         conversation = Conversation(
             user_id=user.id,
             title=f"Daily Briefing — {run_date.isoformat()}",
@@ -232,7 +275,9 @@ def run_daily_briefing(
                 )
             )
 
-        signal_rows = db.query(Signal).filter(Signal.run_id == run.id)
+        signal_rows = db.query(Signal).filter(
+            Signal.run_id == run.id, Signal.subject != REGIME_SUBJECT
+        )
         run.signal_count = signal_rows.count()
         run.shortlist_count = signal_rows.filter(
             Signal.included_in_briefing.is_(True)
