@@ -38,6 +38,7 @@ WATCHLIST_OPS = {
     "create": ("handle_create_watchlist", ToolClassification.WRITE),
     "add": ("handle_add_to_watchlist", ToolClassification.WRITE),
     "remove": ("handle_remove_from_watchlist", ToolClassification.WRITE),
+    "performance": ("handle_watchlist_performance", ToolClassification.READ),
     "delete": ("handle_delete_watchlist", ToolClassification.DESTRUCTIVE),
 }
 
@@ -48,6 +49,7 @@ WATCHLIST_VALID_INPUT = {
     "create": {"name": "Tech"},
     "add": {"watchlist_id": 1, "symbol": "AAPL"},
     "remove": {"watchlist_id": 1, "symbol": "AAPL"},
+    "performance": {},
     "delete": {"watchlist_id": 1},
 }
 

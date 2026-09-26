@@ -235,10 +235,10 @@ class TestFileEditsPropagate:
 class TestModelResolution:
     def test_conversation_model_wins(self):
         from app.lib.agent.harness import resolve_model
-        from app.lib.agent.models import MODEL_IDS
+        from app.lib.agent.models import get_model_ids
 
         # Pick two distinct ids from the registry so the override is observable.
-        ids = list(MODEL_IDS)
+        ids = list(get_model_ids())
         assert len(ids) >= 2, "test assumes at least two registered models"
         agent_model, conv_model = ids[0], ids[1]
 
@@ -248,10 +248,10 @@ class TestModelResolution:
 
     def test_agent_model_used_when_conversation_blank(self):
         from app.lib.agent.harness import resolve_model
-        from app.lib.agent.models import MODEL_IDS
+        from app.lib.agent.models import get_model_ids
 
-        # Pick a model id known to MODEL_REGISTRY so it survives validation.
-        valid = next(iter(MODEL_IDS))
+        # Pick a model id known to the model registry so it survives validation.
+        valid = next(iter(get_model_ids()))
         _seed_agent("a", "Body", model=valid)
         conv = _conv(agent_slug="a", model=None)
         assert resolve_model(conv) == valid
