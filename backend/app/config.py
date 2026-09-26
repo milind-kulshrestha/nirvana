@@ -84,6 +84,11 @@ class Settings:
         )
 
     @property
+    def MARKET_INTERNALS_JSON(self) -> str:
+        """Env override for the regime composite config (JSON string, #181)."""
+        return os.getenv("NIRVANA_MARKET_INTERNALS", "")
+
+    @property
     def KALSHI_API_KEY_ID(self) -> str:
         return os.getenv("KALSHI_API_KEY_ID") or _get_config_manager().get(
             "kalshi_api_key_id", ""
