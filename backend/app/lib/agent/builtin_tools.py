@@ -1605,6 +1605,13 @@ async def handle_get_news_items(input: dict, ctx: ToolContext) -> ToolResult:
     )
 
 
+async def handle_get_market_internals(input: dict, ctx: ToolContext) -> ToolResult:
+    """Regime composite (schema A) — breadth over the user's watchlists (#181)."""
+    from app.lib import market_internals
+
+    return ToolResult(output=market_internals.regime_for_user(ctx.db, ctx.user_id))
+
+
 async def handle_get_signal_history(input: dict, ctx: ToolContext) -> ToolResult:
     """Past signals for a subject — powers 'what happened last time this fired'."""
     from sqlalchemy import func
@@ -2187,6 +2194,13 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.READ,
             "Get News",
             None,
+        ),
+        (
+            "get_market_internals",
+            handle_get_market_internals,
+            ToolClassification.READ,
+            "Market Internals",
+            "Reading market internals",
         ),
         (
             "get_signal_history",

@@ -209,3 +209,20 @@ def compute_regime(watchlist_symbols: list[str], cache_key: str | None = None) -
         except Exception:
             logger.debug("market_internals: cache write failed", exc_info=True)
     return result
+
+
+def regime_for_user(db, user_id: int) -> dict:
+    """compute_regime with breadth over ``user_id``'s watchlist symbols."""
+    from app.models.watchlist import Watchlist
+    from app.models.watchlist_item import WatchlistItem
+
+    rows = (
+        db.query(WatchlistItem.symbol)
+        .join(Watchlist, WatchlistItem.watchlist_id == Watchlist.id)
+        .filter(Watchlist.user_id == user_id)
+        .distinct()
+        .all()
+    )
+    return compute_regime(
+        [r.symbol.upper() for r in rows], cache_key=f"__regime__:{user_id}"
+    )

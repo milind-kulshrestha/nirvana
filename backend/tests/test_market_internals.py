@@ -178,3 +178,55 @@ def test_config_resolution_env_then_file_then_default(monkeypatch, tmp_path):
     assert mi.load_config()["weights"]["breadth"] == 20
     monkeypatch.setenv("NIRVANA_MARKET_INTERNALS", '{"weights": {"vix": 1}}')
     assert mi.load_config()["weights"]["vix"] == 1
+
+
+# --- agent tool (get_market_internals) ---------------------------------------
+
+
+@pytest.fixture
+def db():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.database import Base
+    from app.models.user import User
+    from app.models.watchlist import Watchlist
+    from app.models.watchlist_item import WatchlistItem
+
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}
+    )
+    Base.metadata.create_all(bind=engine)
+    session = sessionmaker(bind=engine)()
+    session.add(User(id=1, email="local@nirvana.app", password_hash="x"))
+    session.add(User(id=2, email="other@x", password_hash="x"))
+    session.add(Watchlist(id=1, user_id=1, name="a"))
+    session.add(Watchlist(id=2, user_id=1, name="b"))
+    session.add(Watchlist(id=3, user_id=2, name="c"))
+    for wl, sym in [(1, "AAA"), (1, "BBB"), (2, "AAA"), (2, "CCC"), (3, "ZZZ")]:
+        session.add(WatchlistItem(watchlist_id=wl, symbol=sym))
+    session.commit()
+    yield session
+    session.close()
+
+
+@pytest.mark.asyncio
+async def test_tool_returns_schema_a_for_users_watchlist(market, db):
+    from app.lib.agent.builtin_tools import handle_get_market_internals
+    from app.lib.agent.result_models import BUILTIN_RESULT_MODELS
+    from app.lib.agent.tool_protocol import ToolContext
+
+    result = await handle_get_market_internals({}, ToolContext(db=db, user_id=1))
+    assert result.error is None
+    BUILTIN_RESULT_MODELS["get_market_internals"].model_validate(result.output)
+    # breadth over AAA/BBB/CCC (deduped, user 1 only): all 110 > 100
+    assert _by_key(result.output)["breadth"]["value"] == 1.0
+    assert "__regime__:1" in market["cache"]
+
+
+def test_tool_registered_read():
+    from app.lib.agent.builtin_tools import build_builtin_registry
+    from app.lib.agent.tool_protocol import ToolClassification
+
+    tool = build_builtin_registry().get("get_market_internals")
+    assert tool.classification == ToolClassification.READ

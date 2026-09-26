@@ -699,6 +699,18 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "get_market_internals",
+        "description": (
+            "Get today's market regime: one deterministic 0-100 risk-on/off "
+            "score (100 = max risk-on; >=60 risk-on, <=40 risk-off) with a "
+            "component breakdown — VIX, S&P and Nasdaq vs 200DMA, % of the "
+            "user's watchlist above 200DMA, and the 10Y yield's 20-day change. "
+            "Stale inputs are flagged and excluded; if all are stale the "
+            "regime is 'neutral' with a null score."
+        ),
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "search_conversations",
         "description": (
             "Recall past conversations across sessions — a grep over your own "

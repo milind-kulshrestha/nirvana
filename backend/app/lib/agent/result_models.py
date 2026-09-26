@@ -188,6 +188,30 @@ class NewsItemsResult(StrictResultModel):
     items: list[NewsItemResult]
 
 
+class RegimeComponentResult(StrictResultModel):
+    key: str
+    label: str
+    value: float | None
+    contribution: int | None
+    stale: bool
+
+
+class RegimeMetaResult(StrictResultModel):
+    provider: str
+    fetched_at: str
+    inputs_stale: list[str]
+
+
+class MarketInternalsResult(StrictResultModel):
+    """Schema A — regime composite (design 2026-07-20 §1, #181)."""
+
+    as_of: str
+    regime: str
+    score: int | None
+    components: list[RegimeComponentResult]
+    meta: RegimeMetaResult
+
+
 class SignalResult(StrictResultModel):
     run_date: str
     subject: str
@@ -446,6 +470,7 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "save_script": ScriptSavedResult,
     "list_scripts": ScriptsResult,
     "get_news_items": NewsItemsResult,
+    "get_market_internals": MarketInternalsResult,
     "get_signal_history": SignalHistoryResult,
     "record_signals": RecordSignalsResult,
     "search_conversations": ConversationSearchResult,
