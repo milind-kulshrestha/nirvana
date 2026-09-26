@@ -157,3 +157,121 @@ def test_load_feeds_config_bad_json_falls_back(tmp_path, monkeypatch):
     (tmp_path / "feeds.json").write_text("{broken")
     config = load_feeds_config()
     assert config == DEFAULT_FEEDS_CONFIG
+
+
+# ---------------------------------------------------------------------------
+# #182 — freshness discipline + source tiering
+# ---------------------------------------------------------------------------
+
+from app.lib.briefing.feeds import source_tier_for  # noqa: E402
+
+NOW = datetime.datetime(2026, 7, 6, 12, 0, tzinfo=datetime.timezone.utc)
+
+FRESHNESS_XML = """<?xml version="1.0"?>
+<rss version="2.0"><channel>
+  <item><title>Fresh</title><link>https://e/fresh</link>
+    <pubDate>Mon, 06 Jul 2026 09:00:00 GMT</pubDate></item>
+  <item><title>Stale</title><link>https://e/stale</link>
+    <pubDate>Fri, 03 Jul 2026 09:00:00 GMT</pubDate></item>
+  <item><title>Undated</title><link>https://e/undated</link></item>
+  <item><title>Garbled</title><link>https://e/garbled</link>
+    <pubDate>not a date</pubDate></item>
+  <item><title>NaiveIso</title><link>https://e/naive</link>
+    <pubDate>2026-07-06T11:00:00</pubDate></item>
+</channel></rss>
+"""
+
+
+def _stub_get(xml):
+    def http_get(url, **kwargs):
+        class Resp:
+            text = xml
+
+            def raise_for_status(self):
+                pass
+
+        return Resp()
+
+    return http_get
+
+
+def test_parse_flags_missing_or_unparseable_date():
+    items = {i.title: i for i in parse_feed(FRESHNESS_XML, "u", "F")}
+    assert items["Undated"].published_missing is True
+    assert items["Undated"].published_at is None
+    assert items["Garbled"].published_missing is True
+    assert items["Fresh"].published_missing is False
+
+
+def test_fetch_applies_lookback_window():
+    config = {"feeds": [{"name": "F", "url": "https://f/rss"}], "lookback_hours": 36}
+    items = fetch_all_feeds(config, http_get=_stub_get(FRESHNESS_XML), now=NOW)
+    titles = {i.title for i in items}
+    # Inside window kept, older than lookback dropped, undated still staged.
+    assert "Fresh" in titles
+    assert "Stale" not in titles
+    assert {"Undated", "Garbled"} <= titles
+
+
+def test_fetch_compares_in_utc():
+    """Naive `now` and naive feed dates are both treated as UTC."""
+    config = {"feeds": [{"name": "F", "url": "https://f/rss"}], "lookback_hours": 2}
+    naive_now = NOW.replace(tzinfo=None)
+    items = fetch_all_feeds(config, http_get=_stub_get(FRESHNESS_XML), now=naive_now)
+    titles = {i.title for i in items}
+    assert "NaiveIso" in titles  # 11:00 UTC, 1h before noon
+    assert "Fresh" not in titles  # 09:00 UTC, 3h before noon
+
+
+def test_undated_item_staged_with_published_missing(db):
+    config = {"feeds": [{"name": "F", "url": "https://f/rss"}], "lookback_hours": 36}
+    items = fetch_all_feeds(config, http_get=_stub_get(FRESHNESS_XML), now=NOW)
+    stage_news_items(db, items)
+    row = db.query(NewsItem).filter_by(title="Undated").one()
+    assert row.published_missing is True
+    assert row.published_at is None
+    fresh = db.query(NewsItem).filter_by(title="Fresh").one()
+    assert fresh.published_missing is False
+
+
+def test_source_tier_for_defaults_to_3():
+    assert source_tier_for({"name": "x", "url": "u"}) == 3
+    assert source_tier_for({"name": "x", "url": "u", "tier": 1}) == 1
+    assert source_tier_for({"name": "x", "url": "u", "tier": "bogus"}) == 3
+
+
+def test_staged_item_carries_feed_tier(db):
+    config = {
+        "feeds": [{"name": "Wire", "url": "https://w/rss", "tier": 1}],
+        "lookback_hours": 36,
+    }
+    items = fetch_all_feeds(config, http_get=_stub_get(FRESHNESS_XML), now=NOW)
+    stage_news_items(db, items)
+    assert db.query(NewsItem).filter_by(title="Fresh").one().source_tier == 1
+
+
+def test_news_item_tier_defaults_to_3(db):
+    db.add(NewsItem(guid_hash="g", feed_name="f", feed_url="u", title="t", link="l"))
+    db.commit()
+    row = db.query(NewsItem).one()
+    assert row.source_tier == 3
+    assert row.published_missing is False
+
+
+def test_default_feeds_are_tiered_and_cover_categories():
+    feeds = DEFAULT_FEEDS_CONFIG["feeds"]
+    assert all(f.get("tier") in (1, 2, 3, 4) and f.get("type") for f in feeds)
+    cats = {f["category"] for f in feeds}
+    assert {"markets", "macro", "commodities", "rates", "crypto"} <= cats
+
+
+def test_legacy_feeds_json_without_tier_still_loads(tmp_path, monkeypatch):
+    import app.lib.briefing.feeds as feeds_mod
+
+    monkeypatch.setattr(feeds_mod, "CONFIG_PATH", tmp_path / "feeds.json")
+    (tmp_path / "feeds.json").write_text(
+        '{"feeds": [{"name": "Old", "url": "https://old/rss", "category": "markets"}]}'
+    )
+    config = load_feeds_config()
+    items = fetch_all_feeds(config, http_get=_stub_get(FRESHNESS_XML), now=NOW)
+    assert items and all(i.source_tier == 3 for i in items)

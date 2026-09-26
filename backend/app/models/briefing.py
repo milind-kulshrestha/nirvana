@@ -25,6 +25,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false as sa_false,
 )
 
 from app.database import Base
@@ -118,6 +119,10 @@ class NewsItem(Base):
     link = Column(String, nullable=False)
     summary = Column(Text, nullable=True)
     source_kind = Column(String(20), nullable=False, default="rss")
+    source_tier = Column(Integer, nullable=False, default=3, server_default="3")
+    published_missing = Column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
     published_at = Column(DateTime, nullable=True)
     fetched_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 

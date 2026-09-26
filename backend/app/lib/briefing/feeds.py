@@ -13,7 +13,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from xml.etree import ElementTree
@@ -24,37 +24,110 @@ logger = logging.getLogger(__name__)
 
 CONFIG_PATH = Path.home() / ".nirvana" / "briefing" / "feeds.json"
 
+# Source tiers (reference: worldmonitor's Tier 1-4 model): 1 = wire/primary,
+# 2 = major outlet, 3 = default/aggregator, 4 = low-trust. ``type`` is
+# "native" (publisher RSS) or "google_news" (Google News RSS search proxy).
+# ``tier``/``type`` are optional in a user feeds.json; see ``source_tier_for``.
+DEFAULT_TIER = 3
+
+_GN = "https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q="
+
 DEFAULT_FEEDS_CONFIG: dict = {
     "feeds": [
         {
             "name": "Reuters Business",
             "url": "https://feeds.reuters.com/reuters/businessNews",
             "category": "markets",
+            "tier": 1,
+            "type": "native",
         },
         {
             "name": "CNBC Top News",
             "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114",
             "category": "markets",
+            "tier": 2,
+            "type": "native",
         },
         {
             "name": "MarketWatch Top Stories",
             "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
             "category": "markets",
+            "tier": 2,
+            "type": "native",
         },
         {
             "name": "Federal Reserve Press Releases",
             "url": "https://www.federalreserve.gov/feeds/press_all.xml",
             "category": "macro",
+            "tier": 1,
+            "type": "native",
         },
         {
             "name": "Yahoo Finance",
             "url": "https://finance.yahoo.com/news/rssindex",
             "category": "markets",
+            "tier": 3,
+            "type": "native",
+        },
+        {
+            "name": "ECB Press Releases",
+            "url": "https://www.ecb.europa.eu/rss/press.html",
+            "category": "macro",
+            "tier": 1,
+            "type": "native",
+        },
+        {
+            "name": "Google News: Economy",
+            "url": _GN + "inflation+OR+jobs+report+OR+GDP+economy+when:1d",
+            "category": "macro",
+            "tier": 3,
+            "type": "google_news",
+        },
+        {
+            "name": "OilPrice.com",
+            "url": "https://oilprice.com/rss/main",
+            "category": "commodities",
+            "tier": 3,
+            "type": "native",
+        },
+        {
+            "name": "Google News: Commodities",
+            "url": _GN + "oil+OR+gold+OR+copper+commodities+when:1d",
+            "category": "commodities",
+            "tier": 3,
+            "type": "google_news",
+        },
+        {
+            "name": "Google News: Rates",
+            "url": _GN + "treasury+yields+OR+bond+market+when:1d",
+            "category": "rates",
+            "tier": 3,
+            "type": "google_news",
+        },
+        {
+            "name": "CoinDesk",
+            "url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+            "category": "crypto",
+            "tier": 2,
+            "type": "native",
+        },
+        {
+            "name": "Cointelegraph",
+            "url": "https://cointelegraph.com/rss",
+            "category": "crypto",
+            "tier": 3,
+            "type": "native",
         },
     ],
     "lookback_hours": 36,
     "max_items_per_feed": 25,
 }
+
+
+def source_tier_for(feed: dict) -> int:
+    """Configured tier (1-4) for a feed; ``DEFAULT_TIER`` when unset or invalid."""
+    tier = feed.get("tier")
+    return tier if tier in (1, 2, 3, 4) else DEFAULT_TIER
 
 
 @dataclass
@@ -68,6 +141,9 @@ class FeedItem:
     link: str
     summary: str | None
     published_at: datetime | None
+    # Missing/unparseable pubDate: staged, but never counted as recent.
+    published_missing: bool = False
+    source_tier: int = DEFAULT_TIER
 
 
 def load_feeds_config() -> dict:
@@ -120,6 +196,7 @@ def _entry_to_item(fields: dict, feed_url: str, feed_name: str) -> FeedItem | No
         summary=(fields.get("description") or fields.get("summary") or "").strip()
         or None,
         published_at=published,
+        published_missing=published is None,
     )
 
 
@@ -148,9 +225,19 @@ def parse_feed(xml_text: str, feed_url: str, feed_name: str) -> list[FeedItem]:
     return items
 
 
-def fetch_all_feeds(config: dict, *, http_get=httpx.get) -> list[FeedItem]:
-    """Fetch and parse every configured feed. A failing feed is skipped."""
+def fetch_all_feeds(
+    config: dict, *, http_get=httpx.get, now: datetime | None = None
+) -> list[FeedItem]:
+    """Fetch and parse every configured feed. A failing feed is skipped.
+
+    Dated items older than ``lookback_hours`` (compared in UTC) are dropped;
+    undated items are kept with ``published_missing=True``.
+    """
     max_items = config.get("max_items_per_feed", 25)
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    cutoff = now - timedelta(hours=config.get("lookback_hours", 36))
     items: list[FeedItem] = []
     for feed in config.get("feeds", []):
         try:
@@ -160,7 +247,11 @@ def fetch_all_feeds(config: dict, *, http_get=httpx.get) -> list[FeedItem]:
         except Exception:
             logger.warning("briefing: feed fetch failed: %s", feed.get("url"))
             continue
-        items.extend(parsed[:max_items])
+        fresh = [i for i in parsed if i.published_at is None or i.published_at >= cutoff]
+        tier = source_tier_for(feed)
+        for item in fresh[:max_items]:
+            item.source_tier = tier
+            items.append(item)
     return items
 
 
@@ -193,6 +284,8 @@ def stage_news_items(db, items: list[FeedItem]) -> int:
                 published_at=item.published_at.replace(tzinfo=None)
                 if item.published_at
                 else None,
+                published_missing=item.published_missing,
+                source_tier=item.source_tier,
             )
         )
         inserted += 1
