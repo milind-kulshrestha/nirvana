@@ -20,7 +20,7 @@ DEFAULT_CONFIG = {
     # Kalshi prediction markets — key ID + private key (inline PEM or file path).
     "kalshi_api_key_id": "",
     "kalshi_private_key_pem": "",
-    "default_model": "anthropic/claude-sonnet-4-6",
+    "default_model": "openrouter/anthropic/claude-sonnet-4.6",
     "refresh_interval_minutes": 15,
     "market_hours_only": True,
     # Marks one-shot migrations as complete so they don't re-run.

@@ -6,6 +6,7 @@ Port of Dexter's scratchpad-backed context management architecture.
 import asyncio
 import json
 import logging
+import os
 import time
 from typing import AsyncGenerator
 
@@ -52,7 +53,9 @@ from app.lib.agent.tool_adapter import (
 )
 from app.lib.agent.models import (
     DEFAULT_MODEL,
+    LEGACY_BUILTINS,
     MEMORY_EXTRACTION_MODEL,
+    cost_per_token,
     get_model_ids,
     get_model_registry,
 )
@@ -261,7 +264,8 @@ def resolve_model(conversation) -> str:
     from app.lib.files.base import SlugError
 
     candidate = getattr(conversation, "model", None) if conversation else None
-    if candidate and candidate in get_model_ids():
+    candidate = _resolve_legacy_model(candidate)
+    if candidate and candidate in _known_model_ids():
         return candidate
 
     agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
@@ -270,19 +274,43 @@ def resolve_model(conversation) -> str:
             agent = files_agents.get_agent(agent_slug)
         except SlugError:
             agent = None
-        if agent and agent.model and agent.model in get_model_ids():
-            return agent.model
+        agent_model = _resolve_legacy_model(agent.model if agent else None)
+        if agent_model and agent_model in _known_model_ids():
+            return agent_model
 
     return DEFAULT_MODEL
 
 
-def _get_api_key_for_model(model_id: str) -> str | None:
-    """Get the API key for the given model from config/env."""
+def _known_model_ids() -> set[str]:
+    return get_model_ids() | LEGACY_BUILTINS.keys()
+
+
+def _config_key_value(config_key: str) -> str | None:
+    """env (upper-cased key) -> config.json, per the config resolution convention."""
     from app.lib.config_manager import config_manager
 
+    return os.getenv(config_key.upper()) or config_manager.get(config_key) or None
+
+
+def _resolve_legacy_model(model_id: str | None) -> str | None:
+    """Map a pre-OpenRouter built-in id: keep it when its direct provider key is
+    configured, else its OpenRouter equivalent (or DEFAULT_MODEL if it has none).
+    Non-legacy ids pass through unchanged."""
+    if model_id not in LEGACY_BUILTINS:
+        return model_id
+    mapped, direct_key = LEGACY_BUILTINS[model_id]
+    if _config_key_value(direct_key):
+        return model_id
+    return mapped or DEFAULT_MODEL
+
+
+def _get_api_key_for_model(model_id: str) -> str | None:
+    """Get the API key for the given model from env/config."""
     for entry in get_model_registry():
         if entry["id"] == model_id:
-            return config_manager.get(entry["config_key"]) or None
+            return _config_key_value(entry["config_key"])
+    if model_id in LEGACY_BUILTINS:
+        return _config_key_value(LEGACY_BUILTINS[model_id][1])
     return None
 
 
@@ -664,7 +692,7 @@ class InvestmentAgent:
                             response_cost = hidden.get("response_cost")
                     if response_cost is None and usage is not None:
                         try:
-                            prompt_cost, completion_cost = litellm.cost_per_token(
+                            prompt_cost, completion_cost = cost_per_token(
                                 model=self.model,
                                 prompt_tokens=usage.prompt_tokens,
                                 completion_tokens=usage.completion_tokens,
@@ -1810,7 +1838,7 @@ async def extract_memory_facts(
         result = validate_long_term_facts(response)
         fill_cost_fallback(
             result,
-            cost_per_token_fn=litellm.cost_per_token,
+            cost_per_token_fn=cost_per_token,
             model=MEMORY_EXTRACTION_MODEL,
         )
     except Exception as e:  # non-fatal: never break the chat response

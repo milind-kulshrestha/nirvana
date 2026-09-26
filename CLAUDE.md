@@ -63,7 +63,7 @@ epic is grilled and ready to build as one batch. State lives in
 
 Native desktop investment-research workspace with live market data and an AI agent that runs analytics, edits app state, and pins artifacts. The agent is the primary interface; pages (Watchlists, Portfolio, ETF, Discover) are dashboards the agent can read from and write to.
 
-**Stack:** FastAPI + SQLAlchemy + SQLite/PostgreSQL · React 19 + Vite + TailwindCSS + shadcn/ui + Zustand · Tauri v2 (Python sidecar) · LiteLLM (multi-provider, default `anthropic/claude-sonnet-4-6`) · yfinance + SEC EDGAR + DuckDB cache · APScheduler
+**Stack:** FastAPI + SQLAlchemy + SQLite/PostgreSQL · React 19 + Vite + TailwindCSS + shadcn/ui + Zustand · Tauri v2 (Python sidecar) · LiteLLM (OpenRouter by default, `openrouter/anthropic/claude-sonnet-4.6`; direct provider keys still work) · yfinance + SEC EDGAR + DuckDB cache · APScheduler
 
 ## Quick Start
 

@@ -30,7 +30,7 @@ from app.lib.agent.memory_extraction import (
     validate_session_summary,
 )
 
-from app.lib.agent.models import MEMORY_EXTRACTION_MODEL
+from app.lib.agent.models import MEMORY_EXTRACTION_MODEL, cost_per_token
 from app.lib.agent.turn_logger import TurnLogger
 
 logger = logging.getLogger(__name__)
@@ -101,7 +101,7 @@ async def extract_session_summary(
         result = validate_session_summary(response)
         fill_cost_fallback(
             result,
-            cost_per_token_fn=litellm.cost_per_token,
+            cost_per_token_fn=cost_per_token,
             model=MEMORY_EXTRACTION_MODEL,
         )
     except Exception as e:  # non-fatal: never break the turn

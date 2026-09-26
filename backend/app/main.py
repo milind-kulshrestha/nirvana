@@ -100,6 +100,18 @@ async def report_resolved_dependency_versions():
 
 
 @app.on_event("startup")
+async def migrate_model_registry():
+    """Rewrite legacy built-in model ids to their OpenRouter equivalents (#302)."""
+    try:
+        from app.lib.agent.models import rewrite_stored_registry
+
+        if rewrite_stored_registry():
+            print("[OK] Model registry migrated to OpenRouter ids")
+    except Exception as e:
+        print(f"[WARNING] Model registry migration failed: {e}")
+
+
+@app.on_event("startup")
 async def seed_file_config():
     """Copy starter agents/skills/instructions/mcp-servers if missing."""
     try:
