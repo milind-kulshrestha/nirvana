@@ -255,8 +255,12 @@ def fetch_all_feeds(
     return items
 
 
-def stage_news_items(db, items: list[FeedItem]) -> int:
-    """Insert items into ``news_items``, skipping known guid_hashes. Returns inserted count."""
+def stage_news_items(db, items: list[FeedItem], user_id: int | None = None) -> int:
+    """Insert items into ``news_items``, skipping known guid_hashes. Returns inserted count.
+
+    With ``user_id``, newly staged items are linked to that user's holdings
+    (issue #183). A linking failure never un-stages news.
+    """
     from app.models.briefing import NewsItem
 
     if not items:
@@ -268,12 +272,12 @@ def stage_news_items(db, items: list[FeedItem]) -> int:
         .filter(NewsItem.guid_hash.in_(hashes))
         .all()
     }
-    inserted = 0
+    new_rows = []
     for item in items:
         if item.guid_hash in existing:
             continue
         existing.add(item.guid_hash)  # dedupe within the batch too
-        db.add(
+        new_rows.append(
             NewsItem(
                 guid_hash=item.guid_hash,
                 feed_name=item.feed_name,
@@ -288,6 +292,14 @@ def stage_news_items(db, items: list[FeedItem]) -> int:
                 source_tier=item.source_tier,
             )
         )
-        inserted += 1
+    db.add_all(new_rows)
     db.commit()
-    return inserted
+    if user_id is not None and new_rows:
+        from app.lib.briefing.news_match import link_news_items
+
+        try:
+            link_news_items(db, new_rows, user_id)
+        except Exception:
+            db.rollback()
+            logger.warning("briefing: news linking failed", exc_info=True)
+    return len(new_rows)

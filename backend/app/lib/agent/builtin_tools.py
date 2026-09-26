@@ -1549,20 +1549,39 @@ _MIN_EVIDENCE_CHARS = 20
 
 
 async def handle_get_news_items(input: dict, ctx: ToolContext) -> ToolResult:
-    """Staged news items within the lookback window, newest first."""
+    """Staged news items within the lookback window, newest first.
+
+    Optional ``symbol`` / ``holdings_only`` keep only items linked to that
+    symbol / to the user's watchlist + portfolio symbols.
+    """
     from datetime import timedelta
 
     from sqlalchemy import func
 
-    from app.models.briefing import NewsItem
+    from app.lib.briefing.news_match import holdings_universe
+    from app.models.briefing import NewsItem, NewsSymbolLink
 
     lookback_hours = input.get("lookback_hours") or 36
     cutoff = datetime.utcnow() - timedelta(hours=lookback_hours)
-    rows = (
+    query = (
         ctx.db.query(NewsItem)
         .filter(NewsItem.published_missing.is_(False))
         .filter(func.coalesce(NewsItem.published_at, NewsItem.fetched_at) >= cutoff)
-        .order_by(func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc())
+    )
+    # Symbol filters ride the news_symbol_links join table (issue #183).
+    symbols: set[str] | None = None
+    if input.get("holdings_only"):
+        symbols = holdings_universe(ctx.db, ctx.user_id)
+    if input.get("symbol"):
+        wanted = input["symbol"].strip().upper()
+        symbols = {wanted} if symbols is None else symbols & {wanted}
+    if symbols is not None:
+        linked = ctx.db.query(NewsSymbolLink.news_item_id).filter(
+            NewsSymbolLink.symbol.in_(symbols)
+        )
+        query = query.filter(NewsItem.id.in_(linked))
+    rows = (
+        query.order_by(func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc())
         .limit(200)
         .all()
     )

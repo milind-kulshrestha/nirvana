@@ -198,11 +198,12 @@ class TestSymbolWidthMigration:
 
         # Stamp past the pre-existing chain gap (see test_alert_migration).
         command.stamp(cfg, "d5b2c3a4e6f7")
-        command.upgrade(cfg, "head")
+        # Target this migration, not "head", so later migrations don't break it.
+        command.upgrade(cfg, "c9e5a3b6d4f0")
 
         with create_engine(url).connect() as conn:
             rev = MigrationContext.configure(conn).get_current_revision()
-        assert rev == "e2a7b3c4d5f6"
+        assert rev == "c9e5a3b6d4f0"
 
 
 class TestSchedulerJob:

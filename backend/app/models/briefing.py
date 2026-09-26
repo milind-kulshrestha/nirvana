@@ -128,3 +128,28 @@ class NewsItem(Base):
 
     def __repr__(self):
         return f"<NewsItem(id={self.id}, feed={self.feed_name!r}, title={self.title[:40]!r})>"
+
+
+class NewsSymbolLink(Base):
+    """A staged headline linked to a symbol it mentions (issue #183).
+
+    A join table (not a JSON column on ``NewsItem``) so symbol -> news is an
+    indexable query. Unique per (item, symbol) keeps re-linking idempotent.
+    """
+
+    __tablename__ = "news_symbol_links"
+    __table_args__ = (UniqueConstraint("news_item_id", "symbol"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    news_item_id = Column(
+        Integer,
+        ForeignKey("news_items.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    symbol = Column(String(20), nullable=False, index=True)
+    match_kind = Column(String(10), nullable=False)  # ticker|name
+    matched_text = Column(String(200), nullable=False)
+
+    def __repr__(self):
+        return f"<NewsSymbolLink(item={self.news_item_id}, symbol={self.symbol!r})>"
