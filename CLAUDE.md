@@ -187,6 +187,8 @@ For the full file/component/library inventory, see `.codesight/CODESIGHT.md`.
   do not trust a note's description of current behaviour over what the code shows.
 - **One issue, one branch, one PR.** Keep the diff scoped to the linked issue;
   no "while I'm here" extras. `/ship` checks tests-green and the `Closes #N` link.
+- **Doc-impact line.** Every PR body updates the docs its change affects in the
+  same diff, or states `Doc impact: none — <why>`; `/ship` blocks without it.
 
 ### Editing / formatting gotchas
 
