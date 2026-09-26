@@ -774,6 +774,23 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "get_signal_convergence",
+        "description": (
+            "Find subjects where several independent briefing signals converge "
+            "within a rolling window (e.g. earnings + guidance + macro on NVDA). "
+            "Returns up to 10 clusters of 2+ signals, best convergence_score first."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "window_days": {
+                    "type": "integer",
+                    "description": "Look-back window in calendar days (default 14)",
+                },
+            },
+        },
+    },
+    {
         "name": "record_signals",
         "description": (
             "Record every scored signal from today's briefing run into the "

@@ -38,6 +38,10 @@ time this fired": what the signal was, whether it made the briefing, and the
 outcome note if one exists. If there is no history, say "first signal for
 this subject" — do not invent a track record.
 
+Call `get_signal_convergence` once. If a shortlisted subject appears as a
+cluster, note "multiple independent signals converging" with its signal types
+and convergence score.
+
 **4. WRITE**
 
 Compose the view: a markdown narrative first (3–6 sentences on what kind of

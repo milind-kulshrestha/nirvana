@@ -1649,6 +1649,19 @@ async def handle_get_signal_history(input: dict, ctx: ToolContext) -> ToolResult
     )
 
 
+async def handle_get_signal_convergence(input: dict, ctx: ToolContext) -> ToolResult:
+    """Subjects where several independent signals stack up (schema D, #184)."""
+    from app.lib.briefing.convergence import convergence
+
+    window_days = input.get("window_days") or 14
+    return ToolResult(
+        output={
+            "window_days": window_days,
+            "clusters": convergence(ctx.db, ctx.user_id, window_days),
+        }
+    )
+
+
 def _snippet(content: str, width: int = 160) -> str:
     """One-line snippet: collapse whitespace, truncate to `width` chars."""
     flat = " ".join((content or "").split())
@@ -2207,6 +2220,13 @@ def build_builtin_registry() -> ToolRegistry:
             handle_get_signal_history,
             ToolClassification.READ,
             "Signal History",
+            None,
+        ),
+        (
+            "get_signal_convergence",
+            handle_get_signal_convergence,
+            ToolClassification.READ,
+            "Signal Convergence",
             None,
         ),
         (
