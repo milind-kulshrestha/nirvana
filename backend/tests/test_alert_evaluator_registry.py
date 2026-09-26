@@ -124,7 +124,12 @@ def test_base_evaluator_param_schema_defaults_empty():
 def test_registry_describe_lists_conditions_with_schemas(registry):
     described = registry.describe()
     by_type = {d["condition_type"]: d for d in described}
-    assert set(by_type) == {"price_above", "price_below", "arbitrage_opportunity"}
+    assert set(by_type) == {
+        "price_above",
+        "price_below",
+        "arbitrage_opportunity",
+        "news_breaking",
+    }
     for d in described:
         assert isinstance(d["label"], str) and d["label"]
         assert d["param_schema"]

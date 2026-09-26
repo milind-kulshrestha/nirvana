@@ -93,3 +93,56 @@ class ArbitrageOpportunityEvaluator(Evaluator):
                 "label": "Minimum profit %",
             }
         }
+
+
+class NewsBreakingEvaluator(Evaluator):
+    """Trip when gated breaking news on the symbol is important enough (#185).
+
+    The eval job builds ``snapshot["breaking"]`` (the single best candidate
+    after ``news_gating``, or None); this checks presence and importance
+    against ``max(min_importance, sensitivity floor)``.
+    """
+
+    condition_type = "news_breaking"
+    label = "Breaking news"
+
+    def validate(self, params: dict) -> None:
+        from app.lib.alerts.news_gating import DEFAULTS
+
+        if "min_importance" in params:
+            value = params["min_importance"]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"min_importance must be numeric: {value!r}")
+            if not 0 <= value <= 100:
+                raise ValueError(f"min_importance must be 0-100: {value!r}")
+        sensitivity = params.get("sensitivity", DEFAULTS["sensitivity"])
+        if sensitivity not in DEFAULTS["sensitivity_floors"]:
+            raise ValueError(
+                f"sensitivity must be one of {sorted(DEFAULTS['sensitivity_floors'])}"
+            )
+
+    def evaluate(self, params: dict, snapshot: dict) -> bool:
+        from app.lib.alerts.news_gating import DEFAULTS
+
+        candidate = snapshot.get("breaking")
+        if not candidate:
+            return False
+        floor = DEFAULTS["sensitivity_floors"][
+            params.get("sensitivity", DEFAULTS["sensitivity"])
+        ]
+        threshold = max(float(params.get("min_importance", DEFAULTS["min_importance"])), floor)
+        return candidate["importance"] >= threshold
+
+    def param_schema(self) -> dict:
+        return {
+            "min_importance": {
+                "type": "number",
+                "required": False,
+                "label": "Minimum importance (0-100, default 40)",
+            },
+            "sensitivity": {
+                "type": "text",
+                "required": False,
+                "label": "Sensitivity: critical | critical-and-high (default)",
+            },
+        }

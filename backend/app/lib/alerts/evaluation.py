@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 REPEAT_COOLDOWN = timedelta(minutes=60)
 
 
-def _build_event(alert, price: float, when: datetime) -> dict:
+def _build_event(alert, price: float | None, when: datetime) -> dict:
     """Shape a trigger event for the notification layer (#80) to consume."""
     return {
         "alert_id": alert.id,
@@ -65,6 +65,7 @@ def evaluate_alerts(
     emit=None,
     prediction_quote_fn=None,
     arbitrage_snapshot_fn=None,
+    breaking_snapshot_fn=None,
     only_prediction: bool = False,
 ) -> list[dict]:
     """Evaluate every armed alert against the latest price; return trigger events.
@@ -83,6 +84,9 @@ def evaluate_alerts(
         arbitrage_snapshot_fn: ``() -> {"best_profit_pct": float | None}`` for
             ``arbitrage_opportunity`` alerts (defaults to the latest persisted
             scan in DuckDB).
+        breaking_snapshot_fn: ``alert -> {"breaking": candidate | None,
+            "guid_hash": str | None}`` for ``news_breaking`` alerts (defaults to
+            refreshing feeds once per run, then ``news_gating.breaking_snapshot``).
         only_prediction: evaluate only prediction-scoped alerts (PM:/KX:
             symbols + arbitrage_opportunity) — used by the 24/7 hourly job so
             stock alerts stay on their market-hours schedule.
@@ -135,6 +139,20 @@ def evaluate_alerts(
                 arbitrage_snapshot = arbitrage_snapshot_fn()
             snapshot = arbitrage_snapshot
             price = snapshot.get("best_profit_pct") or 0.0
+        elif alert.condition_type == "news_breaking":
+            if breaking_snapshot_fn is None:
+                # Fetch feeds once per run, only when a news alert is armed.
+                from app.lib.alerts import news_gating
+
+                news_gating.refresh_breaking_news(
+                    db,
+                    {a.user_id for a in armed if a.condition_type == "news_breaking"},
+                )
+                breaking_snapshot_fn = lambda a: news_gating.breaking_snapshot(  # noqa: E731
+                    db, a, now
+                )
+            snapshot = breaking_snapshot_fn(alert)
+            price = None
         else:
             price = price_for(alert.symbol)
             if price is None:
@@ -166,6 +184,11 @@ def evaluate_alerts(
         alert.status = "armed" if alert.repeat else "triggered"
 
         event = _build_event(alert, price, now)
+        if snapshot.get("breaking"):
+            from app.lib.alerts.news_gating import record_fired
+
+            record_fired(alert, snapshot["guid_hash"])
+            event["breaking"] = snapshot["breaking"]
         events.append(event)
         if emit is not None:
             emit(event)
