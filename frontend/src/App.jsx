@@ -24,6 +24,7 @@ const Discover = lazy(() => import('./pages/Discover'));
 const ETFDashboard = lazy(() => import('./pages/ETFDashboard'));
 const CalendarDashboard = lazy(() => import('./pages/CalendarDashboard'));
 const AlertsDashboard = lazy(() => import('./pages/AlertsDashboard'));
+const MarketRadar = lazy(() => import('./pages/MarketRadar'));
 const PredictionMarkets = lazy(() => import('./pages/PredictionMarkets'));
 const WorkflowsDashboard = lazy(() => import('./pages/WorkflowsDashboard'));
 const WorkflowConfig = lazy(() => import('./pages/WorkflowConfig'));
@@ -125,6 +126,7 @@ function App() {
           <Route path="discover" element={<Discover />} />
           <Route path="etf" element={<ETFDashboard />} />
           <Route path="calendar" element={<CalendarDashboard />} />
+          <Route path="radar" element={<MarketRadar />} />
           <Route path="alerts" element={<AlertsDashboard />} />
           <Route path="predictions" element={<PredictionMarkets />} />
           <Route path="workflows" element={<WorkflowsDashboard />} />

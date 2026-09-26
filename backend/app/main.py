@@ -13,6 +13,7 @@ from app.routes import calendar as calendar_routes
 from app.routes import alerts as alert_routes
 from app.routes import artifacts as artifact_routes
 from app.routes import briefing as briefing_routes
+from app.routes import radar as radar_routes
 from app.routes import prediction_markets as prediction_market_routes
 from app.routes import scheduler as scheduler_routes
 from app.routes import diagnostics as diagnostics_routes
@@ -53,6 +54,7 @@ app.include_router(calendar_routes.router, prefix="/api/calendar", tags=["Calend
 app.include_router(alert_routes.router, prefix="/api/alerts", tags=["Alerts"])
 app.include_router(artifact_routes.router, prefix="/api/artifacts", tags=["Artifacts"])
 app.include_router(briefing_routes.router, prefix="/api/briefing", tags=["Briefing"])
+app.include_router(radar_routes.router, prefix="/api/radar", tags=["Radar"])
 app.include_router(
     prediction_market_routes.router,
     prefix="/api/prediction-markets",
