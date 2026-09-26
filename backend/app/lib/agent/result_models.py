@@ -230,6 +230,30 @@ class SignalHistoryResult(StrictResultModel):
     signals: list[SignalResult]
 
 
+class ConvergenceSignalResult(StrictResultModel):
+    signal_id: int
+    run_date: str
+    signal_type: str
+    score: float | None
+    why_now: str | None
+
+
+class ConvergenceClusterResult(StrictResultModel):
+    subject: str
+    subject_type: str
+    window_days: int
+    signal_count: int
+    distinct_types: int
+    convergence_score: int
+    signal_types: list[str]
+    signals: list[ConvergenceSignalResult]
+
+
+class SignalConvergenceResult(StrictResultModel):
+    window_days: int
+    clusters: list[ConvergenceClusterResult]
+
+
 class ConversationSearchResult(StrictResultModel):
     """search_conversations output — one of matches / conversations / messages,
     depending on the mode (search / browse / scroll). All optional so a single
@@ -472,6 +496,7 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "get_news_items": NewsItemsResult,
     "get_market_internals": MarketInternalsResult,
     "get_signal_history": SignalHistoryResult,
+    "get_signal_convergence": SignalConvergenceResult,
     "record_signals": RecordSignalsResult,
     "search_conversations": ConversationSearchResult,
     "watchlist": WatchlistResult,

@@ -36,6 +36,7 @@ RUN_ALLOW = (
     "get_news_items",
     "get_signal_history",
     "get_market_internals",
+    "get_signal_convergence",
 )
 REGIME_SUBJECT = "__regime__"
 RUN_DENY = (
