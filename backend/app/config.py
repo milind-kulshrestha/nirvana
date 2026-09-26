@@ -109,7 +109,7 @@ class Settings:
     @property
     def DEFAULT_MODEL(self) -> str:
         return os.getenv("DEFAULT_MODEL") or _get_config_manager().get(
-            "default_model", "anthropic/claude-sonnet-4-6"
+            "default_model", "openrouter/anthropic/claude-sonnet-4.6"
         )
 
     @property

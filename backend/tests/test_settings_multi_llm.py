@@ -21,8 +21,8 @@ def test_models_endpoint_returns_registry():
     assert res.status_code == 200
     data = res.json()
     ids = [m["id"] for m in data]
-    assert "anthropic/claude-sonnet-4-6" in ids
-    assert "gpt-4o" in ids
+    assert "openrouter/anthropic/claude-sonnet-4.6" in ids
+    assert "openrouter/openai/gpt-4o" in ids
     for m in data:
         assert "display_name" in m
         assert "provider" in m

@@ -137,8 +137,8 @@ The AI agent is a full-stack feature that enables users to:
 │  Model Registry (app/agent/models.py)                       │
 │  ├─ MODEL_REGISTRY: 8 models × {id, display_name,          │
 │  │    provider, config_key}                                 │
-│  ├─ DEFAULT_MODEL = "anthropic/claude-sonnet-4-6"           │
-│  └─ MEMORY_EXTRACTION_MODEL = "anthropic/claude-haiku-4-5" │
+│  ├─ DEFAULT_MODEL = "openrouter/anthropic/claude-sonnet-4.6"│
+│  └─ MEMORY_EXTRACTION_MODEL = "openrouter/anthropic/claude-haiku-4.5"
 │                                                              │
 │  Tool Adapter (app/agent/tool_adapter.py)                   │
 │  ├─ anthropic_tools_to_openai() - input_schema→parameters  │
@@ -500,7 +500,7 @@ GOOGLE_API_KEY=AIza...
 GROQ_API_KEY=gsk_...
 
 # Override default model (optional)
-DEFAULT_MODEL=anthropic/claude-sonnet-4-6
+DEFAULT_MODEL=openrouter/anthropic/claude-sonnet-4.6
 ```
 
 ### Backend Config (`backend/app/config.py`)
@@ -509,7 +509,7 @@ ANTHROPIC_API_KEY: str   # env or config.json
 OPENAI_API_KEY: str      # env or config.json
 GOOGLE_API_KEY: str      # env or config.json
 GROQ_API_KEY: str        # env or config.json
-DEFAULT_MODEL: str       # env or config.json, default "anthropic/claude-sonnet-4-6"
+DEFAULT_MODEL: str       # env or config.json, default "openrouter/anthropic/claude-sonnet-4.6"
 ```
 
 ### config.json keys (`~/.nirvana/config.json`)
@@ -519,7 +519,7 @@ DEFAULT_MODEL: str       # env or config.json, default "anthropic/claude-sonnet-
   "openai_api_key": "...",
   "google_api_key": "...",
   "groq_api_key": "...",
-  "default_model": "anthropic/claude-sonnet-4-6"
+  "default_model": "openrouter/anthropic/claude-sonnet-4.6"
 }
 ```
 

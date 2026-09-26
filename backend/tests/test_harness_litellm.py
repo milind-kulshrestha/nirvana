@@ -134,9 +134,7 @@ async def test_memory_fact_extraction_keeps_bounded_output_limit():
     response.choices[0].message.content = "[]"
 
     with (
-        patch(
-            "app.lib.agent.harness._get_api_key_for_model", return_value="test-key"
-        ),
+        patch("app.lib.agent.harness._get_api_key_for_model", return_value="test-key"),
         patch(
             "app.lib.agent.harness.litellm.acompletion",
             new_callable=AsyncMock,
@@ -1553,7 +1551,7 @@ async def test_memory_fact_extraction_applies_timeout_and_disables_litellm_retri
     from app.lib.agent.harness import extract_memory_facts
     from app.lib.agent.memory_extraction import MemoryExtractionOutcome
 
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("LLM_OVERALL_TIMEOUT_SECONDS", "11")
     mock_response = MagicMock()
     mock_response.choices = [MagicMock()]

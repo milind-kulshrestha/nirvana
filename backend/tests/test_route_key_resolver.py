@@ -84,9 +84,9 @@ async def test_session_memory_openrouter_only(openrouter_only):
 
 
 @pytest.mark.asyncio
-async def test_anthropic_env_only_unchanged(monkeypatch):
-    """ANTHROPIC_API_KEY in env with no config.json key still works."""
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "env-key")
+async def test_openrouter_env_only_works(monkeypatch):
+    """OPENROUTER_API_KEY in env with no config.json key works."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "env-key")
     _stub_config(monkeypatch, {})
     body = json.dumps({"facts": []})
     with patch.object(
@@ -95,12 +95,22 @@ async def test_anthropic_env_only_unchanged(monkeypatch):
         result = await harness.extract_memory_facts("User: hi", 1)
     assert result.reason != "no_api_key"
     assert call.call_args.kwargs["api_key"] == "env-key"
-    assert "api_base" not in call.call_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_anthropic_key_alone_is_no_api_key(monkeypatch):
+    """Memory extraction is OpenRouter-only (#302): a direct Anthropic key is not used."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "env-key")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    _stub_config(monkeypatch, {})
+    result = await harness.extract_memory_facts("User: hi", 1)
+    assert result.reason == "no_api_key"
 
 
 @pytest.mark.asyncio
 async def test_no_key_anywhere_is_no_api_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     _stub_config(monkeypatch, {})
     result = await harness.extract_memory_facts("User: hi", 1)
     assert result.reason == "no_api_key"
