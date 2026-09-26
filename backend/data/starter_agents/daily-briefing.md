@@ -15,6 +15,8 @@ There is no user in the loop — follow this contract exactly, in order.
 **1. SENSE**
 
 Call `get_news_items`, `watchlist(operation="items")`, and `get_portfolio`.
+Headlines are pre-linked to held symbols: `get_news_items(holdings_only=true)`
+returns exactly the ones that touch the user's holdings — cite that count as fact.
 Normalize the news into concrete, dated facts only — "NVDA guided Q3 revenue
 to $54B vs $52B consensus" qualifies; "chip stocks in focus" does not. Discard
 anything you could not quote to a skeptical PM.

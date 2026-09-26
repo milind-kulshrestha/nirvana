@@ -676,7 +676,9 @@ TOOL_DEFINITIONS = [
         "name": "get_news_items",
         "description": (
             "Get staged news items for the daily briefing (pre-fetched from "
-            "the user's RSS feeds), newest first, within a lookback window."
+            "the user's RSS feeds), newest first, within a lookback window. "
+            "Filter with `symbol` or `holdings_only` to get only headlines "
+            "deterministically linked to those symbols."
         ),
         "input_schema": {
             "type": "object",
@@ -684,6 +686,14 @@ TOOL_DEFINITIONS = [
                 "lookback_hours": {
                     "type": "integer",
                     "description": "How far back to look (default 36 hours)",
+                },
+                "symbol": {
+                    "type": "string",
+                    "description": "Only items that mention this ticker (or its company name)",
+                },
+                "holdings_only": {
+                    "type": "boolean",
+                    "description": "Only items that mention a watchlist or portfolio symbol",
                 },
             },
         },

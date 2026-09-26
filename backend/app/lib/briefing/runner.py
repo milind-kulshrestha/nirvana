@@ -187,7 +187,7 @@ def run_daily_briefing(
             from app.lib.briefing.feeds import stage_news_items
 
             items = (fetch or _default_fetch)()
-            run.news_count = stage_news_items(db, items)
+            run.news_count = stage_news_items(db, items, user_id=user.id)
         except Exception:
             logger.warning("briefing: feed staging failed", exc_info=True)
             run.news_count = 0
