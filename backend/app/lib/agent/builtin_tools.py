@@ -1560,6 +1560,7 @@ async def handle_get_news_items(input: dict, ctx: ToolContext) -> ToolResult:
     cutoff = datetime.utcnow() - timedelta(hours=lookback_hours)
     rows = (
         ctx.db.query(NewsItem)
+        .filter(NewsItem.published_missing.is_(False))
         .filter(func.coalesce(NewsItem.published_at, NewsItem.fetched_at) >= cutoff)
         .order_by(func.coalesce(NewsItem.published_at, NewsItem.fetched_at).desc())
         .limit(200)

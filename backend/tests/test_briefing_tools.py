@@ -93,6 +93,19 @@ async def test_get_news_items_respects_lookback(ctx, db):
 
 
 @pytest.mark.asyncio
+async def test_get_news_items_excludes_undated(ctx, db):
+    """#182: an undated item (published_missing) is never in a recency window,
+    even though its fetched_at is recent."""
+    _news(db, "fresh", hours_ago=2)
+    undated = _news(db, "undated", hours_ago=1, published_missing=True)
+    undated.published_at = None
+    db.commit()
+    result = await handle_get_news_items({"lookback_hours": 36}, ctx)
+    titles = [i["title"] for i in result.output["items"]]
+    assert titles == ["fresh"]
+
+
+@pytest.mark.asyncio
 async def test_record_signals_requires_running_run(ctx):
     result = await handle_record_signals({"signals": [GOOD_SIGNAL]}, ctx)
     assert result.error is not None
