@@ -101,6 +101,12 @@ class Settings:
         )
 
     @property
+    def OPENROUTER_API_KEY(self) -> str:
+        return os.getenv("OPENROUTER_API_KEY") or _get_config_manager().get(
+            "openrouter_api_key", ""
+        )
+
+    @property
     def DEFAULT_MODEL(self) -> str:
         return os.getenv("DEFAULT_MODEL") or _get_config_manager().get(
             "default_model", "anthropic/claude-sonnet-4-6"

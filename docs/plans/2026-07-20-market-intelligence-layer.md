@@ -260,6 +260,18 @@ Read `alerts/evaluation.py` (the monitor loop) before starting.
 **TDD:** duplicate within cooldown suppressed; tier-3 keyword-only suppressed;
 below `min_importance` no-trip; one alert per batch; `repeat` re-arms.
 
+**As built (#185):** knobs live in `news_gating.DEFAULTS` (recency 60 min on
+`published_at`, undated + tier >= 3 dropped, global cooldown 15 min per user,
+per-alert cooldown = `REPEAT_COOLDOWN`). Dedupe keys on `NewsItem.guid_hash`,
+kept in `Alert.params["_fired"]` (cap 200, no migration). Importance 0-100 comes
+from OpenRouter Jev (`typesafe/jev-1.13`, Decisions API Score question, levels
+minor/notable/major/critical -> 0/33/67/100, key `OPENROUTER_API_KEY` ->
+`openrouter_api_key`); no key / error / timeout / confidence < 0.5 falls back to
+tier base (T1 40, T2 25) + 15 per keyword hit, cap 100. Feeds are fetched inside
+the alert eval job only when a `news_breaking` alert is armed; the trip event
+carries the candidate under `event["breaking"]`. `stage_news_items` now converts
+`published_at` to UTC before dropping the offset.
+
 ### F — Market Radar page  → Phase 3
 
 **Backend** `GET /api/radar/snapshot` (mount in `main.py`) aggregating A (regime) +
