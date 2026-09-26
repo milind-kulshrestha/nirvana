@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fmtCurrency, fmtCompact, fmtPct, fmtDelta } from './format';
+import { fmtCurrency, fmtCompact, fmtPct, fmtDelta, fmtNumber } from './format';
 
 // P2 (#113): one number formatter (findings 14, 15, 18).
 describe('fmtCurrency', () => {
@@ -58,5 +58,14 @@ describe('fmtDelta (direction survives without color)', () => {
   });
   it('handles nullish', () => {
     expect(fmtDelta(null)).toBe('—');
+  });
+});
+
+describe('fmtNumber (plain grouped number, no currency)', () => {
+  it('groups thousands at 2 decimals', () => {
+    expect(fmtNumber(5712.5)).toBe('5,712.50');
+  });
+  it('handles nullish', () => {
+    expect(fmtNumber(undefined)).toBe('—');
   });
 });

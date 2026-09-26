@@ -12,6 +12,7 @@ import {
   Bell,
   TrendingUp,
   CalendarClock,
+  Radar,
 } from 'lucide-react';
 import { selectedClasses } from '../../lib/selectedState';
 
@@ -21,6 +22,7 @@ const NAV_ITEMS = [
   { label: 'Portfolio', path: '/portfolio', icon: Briefcase },
   { label: 'ETF', path: '/etf', icon: PieChart },
   { label: 'Calendar', path: '/calendar', icon: CalendarDays },
+  { label: 'Radar', path: '/radar', icon: Radar },
   { label: 'Alerts', path: '/alerts', icon: Bell },
   { label: 'Predictions', path: '/predictions', icon: TrendingUp },
   { label: 'Views', path: '/views', icon: LayoutDashboard },

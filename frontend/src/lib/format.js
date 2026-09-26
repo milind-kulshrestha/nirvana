@@ -47,3 +47,9 @@ export function fmtDelta(n, render = (v) => v.toFixed(2)) {
   const arrow = n > 0 ? ARROW_UP : ARROW_DOWN;
   return `${arrow} ${render(Math.abs(n))}`;
 }
+
+// Plain grouped number for non-dollar levels (index points, VIX) — 2 decimals.
+export function fmtNumber(n) {
+  if (isNil(n)) return DASH;
+  return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}

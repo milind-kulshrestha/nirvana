@@ -48,6 +48,15 @@ describe('GlobalTopNav', () => {
     await unmount();
   });
 
+  it('exposes a single Radar entry that navigates to /radar', async () => {
+    const { container, unmount } = await mount();
+    const links = [...container.querySelectorAll('a')];
+    const radarLinks = links.filter((a) => a.textContent.includes('Radar'));
+    expect(radarLinks).toHaveLength(1);
+    expect(radarLinks[0].getAttribute('href')).toBe('/radar');
+    await unmount();
+  });
+
   it('exposes a single Research entry that navigates to /research', async () => {
     const { container, unmount } = await mount();
     const links = [...container.querySelectorAll('a')];
