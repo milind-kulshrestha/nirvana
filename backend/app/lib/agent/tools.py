@@ -352,6 +352,40 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "add_model",
+        "description": (
+            "Add an LLM model to the user's model registry so it appears in the "
+            "model picker. Use when the user asks to add a model by its LiteLLM "
+            "id (e.g. 'zai/glm-5.3'). No-op if the id is already registered."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "LiteLLM model id, '<provider>/<model>'.",
+                },
+                "display_name": {
+                    "type": "string",
+                    "description": "Human-readable name for the picker.",
+                },
+                "provider": {
+                    "type": "string",
+                    "description": "Provider slug, e.g. anthropic, openai, zai.",
+                },
+                "config_key": {
+                    "type": "string",
+                    "description": "Config key holding the API key. Defaults to '<provider>_api_key'.",
+                },
+                "base_url": {
+                    "type": "string",
+                    "description": "Optional custom API base URL.",
+                },
+            },
+            "required": ["id", "display_name", "provider"],
+        },
+    },
+    {
         "name": "forget_fact",
         "description": (
             "Permanently delete a remembered fact by its id (get the id from "

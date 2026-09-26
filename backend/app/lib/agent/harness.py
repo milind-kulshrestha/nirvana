@@ -254,7 +254,7 @@ def compose_system_prompt_parts(
 def resolve_model(conversation) -> str:
     """Silent fallback chain: ``conversation.model → agent.model → DEFAULT_MODEL``.
 
-    Any value not in ``MODEL_IDS`` is treated as missing — no error event, no
+    Any value not in ``get_model_ids()`` is treated as missing — no error event, no
     SSE banner. The user picked simplicity per the Phase 4 plan.
     """
     from app.lib.files import agents as files_agents
