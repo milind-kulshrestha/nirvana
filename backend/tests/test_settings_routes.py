@@ -194,16 +194,32 @@ def test_delete_all_facts_clears_user_scope(client, db_session, test_user):
 
 
 # ---------------------------------------------------------------------------
-# Status reports anthropic as the only required key
+# Status: OpenRouter is the required key, but an existing Anthropic key
+# satisfies it (#304) so current users are not re-onboarded.
 # ---------------------------------------------------------------------------
 
 
-def test_status_reports_only_anthropic_as_required(tmp_home, client):
+def test_status_reports_only_openrouter_as_required(tmp_home, client):
     resp = client.get("/api/settings/status")
     assert resp.status_code == 200
-    body = resp.json()
-    # With a brand-new config, only anthropic should be flagged missing.
-    assert body["missing_keys"] == ["anthropic_api_key"]
+    # With a brand-new config, only openrouter should be flagged missing.
+    assert resp.json()["missing_keys"] == ["openrouter_api_key"]
+
+
+@pytest.mark.parametrize("key", ["openrouter_api_key", "anthropic_api_key"])
+def test_status_no_missing_keys_when_either_llm_key_set(tmp_home, client, key):
+    assert client.put("/api/settings", json={key: "sk-test-123456"}).status_code == 200
+    assert client.get("/api/settings/status").json()["missing_keys"] == []
+
+
+def test_openrouter_key_persists_masked(tmp_home, client):
+    from app.lib.config_manager import config_manager
+
+    body = client.put(
+        "/api/settings", json={"openrouter_api_key": "sk-or-v1-abcdef"}
+    ).json()
+    assert body["openrouter_api_key"] != "sk-or-v1-abcdef"
+    assert config_manager.get("openrouter_api_key") == "sk-or-v1-abcdef"
 
 
 # ---------------------------------------------------------------------------
