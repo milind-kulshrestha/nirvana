@@ -1,6 +1,6 @@
 ---
-description: Rebuild working context, then render + email a Now-What progress report
-allowed-tools: Bash(python3 scripts/now_what.py:*), Read, Glob, Grep, Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git rev-list:*), Bash(git ls-files:*), Bash(cat:*), Bash(head:*), Bash(wc:*)
+description: Rebuild working context, then render + publish a Now-What progress report
+allowed-tools: Bash(python3 scripts/now_what.py:*), Read, Glob, Grep, Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git branch:*), Bash(git rev-parse:*), Bash(git rev-list:*), Bash(git ls-files:*), Bash(git worktree:*), Bash(git add:*), Bash(git commit:*), Bash(git push:*), Bash(cat:*), Bash(head:*), Bash(wc:*), Bash(cp:*), Bash(curl:*)
 ---
 
 # `/now-what` — context rebuild + progress report
@@ -11,19 +11,18 @@ Two outputs, one workflow:
    context after a `/clear` or long compaction: git state, the canonical plan,
    the diff that's in flight, and the actionable TODOs in modified files.
 2. **HTML report for the user.** The same context, plus your synthesised
-   judgement (next best action, risks, success criteria), is rendered into an
-   email-safe HTML document and sent. The email body and the in-chat summary
-   are kept in sync.
+   judgement (next best action, risks, success criteria), is rendered into a
+   self-contained HTML document and published to gh-pages. The published report
+   and the in-chat summary are kept in sync.
 
 The Python orchestrator at `scripts/now_what.py` does the mechanical work
-(git, template substitution, mailer). You do the judgement.
+(git, template substitution). You do the judgement and the publish.
 
 ## Args
 
-- `/now-what` — full run: gather → synthesise → render → email
-- `/now-what dry-run` — render the HTML but do not send (still prints the
+- `/now-what` — full run: gather → synthesise → render → publish
+- `/now-what dry-run` — render the HTML but do not publish (still prints the
   in-chat summary; saves to `reports/now-what-latest.html`)
-- `/now-what email=foo@bar.com` — override the recipient
 
 ---
 
@@ -130,29 +129,35 @@ The renderer colours chips automatically from `action` and `severity` strings.
 ```
 
 Prints the path of the saved report (e.g. `reports/now-what-2026-05-17-1432.html`).
-A copy is also written to `reports/now-what-latest.html` so the mailer and any
-dashboards have a stable URL.
+A copy is also written to `reports/now-what-latest.html` so the publish step and
+any dashboards have a stable local path.
 
-## Phase 5 — Email (skip when `dry-run`)
+## Phase 5 — Publish to gh-pages (skip when `dry-run`)
+
+Email is dead — `scripts/now_what.py send` is a disabled no-op (local mail has
+no relay). Publish the rendered HTML to the `gh-pages` branch instead, following
+`docs/templates/report/PUBLISHING.md`. Use a stable slug so the report keeps one
+URL (e.g. `now-what`):
 
 ```bash
-!python3 scripts/now_what.py send                       # default recipient
-!python3 scripts/now_what.py send --email=foo@bar.com   # override
-!python3 scripts/now_what.py send --dry-run             # render the headers but don't transmit
+git worktree add /tmp/nirvana-pages gh-pages
+cp reports/now-what-latest.html /tmp/nirvana-pages/now-what.html
+# edit /tmp/nirvana-pages/index.html — add/update the <li> for now-what.html
+git -C /tmp/nirvana-pages add now-what.html index.html
+git -C /tmp/nirvana-pages commit -m "publish now-what report"
+git -C /tmp/nirvana-pages push origin gh-pages
+git worktree remove /tmp/nirvana-pages
 ```
 
-Recipient resolution order:
+Then **verify** before claiming it's live (Pages deploys lag 1-5 min):
 
-1. `--email=` flag
-2. `NOW_WHAT_RECIPIENT` env var
-3. `EMAIL` env var
-4. `~/.claude/now-what.recipient` (one line, one email)
-5. `git log -1 --format=%ae`
+```bash
+curl -s -o /dev/null -w '%{http_code}' https://milind-kulshrestha.github.io/nirvana/now-what.html
+```
 
-Transport tried in order: `sendmail -t` → `msmtp -t`. If neither is on the
-PATH, the script reports `transport: null` and leaves the file on disk; tell
-the user to open it (`reports/now-what-latest.html`) or pipe it to their mailer
-manually.
+Retry until it returns `200`. If it never does, the report is **not published** —
+tell the user the last HTTP code and leave the file on disk
+(`reports/now-what-latest.html`).
 
 ## Phase 6 — Confirm in chat
 
@@ -160,14 +165,13 @@ Always print this block — even on dry-run:
 
 ```
 ✓ Now-What
-  recipient: <recipient>
-  subject:   <subject>
   saved:     reports/now-what-YYYY-MM-DD-HHMM.html
-  transport: <sendmail|msmtp|none>  (or "(dry-run, not sent)")
+  published: https://milind-kulshrestha.github.io/nirvana/now-what.html  (or "(dry-run, not published)")
+  status:    <HTTP 200 | not published — HTTP NNN>
 ```
 
 Then a terse in-chat snapshot so the user gets the answer without opening the
-email:
+published report:
 
 ```markdown
 # Now What
@@ -207,10 +211,10 @@ email:
 
 | Path                                            | Purpose                                |
 |-------------------------------------------------|----------------------------------------|
-| `scripts/now_what.py`                           | Orchestrator (gather/render/send)      |
-| `docs/templates/now-what/report.html`           | Email-safe template with placeholders  |
+| `scripts/now_what.py`                           | Orchestrator (gather/render; send is a disabled no-op) |
+| `docs/templates/now-what/report.html`           | Self-contained template with placeholders |
 | `docs/templates/now-what/report.example.html`   | Reference output (read-only)           |
+| `docs/templates/report/PUBLISHING.md`           | gh-pages publish flow                   |
 | `reports/now-what-YYYY-MM-DD-HHMM.html`         | Timestamped render — created           |
 | `reports/now-what-latest.html`                  | Latest render — overwritten            |
 | `/tmp/now-what-ctx.json`                        | Synthesised context blob — overwritten |
-| `~/.claude/now-what.recipient`                  | Default recipient (read-only)          |

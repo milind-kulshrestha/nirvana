@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nirvana — REPORT TITLE</title>
+<!--
+  Nirvana report skeleton — the ONE template for all three report kinds
+  (design / status / ship). You fill it in by hand per report; there is
+  NO renderer and NO placeholder-substitution engine (deliberate: the
+  report content is judgment, not a data merge — see report/README.md).
+
+  How to use:
+    1. Copy this file to <report-slug>.html (e.g. factory-200-design.html).
+    2. Replace REPORT TITLE / SUBTITLE / the KIND pill / the sections.
+    3. Keep it self-contained — no external CSS/JS/fonts, no network.
+    4. Publish per report/PUBLISHING.md.
+
+  House style is locked below (matches the first published report,
+  harness-parity-roadmap.html): dark analyst theme, amber #f59e0b accent,
+  max-width 720px. Do not inline new hex outside this <style> block.
+-->
+<style>
+  :root{
+    --bg:#0d0f13; --card:#161a21; --card2:#1c212b; --border:#2a303c;
+    --fg:#e7e9ee; --muted:#9aa3b2; --amber:#f59e0b;
+    --green:#4ade80; --blue:#60a5fa; --red:#f87171; --purple:#c084fc;
+    --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Monaco,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0 auto; background:var(--bg); color:var(--fg);
+    font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    padding:0 16px 64px; max-width:720px;
+  }
+  header{padding:28px 0 8px; border-bottom:1px solid var(--border); margin-bottom:20px}
+  h1{font-size:26px; margin:0 0 4px; letter-spacing:-.02em}
+  h1 .amber{color:var(--amber)}
+  .sub{color:var(--muted); font-size:14px; margin:0}
+  h2{font-size:19px; margin:34px 0 12px; letter-spacing:-.01em; display:flex; align-items:center; gap:8px}
+  h2 .dot{width:8px; height:8px; border-radius:50%; background:var(--amber); flex:none}
+  h3{font-size:15px; margin:18px 0 8px}
+  p{margin:10px 0}
+  .lead{color:var(--muted); font-size:15px}
+  .mono{font-family:var(--mono); font-variant-numeric:tabular-nums}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; margin:12px 0}
+  ul{margin:8px 0; padding-left:20px}
+  li{margin:6px 0}
+  .muted{color:var(--muted)}
+  .pill{display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; vertical-align:middle; white-space:nowrap}
+  .p-design{background:rgba(96,165,250,.15); color:var(--blue)}
+  .p-status{background:rgba(245,158,11,.15); color:var(--amber)}
+  .p-ship{background:rgba(74,222,128,.15); color:var(--green)}
+  .p-done{background:rgba(74,222,128,.15); color:var(--green)}
+  .p-open{background:rgba(245,158,11,.15); color:var(--amber)}
+  .p-blocked{background:rgba(248,113,113,.15); color:var(--red)}
+  .callout{border-left:3px solid var(--amber); background:var(--card2); border-radius:0 12px 12px 0; padding:12px 14px; margin:12px 0}
+  .callout.risk{border-color:var(--red)}
+  table{width:100%; border-collapse:collapse; margin:12px 0; font-size:14px}
+  th,td{text-align:left; padding:8px 10px; border-bottom:1px solid var(--card2)}
+  th{color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.04em}
+  .empty{color:var(--muted); font-style:italic; padding:16px; text-align:center}
+  footer{margin-top:40px; padding-top:16px; border-top:1px solid var(--border); color:var(--muted); font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <!-- Swap the pill class per kind: p-design | p-status | p-ship -->
+  <span class="pill p-design">DESIGN</span>
+  <h1><span class="amber">Nirvana</span> — REPORT TITLE</h1>
+  <p class="sub">SUBTITLE · <span class="mono">epic #NNN</span> · YYYY-MM-DD</p>
+</header>
+
+<p class="lead">
+  One-paragraph lead: what this report is and what it asks of the reader.
+  For a design report, this is the gate — say plainly what you need approved.
+</p>
+
+<!--
+  SECTIONS: keep the shared skeleton; use the section set for your KIND.
+  See report/README.md for the required sections per kind. The blocks below
+  are examples of the reusable pieces — copy what you need, delete the rest.
+-->
+
+<h2><span class="dot"></span>Section heading</h2>
+<div class="card">
+  <p>Prose or a list. Cite <span class="mono">path:line</span> for claims.</p>
+</div>
+
+<h2><span class="dot"></span>A table (e.g. children, PRs, decisions)</h2>
+<table>
+  <thead><tr><th>Item</th><th>Status</th><th>Note</th></tr></thead>
+  <tbody>
+    <tr><td class="mono">#210</td><td><span class="pill p-done">done</span></td><td>merged</td></tr>
+    <!-- empty state: when there is nothing yet, show this row instead -->
+    <!-- <tr><td colspan="3" class="empty">No items yet.</td></tr> -->
+  </tbody>
+</table>
+
+<div class="callout risk">
+  <strong>Risk / blocker.</strong> Name it and what would unblock it.
+</div>
+
+<footer>
+  Delivery: gh-pages · <span class="mono">https://milind-kulshrestha.github.io/nirvana/</span><br>
+  Feedback: reply in plain words next session — that reply is the gate verdict.
+</footer>
+</body>
+</html>

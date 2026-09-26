@@ -13,12 +13,13 @@ Three subcommands:
            drops conditional sections, writes the populated HTML to disk, and
            prints the saved path.
 
-  send     Reads an HTML file (--input or stdin) and sends it as the body of an
-           email with content-type text/html. Tries sendmail → msmtp → keeps
-           the file on disk and prints a fallback message.
+  send     Disabled. Email delivery is dead on this machine (no mail relay);
+           it never transmitted. Kept as a no-op that points the caller at the
+           gh-pages publish flow (docs/templates/report/PUBLISHING.md).
 
 Stdlib only. Designed to be invoked from `.claude/commands/now-what.md`.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -26,7 +27,6 @@ import datetime as dt
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -42,17 +42,17 @@ TEMPLATE_PATH = PROJECT_ROOT / "docs" / "templates" / "now-what" / "report.html"
 REPORTS_DIR = PROJECT_ROOT / "reports"
 
 ACTION_CHIP_COLORS = {
-    "Edit":   {"bg": "#fef6e7", "fg": "#8a5a00"},
-    "New":    {"bg": "#eaf8ed", "fg": "#1d7a3a"},
+    "Edit": {"bg": "#fef6e7", "fg": "#8a5a00"},
+    "New": {"bg": "#eaf8ed", "fg": "#1d7a3a"},
     "Delete": {"bg": "#fef0ef", "fg": "#c62820"},
-    "Move":   {"bg": "#f5f5f5", "fg": "#525252"},
-    "Read":   {"bg": "#f5f5f5", "fg": "#525252"},
+    "Move": {"bg": "#f5f5f5", "fg": "#525252"},
+    "Read": {"bg": "#f5f5f5", "fg": "#525252"},
 }
 
 SEVERITY_COLORS = {
     "Blocker": {"color": "#ff3b30", "bg": "#fef0ef", "fg": "#c62820"},
-    "Watch":   {"color": "#ff9500", "bg": "#fff4e6", "fg": "#a35d00"},
-    "Open Q":  {"color": "#f59e0b", "bg": "#fef6e7", "fg": "#8a5a00"},
+    "Watch": {"color": "#ff9500", "bg": "#fff4e6", "fg": "#a35d00"},
+    "Open Q": {"color": "#f59e0b", "bg": "#fef6e7", "fg": "#8a5a00"},
 }
 
 TREE_CLEAN = {"bg": "#eaf8ed", "fg": "#1d7a3a"}
@@ -102,8 +102,14 @@ def gather() -> dict[str, Any]:
     ahead = run(["git", "rev-list", "--count", f"{base}..HEAD"]) or "0"
     behind = run(["git", "rev-list", "--count", f"HEAD..{base}"]) or "0"
 
-    tracked_changed = [f for f in run(["git", "diff", "--name-only", "HEAD"]).splitlines() if f]
-    untracked = [f for f in run(["git", "ls-files", "--others", "--exclude-standard"]).splitlines() if f]
+    tracked_changed = [
+        f for f in run(["git", "diff", "--name-only", "HEAD"]).splitlines() if f
+    ]
+    untracked = [
+        f
+        for f in run(["git", "ls-files", "--others", "--exclude-standard"]).splitlines()
+        if f
+    ]
     modified_files = tracked_changed + untracked
     is_clean = len(modified_files) == 0
 
@@ -130,7 +136,9 @@ def gather() -> dict[str, Any]:
 
     return {
         "project_name": os.environ.get("NOW_WHAT_PROJECT", PROJECT_ROOT.name).title(),
-        "report_timestamp": dt.datetime.now().astimezone().strftime("%b %-d, %Y · %H:%M %Z"),
+        "report_timestamp": dt.datetime.now()
+        .astimezone()
+        .strftime("%b %-d, %Y · %H:%M %Z"),
         "git": {
             "branch": branch,
             "short_sha": short_sha,
@@ -138,7 +146,9 @@ def gather() -> dict[str, Any]:
             "commits_ahead": int(ahead) if ahead.isdigit() else 0,
             "commits_behind": int(behind) if behind.isdigit() else 0,
             "is_clean": is_clean,
-            "tree_state": "Clean" if is_clean else f"Dirty · {len(modified_files)} files",
+            "tree_state": "Clean"
+            if is_clean
+            else f"Dirty · {len(modified_files)} files",
             "modified_files": modified_files,
             "files_changed_count": files_changed,
             "lines_added": lines_added,
@@ -152,7 +162,9 @@ def gather() -> dict[str, Any]:
             "excerpt": plan_excerpt,
         },
         "evidence": {
-            "git": _evidence_git(is_clean, files_changed, lines_added, lines_removed, ahead, behind),
+            "git": _evidence_git(
+                is_clean, files_changed, lines_added, lines_removed, ahead, behind
+            ),
             "todo_hits": _evidence_todos(todos),
         },
     }
@@ -183,15 +195,19 @@ def _scan_todos(files: list[str]) -> list[dict[str, Any]]:
         if path.stat().st_size > 1_000_000:
             continue
         try:
-            for lineno, line in enumerate(path.read_text(errors="replace").splitlines(), start=1):
+            for lineno, line in enumerate(
+                path.read_text(errors="replace").splitlines(), start=1
+            ):
                 m = TODO_PATTERN.search(line)
                 if m:
-                    hits.append({
-                        "file": rel,
-                        "line": lineno,
-                        "type": m.group(1).upper(),
-                        "text": (m.group(2) or "").strip()[:200],
-                    })
+                    hits.append(
+                        {
+                            "file": rel,
+                            "line": lineno,
+                            "type": m.group(1).upper(),
+                            "text": (m.group(2) or "").strip()[:200],
+                        }
+                    )
                 if len(hits) >= 30:
                     return hits
         except (OSError, UnicodeDecodeError):
@@ -199,7 +215,9 @@ def _scan_todos(files: list[str]) -> list[dict[str, Any]]:
     return hits
 
 
-def _evidence_git(clean: bool, files: int, ins: int, dels: int, ahead: str, behind: str) -> str:
+def _evidence_git(
+    clean: bool, files: int, ins: int, dels: int, ahead: str, behind: str
+) -> str:
     bits = ["status", "branch", f"ahead/behind ({ahead}/{behind})", "last 5 commits"]
     if files or ins or dels:
         bits.append(f"diff --stat ({files} files / +{ins} / −{dels})")
@@ -308,6 +326,7 @@ def _flatten(ctx: dict[str, Any]) -> dict[str, str]:
 def _drop_sections(html: str, drop: set[str]) -> str:
     def replace(match: re.Match) -> str:
         return "" if match.group("name") in drop else match.group(0)
+
     return SECTION_PATTERN.sub(replace, html)
 
 
@@ -340,83 +359,39 @@ def render_and_save(ctx: dict[str, Any], out_path: Path | None = None) -> Path:
 
 
 # ----------------------------------------------------------------------------
-# send
+# send — disabled
 # ----------------------------------------------------------------------------
+#
+# Email delivery is dead on this machine: local sendmail has no relay (Postfix
+# down), so messages queued into a black hole and never arrived while `send`
+# still reported "transport: sendmail" success. Reports now publish to the
+# gh-pages branch instead — see docs/templates/report/PUBLISHING.md. This stub
+# stays so the CLI surface doesn't break; it never transmits and never claims
+# delivery.
 
-def _resolve_recipient(explicit: str | None) -> str:
-    if explicit:
-        return explicit
-    env_email = os.environ.get("NOW_WHAT_RECIPIENT") or os.environ.get("EMAIL")
-    if env_email:
-        return env_email
-    cfg = Path.home() / ".claude" / "now-what.recipient"
-    if cfg.exists():
-        first = cfg.read_text().strip().splitlines()
-        if first:
-            return first[0].strip()
-    return run(["git", "log", "-1", "--format=%ae"]) or "user@localhost"
-
-
-def _build_message(html_body: str, recipient: str, subject: str, sender: str) -> str:
-    headers = [
-        f"From: {sender}",
-        f"To: {recipient}",
-        f"Subject: {subject}",
-        "MIME-Version: 1.0",
-        "Content-Type: text/html; charset=UTF-8",
-    ]
-    return "\r\n".join(headers) + "\r\n\r\n" + html_body
+PUBLISH_REDIRECT = (
+    "Email delivery is disabled (no local mail relay). "
+    "Publish the report to gh-pages instead: see docs/templates/report/PUBLISHING.md "
+    "→ https://milind-kulshrestha.github.io/nirvana/"
+)
 
 
-def send(html_path: Path, recipient: str | None, subject: str | None,
-         dry_run: bool = False) -> dict[str, Any]:
-    recipient = _resolve_recipient(recipient)
-    branch = run(["git", "branch", "--show-current"]) or "(detached)"
-    project = os.environ.get("NOW_WHAT_PROJECT", PROJECT_ROOT.name).title()
-    subject = subject or f"Now What · {project} · {dt.datetime.now().strftime('%b %-d')} · {branch}"
-    sender = os.environ.get("NOW_WHAT_SENDER") or f"Claude Code <claude-code@{socket.gethostname()}>"
-    html_body = html_path.read_text()
-    message = _build_message(html_body, recipient, subject, sender)
-
-    result = {
-        "recipient": recipient,
-        "subject": subject,
+def send(
+    html_path: Path, recipient: str | None, subject: str | None, dry_run: bool = False
+) -> dict[str, Any]:
+    """No-op mailer: email is dead here; direct the caller to gh-pages."""
+    return {
         "saved": str(html_path),
         "transport": None,
-        "dry_run": dry_run,
+        "email_disabled": True,
+        "message": PUBLISH_REDIRECT,
     }
-    if dry_run:
-        return result
-
-    for transport in ("sendmail", "msmtp"):
-        binary = _which(transport)
-        if not binary:
-            continue
-        proc = subprocess.run(
-            [binary, "-t"],
-            input=message,
-            capture_output=True,
-            text=True,
-        )
-        if proc.returncode == 0:
-            result["transport"] = transport
-            return result
-        result["error"] = proc.stderr.strip()[:500]
-    result["transport"] = None
-    return result
-
-
-def _which(name: str) -> str | None:
-    for path in os.environ.get("PATH", "").split(os.pathsep):
-        candidate = Path(path) / name
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
 
 
 # ----------------------------------------------------------------------------
 # CLI
 # ----------------------------------------------------------------------------
+
 
 def _read_input(arg: str | None) -> str:
     if arg and arg != "-":
@@ -431,14 +406,22 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("gather", help="Print raw repo context as JSON")
 
     p_render = sub.add_parser("render", help="Render the report HTML")
-    p_render.add_argument("--input", help="Path to synthesised JSON (or - for stdin)", default="-")
+    p_render.add_argument(
+        "--input", help="Path to synthesised JSON (or - for stdin)", default="-"
+    )
     p_render.add_argument("--out", help="Override output path")
 
-    p_send = sub.add_parser("send", help="Email the rendered report")
-    p_send.add_argument("--input", help="Path to HTML to send (defaults to reports/now-what-latest.html)")
-    p_send.add_argument("--email", help="Override recipient")
-    p_send.add_argument("--subject", help="Override subject line")
-    p_send.add_argument("--dry-run", action="store_true")
+    p_send = sub.add_parser(
+        "send", help="Disabled — email is dead; publish to gh-pages instead"
+    )
+    p_send.add_argument(
+        "--input",
+        help="Path to the rendered HTML (defaults to reports/now-what-latest.html)",
+    )
+    # --email/--subject/--dry-run were mailer options; email delivery is gone.
+    p_send.add_argument("--email", help=argparse.SUPPRESS)
+    p_send.add_argument("--subject", help=argparse.SUPPRESS)
+    p_send.add_argument("--dry-run", action="store_true", help=argparse.SUPPRESS)
 
     args = parser.parse_args(argv)
 
@@ -459,14 +442,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "send":
-        html_path = Path(args.input) if args.input else REPORTS_DIR / "now-what-latest.html"
+        html_path = (
+            Path(args.input) if args.input else REPORTS_DIR / "now-what-latest.html"
+        )
         if not html_path.exists():
-            print(f"error: {html_path} does not exist; run render first", file=sys.stderr)
+            print(
+                f"error: {html_path} does not exist; run render first", file=sys.stderr
+            )
             return 2
         result = send(html_path, args.email, args.subject, dry_run=args.dry_run)
         json.dump(result, sys.stdout, indent=2)
         sys.stdout.write("\n")
-        return 0 if result.get("transport") or result.get("dry_run") else 1
+        # Email is disabled: exit non-zero so callers don't treat it as sent.
+        return 1
 
     return 1
 

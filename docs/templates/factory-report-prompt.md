@@ -1,20 +1,32 @@
-# Report prompt — `/factory` buildout
+# Report prompt — `/factory` reports
 
-Edit this file to change what the buildout report covers or how it reads, then
-tell me "regenerate the factory report". I read this file as the instruction set
-and rewrite `workspace/factory-buildout-report.html` to match.
+`/factory` produces three report kinds across an epic's life, all from one
+template family and one delivery channel. This file is the instruction set for
+what each report covers; the shared skeleton, section sets, and publish flow live
+in [`report/`](report/):
 
-## Output
+- [`report/skeleton.html`](report/skeleton.html) — the one HTML template (fill by hand; no renderer).
+- [`report/README.md`](report/README.md) — the three kinds + required sections.
+- [`report/PUBLISHING.md`](report/PUBLISHING.md) — the gh-pages publish flow.
 
-- Single self-contained HTML file at `workspace/factory-buildout-report.html`
-  (no external assets, no network).
-- House style from `workspace/scheduled-workflows-explainer.html`: dark analyst
-  theme, amber `#f59e0b` accent, mono for code/state, terse voice, no emoji.
-- Every section carries a **feedback textarea** that autosaves to `localStorage`.
-  A sticky toolbar exposes: copy-feedback-as-markdown, download `.md`, clear.
-  The markdown export is what the user hands back to me to drive the build.
+Edit this file to change what a report covers or how it reads, then tell me
+"regenerate the <kind> report". Delivery is gh-pages
+(`https://milind-kulshrestha.github.io/nirvana/<report>.html`); email is dead
+(`scripts/now_what.py send` is a disabled no-op).
 
-## What the report must cover (sections)
+## The three kinds
+
+| Kind | When | The one job |
+|------|------|-------------|
+| **design** | before building, once the brief is locked | the gate — decisions + recommendations the user approves or redirects |
+| **status** | mid-drain | burndown — PRs open, blocked stories, red tests |
+| **ship** | after the drain merges | what merged, what closed, review cost |
+
+Section sets per kind are in [`report/README.md`](report/README.md). Everything
+below is the extra depth the **design** report carries (it's the richest — it
+has to earn the build).
+
+## design report — sections
 
 1. **What it is & where it sits** — /factory vs /flow vs /loop, one-line each.
 2. **The line** — the four phases with which are gated vs autonomous.
@@ -36,22 +48,35 @@ and rewrite `workspace/factory-buildout-report.html` to match.
     the LLM, so a model can't constrain it. Revisit only if real Python
     reads/writes the manifest or the shapes are shared with backend app code.
 
-## Rules for the content
+## Rules for the content (all kinds)
 
+- Self-contained HTML from `report/skeleton.html`. No external assets, no
+  network. Dark analyst theme, amber `#f59e0b` accent, mono for code/state,
+  terse voice, no emoji.
 - Ground claims in real repo paths (`docs/plans/...`, memory files, existing
   `/flow` + `/loop` specs). No invented file paths.
-- Every genuinely open choice is a numbered **DECISION** block with my
-  recommended default in green — feedback resolves it, so I never stall on it.
+- Every genuinely open choice in a design report is a numbered **DECISION** block
+  with my recommended default — feedback resolves it, so I never stall on it.
 - Carry forward locked context: vision is already set
   (`docs/plans/2026-07-06-vision-and-brand.md`), so the grill is *alignment*, not
   re-derivation. /factory is a NEW command, not a change to /flow or /loop.
 - Inherit the /loop worktree-isolation fix as a hard requirement
   (see memory `project_loop_worktree_isolation_broken.md`).
 
+## Delivery
+
+Publish per [`report/PUBLISHING.md`](report/PUBLISHING.md): gh-pages worktree →
+copy HTML under a slug → commit → push → update `index.html` → curl-verify the
+URL returns `200` before claiming it's live (Pages deploys lag 1-5 min). If the
+push fails, report the failure — never claim a report is published without a
+`200`. Feedback is the user's plain-words reply next session; for the design
+report that reply is the gate verdict.
+
 ## Tunable knobs (change these, I regenerate)
 
-- DECISION defaults (D1 test-gate timing, D2 story source, D3 draft PRs,
-  D4 concurrency, D5 dependencies, D6 durable brief doc, D7 Pydantic vs raw JSON).
-- Section list above — add/remove/reorder.
+- DECISION defaults (design report): D1 test-gate timing, D2 story source,
+  D3 draft PRs, D4 concurrency, D5 dependencies, D6 durable brief doc,
+  D7 Pydantic vs raw JSON.
+- Section list per kind — see `report/README.md`; add/remove/reorder there.
 - Depth: currently ~one screen per section. Say "go deeper on phase N" or
   "trim to a one-pager".
