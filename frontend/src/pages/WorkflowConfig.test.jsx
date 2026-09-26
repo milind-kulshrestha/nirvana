@@ -108,7 +108,7 @@ describe('WorkflowConfig', () => {
     const putCall = fetch.mock.calls.find(([, opts]) => opts?.method === 'PUT');
     expect(putCall).toBeTruthy();
     expect(String(putCall[0])).toContain('/api/files/views/macro');
-    const body = JSON.parse(putCall[1].body);
+    const body = JSON.parse(putCall[1].body).payload; // ViewWriteRequest wraps the view
     // full-replace: title + blocks travel with the workflow
     expect(body.title).toBe('Macro weekly');
     expect(body.blocks).toHaveLength(1);
