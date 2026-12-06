@@ -181,7 +181,10 @@ async def test_stream_requests_usage_and_reports_tokens_and_cost():
 
     # 1. We opted into streamed usage.
     assert captured_kwargs.get("stream_options") == {"include_usage": True}
-    assert captured_kwargs["timeout"] == 120.0
+    # The provider request timeout is the overall ceiling (#327: 600s default).
+    from app.config import settings
+
+    assert captured_kwargs["timeout"] == settings.LLM_OVERALL_TIMEOUT_SECONDS
     assert captured_kwargs["num_retries"] == 0
 
     # 2. The empty-choices usage chunk did not crash the loop.

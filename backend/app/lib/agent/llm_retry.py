@@ -208,7 +208,14 @@ async def stream_chunks_with_timeouts(
             except StopAsyncIteration:
                 return
             yield first_chunk
-            async for chunk in iterator:
+            idle_timeout = settings.LLM_STREAM_IDLE_TIMEOUT_SECONDS
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(
+                        iterator.__anext__(), timeout=idle_timeout
+                    )
+                except StopAsyncIteration:
+                    return
                 yield chunk
     except BaseException:
         if response_stream is not None:
