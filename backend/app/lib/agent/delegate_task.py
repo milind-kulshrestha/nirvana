@@ -115,6 +115,12 @@ def read_only_registry() -> ToolRegistry:
     return reg
 
 
+def _emit(ctx: ToolContext, event: dict) -> None:
+    emit = getattr(ctx, "emit", None)
+    if emit is not None:
+        emit(event)
+
+
 def _extract_tool_calls(message: Any) -> list[dict]:
     """Pull tool calls off a non-streaming LiteLLM message into plain dicts."""
     calls = []
@@ -142,6 +148,7 @@ async def run_child(
     scratchpad_dir: Path | None = None,
     max_iterations: int = _MAX_CHILD_ITERATIONS,
     budget_s: float = CHILD_BUDGET_S,
+    index: int = 0,
 ) -> str:
     """Run one isolated child agent loop and return its final summary text.
 
@@ -170,6 +177,13 @@ async def run_child(
     openai_tools = anthropic_tools_to_openai(tool_schemas) if tool_schemas else []
     deadline = time.monotonic() + budget_s
 
+    def step(status: str, **extra: Any) -> None:
+        # UI-only progress (#322): never added to the parent's context.
+        _emit(ctx, {"type": "subagent_step", "child": index, "goal": goal,
+                    "status": status, **extra})
+
+    step("started")
+
     def remaining() -> float:
         left = deadline - time.monotonic()
         if left <= 0:
@@ -197,6 +211,7 @@ async def run_child(
                 kwargs["tool_choice"] = "auto"
 
             llm_start = time.monotonic()
+            step("thinking")
             kwargs["timeout"] = remaining()
             try:
                 response = await asyncio.wait_for(
@@ -245,6 +260,15 @@ async def run_child(
                     result_text = str(result)
                     ok = not result.is_error
                     err = result.error
+                step("tool", tool=call["name"], ok=ok)
+                if not ok:
+                    from app.lib.agent.harness import _missing_config_notice
+
+                    notice = _missing_config_notice(
+                        call["name"], json.dumps({"error": err})
+                    )
+                    if notice:
+                        _emit(ctx, notice)
                 scratchpad.record_tool_call(call["name"])
                 scratchpad.add_tool_result(call["name"], call["input"], result_text)
                 turn_log.log_tool_call(
@@ -262,12 +286,15 @@ async def run_child(
                 final_text or "[child reached iteration limit without a summary]"
             )
     except asyncio.TimeoutError:
+        step("timed_out")
         turn_log.log_context_event("child_timeout", budget_s=budget_s)
         findings = scratchpad.get_tool_results()[:_PARTIAL_FINDINGS_CHARS]
         final_text = f"[child timed out after {budget_s:g}s; findings so far]\n{findings}"
     except asyncio.CancelledError:
         turn_log.log_context_event("cancelled")
         raise
+    else:
+        step("failed" if final_text.startswith("[child failed") else "done")
     finally:
         # Always close the child's turn — on timeout and on cancel too — so a
         # stopped delegation never leaves a turn without turn_end (C188).
@@ -396,6 +423,7 @@ def build_delegate_task_tool(
                     base_url=base_url,
                     scratchpad_dir=scratchpad_dir,
                     budget_s=budget,
+                    index=index,
                 )
             return {"goal": task["goal"], "summary": summary}
 

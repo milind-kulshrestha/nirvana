@@ -543,6 +543,37 @@ class InvestmentAgent:
                 turn_log.log_turn_end()
             raise
 
+    async def _drain_tool_events(self, coro, holder: dict):
+        """Run ``coro`` while yielding events tools push via ``ToolContext.emit``.
+
+        The coroutine's return value lands in ``holder["result"]``. The emit
+        channel is closed (set back to None) when the batch ends or is cancelled.
+        """
+        queue: asyncio.Queue = asyncio.Queue()
+        self.tool_context.emit = queue.put_nowait
+        task = asyncio.ensure_future(coro)
+        getter = None
+        try:
+            while True:
+                getter = asyncio.ensure_future(queue.get())
+                done, _ = await asyncio.wait(
+                    {task, getter}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if getter in done:
+                    yield getter.result()
+                    continue
+                getter.cancel()
+                break
+            while not queue.empty():
+                yield queue.get_nowait()
+            holder["result"] = task.result()
+        finally:
+            self.tool_context.emit = None
+            if getter is not None and not getter.done():
+                getter.cancel()
+            if not task.done():
+                task.cancel()
+
     async def _stream_response(
         self,
         messages: list[dict],
@@ -567,6 +598,7 @@ class InvestmentAgent:
         - {"type": "tool_result", "tool": "...", "output": {...}}
         - {"type": "action_proposed", "action_id": ..., "description": "..."}
         - {"type": "notice", "kind": "missing_config", "tool": "...", "message": "..."}
+        - {"type": "subagent_step", "child": N, "goal": "...", "status": "started|thinking|tool|done|timed_out|failed", "tool": "...", "ok": bool}
         - {"type": "tool_limit", "tool": "...", "warning": "...", "blocked": false}
         - {"type": "context_cleared", "cleared_count": N, "kept_count": N}
         - {"type": "done", "content": "...", "usage": {...}}
@@ -1410,11 +1442,21 @@ class InvestmentAgent:
                     )
 
                 batch_start = time.monotonic()
-                batch_results = await execute_tool_batch(
-                    batch_calls,
-                    self.tool_context,
-                    concurrency=self.config.read_concurrency,
-                )
+                # Drain progress events tools emit while they run (e.g. a
+                # delegate_task's subagent steps) so a long tool isn't a black
+                # box (#322). ponytail: read batch only — the serial path runs
+                # WRITE tools, none of which emit yet.
+                holder: dict = {}
+                async for tool_event in self._drain_tool_events(
+                    execute_tool_batch(
+                        batch_calls,
+                        self.tool_context,
+                        concurrency=self.config.read_concurrency,
+                    ),
+                    holder,
+                ):
+                    yield tool_event
+                batch_results = holder["result"]
                 batch_elapsed_ms = int((time.monotonic() - batch_start) * 1000)
                 per_tool_ms = batch_elapsed_ms // max(len(batch_results), 1)
 

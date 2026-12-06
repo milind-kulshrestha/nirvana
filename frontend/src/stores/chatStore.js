@@ -99,6 +99,29 @@ function upsertToolCall(toolCalls, call) {
   return toolCalls.map((tc, j) => (j === i ? { ...tc, ...call } : tc));
 }
 
+// ponytail: steps attach to the latest delegate_task call — the event carries
+// no parent tool_use_id; add one if a turn ever runs two delegations at once.
+function applySubagentStep(toolCalls, event) {
+  let i = -1;
+  toolCalls.forEach((tc, j) => {
+    if (tc.tool === 'delegate_task') i = j;
+  });
+  if (i === -1) return toolCalls;
+  return toolCalls.map((tc, j) => {
+    if (j !== i) return tc;
+    const subagents = [...(tc.subagents || [])];
+    const prev = subagents[event.child] || { steps: 0 };
+    subagents[event.child] = {
+      goal: event.goal,
+      status: event.status,
+      tool: event.tool,
+      ok: event.ok,
+      steps: prev.steps + (event.status === 'tool' ? 1 : 0),
+    };
+    return { ...tc, subagents };
+  });
+}
+
 const useChatStore = create((set, get) => ({
   // State
   conversations: [],
@@ -422,6 +445,7 @@ const useChatStore = create((set, get) => ({
       event.type === 'tool_call' ||
       event.type === 'tool_result' ||
       event.type === 'notice' ||
+      event.type === 'subagent_step' ||
       event.type === 'done';
     if (streamId !== undefined && contentEvent && !get()._ownsStream(streamId)) {
       return;
@@ -434,6 +458,17 @@ const useChatStore = create((set, get) => ({
         set((s) => ({
           messages: s.messages.map((m) =>
             m.id === id ? { ...m, thinking: (m.thinking || '') + event.content } : m
+          ),
+        }));
+        break;
+      }
+
+      case 'subagent_step': {
+        // Live child progress for the running delegate_task chip (#322).
+        const id = get()._ensureStreamingMessage();
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === id ? { ...m, toolCalls: applySubagentStep(m.toolCalls || [], event) } : m
           ),
         }));
         break;

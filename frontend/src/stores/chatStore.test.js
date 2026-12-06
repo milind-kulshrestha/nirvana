@@ -875,3 +875,25 @@ describe('chatStore notices (#312)', () => {
     expect(notices).toEqual([{ kind: 'missing_config', tool: 'web_search', message: 'EXA_API_KEY not configured.' }]);
   });
 });
+
+describe('chatStore subagent steps (#322)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('tracks each child on the running delegate_task call', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    const apply = useChatStore.getState()._applyStreamEvent;
+    apply({ type: 'tool_call', tool: 'delegate_task', input: {}, tool_use_id: 'd1' });
+    apply({ type: 'subagent_step', child: 0, goal: 'spreads', status: 'started' });
+    apply({ type: 'subagent_step', child: 1, goal: 'S&P', status: 'started' });
+    apply({ type: 'subagent_step', child: 0, goal: 'spreads', status: 'tool', tool: 'stocks', ok: true });
+    apply({ type: 'subagent_step', child: 1, goal: 'S&P', status: 'timed_out' });
+    const tc = useChatStore.getState().messages.at(-1).toolCalls[0];
+    expect(tc.subagents).toEqual([
+      { goal: 'spreads', status: 'tool', tool: 'stocks', ok: true, steps: 1 },
+      { goal: 'S&P', status: 'timed_out', tool: undefined, ok: undefined, steps: 0 },
+    ]);
+  });
+});
