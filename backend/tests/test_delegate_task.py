@@ -363,3 +363,93 @@ async def test_children_use_the_parent_turn_model_and_full_rules(tmp_path):
 def test_remember_fact_stays_out_of_the_child_pool():
     """remember_fact mutates; its dynamic READ only means 'auto-allow' (#128)."""
     assert "remember_fact" not in read_only_registry().names
+
+
+# ---------------------------------------------------------------------------
+# #321 — a stuck child can't hang the parent; every child logs turn_end
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_hung_child_times_out_with_partial_findings(tmp_path):
+    calls = 0
+
+    async def completion(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return _msg(tool_calls=[_tool_call("c1", "probe", {"symbol": "LQD"})])
+        await asyncio.sleep(3600)  # provider never answers
+
+    reg, _ = _registry_with_probe()
+    summary = await run_child(
+        goal="g",
+        context="",
+        registry=reg,
+        ctx=ToolContext(db=None, user_id=1),
+        model="m",
+        completion=completion,
+        child_id=931,
+        log_dir=tmp_path / "logs",
+        scratchpad_dir=tmp_path / "scratch",
+        budget_s=0.2,
+    )
+    assert summary.startswith("[child timed out after 0.2s")
+    assert "LQD" in summary  # findings so far are handed back
+    events = [e["event"] for e in read_log(931, log_dir=tmp_path / "logs")]
+    assert events[-1] == "turn_end"
+
+
+@pytest.mark.asyncio
+async def test_parent_returns_when_one_child_hangs(tmp_path):
+    async def completion(**kwargs):
+        if "slow" in json.dumps(kwargs["messages"]):
+            await asyncio.sleep(3600)
+        return _msg(content="fast summary")
+
+    tool = build_delegate_task_tool(
+        registry=read_only_registry(),
+        completion=completion,
+        scratchpad_dir=tmp_path,
+        child_budget_s=0.2,
+    )
+    res = await asyncio.wait_for(
+        tool.handler(
+            {"tasks": [{"goal": "fast"}, {"goal": "slow"}]},
+            ToolContext(db=None, user_id=1),
+        ),
+        timeout=5,
+    )
+    summaries = [r["summary"] for r in res.output["results"]]
+    assert summaries[0] == "fast summary"
+    assert summaries[1].startswith("[child timed out")
+
+
+@pytest.mark.asyncio
+async def test_cancelled_child_still_logs_turn_end(tmp_path):
+    started = asyncio.Event()
+
+    async def completion(**kwargs):
+        started.set()
+        await asyncio.sleep(3600)
+
+    task = asyncio.create_task(
+        run_child(
+            goal="g",
+            context="",
+            registry=read_only_registry(),
+            ctx=ToolContext(db=None, user_id=1),
+            model="m",
+            completion=completion,
+            child_id=932,
+            log_dir=tmp_path / "logs",
+            scratchpad_dir=tmp_path / "scratch",
+        )
+    )
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    events = read_log(932, log_dir=tmp_path / "logs")
+    assert [e["event"] for e in events][-1] == "turn_end"
+    assert any(e.get("kind") == "cancelled" for e in events)

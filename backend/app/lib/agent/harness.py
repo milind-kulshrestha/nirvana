@@ -4,6 +4,7 @@ Port of Dexter's scratchpad-backed context management architecture.
 """
 
 import asyncio
+from contextlib import aclosing
 import json
 import re
 import logging
@@ -523,6 +524,30 @@ class InvestmentAgent:
         messages: list[dict],
         resume_context: dict | None = None,
     ) -> AsyncGenerator[dict, None]:
+        """Stream a turn; see ``_stream_response`` for the event contract.
+
+        Closes the turn log on any cancellation. The LLM phase logs its own
+        cancel; a cancel while a tool runs (e.g. a long delegate_task) used to
+        leave the turn with no ``turn_end`` at all (#321, C188).
+        """
+        self._turn_log = None
+        inner = self._stream_response(messages, resume_context=resume_context)
+        try:
+            async with aclosing(inner):
+                async for event in inner:
+                    yield event
+        except (asyncio.CancelledError, GeneratorExit):
+            turn_log = self._turn_log
+            if turn_log is not None and not turn_log.ended:
+                turn_log.log_context_event("cancelled", phase="tools")
+                turn_log.log_turn_end()
+            raise
+
+    async def _stream_response(
+        self,
+        messages: list[dict],
+        resume_context: dict | None = None,
+    ) -> AsyncGenerator[dict, None]:
         """Stream agent response with tool use support.
 
         ``resume_context`` (optional) re-enters the loop after a user-confirmed
@@ -582,6 +607,7 @@ class InvestmentAgent:
 
         # Turn logger — structured JSONL to ~/.nirvana/logs/
         turn_log = TurnLogger(self.conversation_id)
+        self._turn_log = turn_log
         conversation = self._load_conversation()
         agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
         turn_log.log_turn_start(

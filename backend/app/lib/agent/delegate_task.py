@@ -51,6 +51,11 @@ logger = logging.getLogger(__name__)
 CONCURRENCY_CAP = 3
 # Bound each child's loop so a runaway plan can't burn unbounded spend.
 _MAX_CHILD_ITERATIONS = 8
+# Wall-clock budget per child (seconds); a stuck call ends the child, not the
+# parent turn (#321). Overridable via config key ``delegate_child_timeout_s``.
+CHILD_BUDGET_S = 120.0
+# Cap on scratchpad text handed back when a child times out.
+_PARTIAL_FINDINGS_CHARS = 3000
 # Child conversation ids live in their own high range so they never collide with
 # real conversation ids in the shared logs/scratchpad dirs.
 _CHILD_ID_BASE = 900_000
@@ -136,11 +141,14 @@ async def run_child(
     log_dir: Path | None = None,
     scratchpad_dir: Path | None = None,
     max_iterations: int = _MAX_CHILD_ITERATIONS,
+    budget_s: float = CHILD_BUDGET_S,
 ) -> str:
     """Run one isolated child agent loop and return its final summary text.
 
     ``completion`` is injected (``litellm.acompletion`` in production, a fake in
-    tests) so the whole loop is testable without a provider.
+    tests) so the whole loop is testable without a provider. The whole run is
+    bounded by ``budget_s``: a stuck provider or tool call ends the child with
+    its findings so far instead of hanging the parent turn (#321, C188).
     """
     # Shared stable layer: tool policy, data freshness and data-limit rules
     # apply to children too (#320).
@@ -160,84 +168,110 @@ async def run_child(
 
     tool_schemas = registry.to_api_schemas()
     openai_tools = anthropic_tools_to_openai(tool_schemas) if tool_schemas else []
+    deadline = time.monotonic() + budget_s
+
+    def remaining() -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise asyncio.TimeoutError
+        return left
 
     final_text = ""
-    for iteration in range(1, max_iterations + 1):
-        prompt = build_iteration_prompt(
-            query,
-            scratchpad.get_tool_results(),
-            scratchpad.format_tool_usage_for_prompt(),
-        )
-        messages = convert_messages_to_openai(
-            [{"role": "user", "content": prompt}], system_prompt
-        )
-        kwargs: dict = {"model": model, "messages": messages, "stream": False}
-        if api_key:
-            kwargs["api_key"] = api_key
-        if base_url:
-            kwargs["api_base"] = base_url
-        if openai_tools:
-            kwargs["tools"] = openai_tools
-            kwargs["tool_choice"] = "auto"
-
-        llm_start = time.monotonic()
-        try:
-            response = await completion(**kwargs)
-        except Exception as exc:  # noqa: BLE001 — surface as summary, never crash parent
-            logger.warning("delegate child %s LLM call failed: %s", child_id, exc)
-            final_text = f"[child failed: {exc}]"
-            break
-
-        message = response.choices[0].message
-        usage = getattr(response, "usage", None)
-        turn_log.log_llm_call(
-            iteration=iteration,
-            input_tokens=getattr(usage, "prompt_tokens", None),
-            output_tokens=getattr(usage, "completion_tokens", None),
-            cost_usd=None,
-            duration_ms=int((time.monotonic() - llm_start) * 1000),
-            finish_reason=getattr(response.choices[0], "finish_reason", None),
-        )
-
-        tool_calls = _extract_tool_calls(message)
-        if not tool_calls:
-            final_text = (message.content or "").strip()
-            break
-
-        for call in tool_calls:
-            tool = registry.get(call["name"])
-            tool_start = time.monotonic()
-            if tool is None:
-                # READ-only pool: an unavailable tool is the isolation guarantee
-                # working, not an error to escalate. Feed it back so the child
-                # re-plans within its allowed toolset.
-                result_text = (
-                    f"Tool '{call['name']}' is not available to a subagent "
-                    "(read-only toolset)."
-                )
-                ok = False
-                err = result_text
-            else:
-                result = await execute_tool(tool, call["input"], ctx)
-                result_text = str(result)
-                ok = not result.is_error
-                err = result.error
-            scratchpad.record_tool_call(call["name"])
-            scratchpad.add_tool_result(call["name"], call["input"], result_text)
-            turn_log.log_tool_call(
-                iteration=iteration,
-                tool_name=call["name"],
-                tool_input=call["input"],
-                output=result_text,
-                duration_ms=int((time.monotonic() - tool_start) * 1000),
-                success=ok,
-                error=err,
+    try:
+        for iteration in range(1, max_iterations + 1):
+            prompt = build_iteration_prompt(
+                query,
+                scratchpad.get_tool_results(),
+                scratchpad.format_tool_usage_for_prompt(),
             )
-    else:
-        # Loop exhausted without a plain-text answer.
-        final_text = final_text or "[child reached iteration limit without a summary]"
+            messages = convert_messages_to_openai(
+                [{"role": "user", "content": prompt}], system_prompt
+            )
+            kwargs: dict = {"model": model, "messages": messages, "stream": False}
+            if api_key:
+                kwargs["api_key"] = api_key
+            if base_url:
+                kwargs["api_base"] = base_url
+            if openai_tools:
+                kwargs["tools"] = openai_tools
+                kwargs["tool_choice"] = "auto"
 
-    turn_log.log_turn_end(response_length=len(final_text))
+            llm_start = time.monotonic()
+            kwargs["timeout"] = remaining()
+            try:
+                response = await asyncio.wait_for(
+                    completion(**kwargs), timeout=kwargs["timeout"]
+                )
+            except asyncio.TimeoutError:
+                raise  # the budget, handled below — not a provider failure
+            except Exception as exc:  # noqa: BLE001 — surface as summary, never crash parent
+                logger.warning("delegate child %s LLM call failed: %s", child_id, exc)
+                final_text = f"[child failed: {exc}]"
+                break
+
+            message = response.choices[0].message
+            usage = getattr(response, "usage", None)
+            turn_log.log_llm_call(
+                iteration=iteration,
+                input_tokens=getattr(usage, "prompt_tokens", None),
+                output_tokens=getattr(usage, "completion_tokens", None),
+                cost_usd=None,
+                duration_ms=int((time.monotonic() - llm_start) * 1000),
+                finish_reason=getattr(response.choices[0], "finish_reason", None),
+            )
+
+            tool_calls = _extract_tool_calls(message)
+            if not tool_calls:
+                final_text = (message.content or "").strip()
+                break
+
+            for call in tool_calls:
+                tool = registry.get(call["name"])
+                tool_start = time.monotonic()
+                if tool is None:
+                    # READ-only pool: an unavailable tool is the isolation
+                    # guarantee working, not an error to escalate. Feed it back
+                    # so the child re-plans within its allowed toolset.
+                    result_text = (
+                        f"Tool '{call['name']}' is not available to a subagent "
+                        "(read-only toolset)."
+                    )
+                    ok = False
+                    err = result_text
+                else:
+                    result = await asyncio.wait_for(
+                        execute_tool(tool, call["input"], ctx), timeout=remaining()
+                    )
+                    result_text = str(result)
+                    ok = not result.is_error
+                    err = result.error
+                scratchpad.record_tool_call(call["name"])
+                scratchpad.add_tool_result(call["name"], call["input"], result_text)
+                turn_log.log_tool_call(
+                    iteration=iteration,
+                    tool_name=call["name"],
+                    tool_input=call["input"],
+                    output=result_text,
+                    duration_ms=int((time.monotonic() - tool_start) * 1000),
+                    success=ok,
+                    error=err,
+                )
+        else:
+            # Loop exhausted without a plain-text answer.
+            final_text = (
+                final_text or "[child reached iteration limit without a summary]"
+            )
+    except asyncio.TimeoutError:
+        turn_log.log_context_event("child_timeout", budget_s=budget_s)
+        findings = scratchpad.get_tool_results()[:_PARTIAL_FINDINGS_CHARS]
+        final_text = f"[child timed out after {budget_s:g}s; findings so far]\n{findings}"
+    except asyncio.CancelledError:
+        turn_log.log_context_event("cancelled")
+        raise
+    finally:
+        # Always close the child's turn — on timeout and on cancel too — so a
+        # stopped delegation never leaves a turn without turn_end (C188).
+        turn_log.log_turn_end(response_length=len(final_text))
     return final_text or "[child produced no summary]"
 
 
@@ -297,6 +331,7 @@ def build_delegate_task_tool(
     registry: ToolRegistry | None = None,
     completion: _CompletionFn | None = None,
     scratchpad_dir: Path | None = None,
+    child_budget_s: float | None = None,
 ) -> Tool:
     """Build the parent-facing ``delegate_task`` tool.
 
@@ -336,6 +371,15 @@ def build_delegate_task_tool(
         # turns don't collide either.
         salt = _CHILD_ID_BASE + (int(time.time() * 1000) % 90_000) * 10
 
+        if child_budget_s is not None:
+            budget = child_budget_s
+        else:
+            from app.lib.config_manager import config_manager
+
+            budget = float(
+                config_manager.get("delegate_child_timeout_s", CHILD_BUDGET_S)
+            )
+
         sem = asyncio.Semaphore(CONCURRENCY_CAP)
 
         async def _run_one(index: int, task: dict) -> dict:
@@ -351,6 +395,7 @@ def build_delegate_task_tool(
                     api_key=api_key,
                     base_url=base_url,
                     scratchpad_dir=scratchpad_dir,
+                    budget_s=budget,
                 )
             return {"goal": task["goal"], "summary": summary}
 
