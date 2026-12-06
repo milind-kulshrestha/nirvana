@@ -41,7 +41,7 @@ function subagentDot(sa) {
 
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
-  const { text, toolCalls, thinking, notices, status, reason } = block.content || {};
+  const { text, toolCalls, thinking, notices, status, reason, action } = block.content || {};
   const componentContext = block.metadata?.componentContext || null;
 
   // Check if this is the last assistant block currently streaming
@@ -58,7 +58,17 @@ export default function MessageBlock({ block }) {
           role="status"
           className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground"
         >
-          Stopped — {reason || 'the turn did not finish'}. What's below is a partial result.
+          {text || toolCalls?.length
+            ? <>Stopped — {reason || 'the turn did not finish'}. What's below is a partial result.</>
+            : <>Couldn't answer — {reason || 'the turn did not finish'}</>}
+          {action === 'settings' && (
+            <>
+              {' '}
+              <Link to="/settings/api-keys" className="font-medium text-primary underline-offset-2 hover:underline">
+                Open Settings → API Keys
+              </Link>
+            </>
+          )}
         </div>
       )}
 

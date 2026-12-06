@@ -699,16 +699,16 @@ const useChatStore = create((set, get) => ({
         // The turn stopped early (timeout, cut-off, bad tool args, provider
         // error). Keep what was already shown and flag it (#326) — the server
         // saves it the same way, so a reload shows the same thing.
-        const reason = event.reason || event.message || event.type;
-        const { streamingMessageId } = get();
-        if (streamingMessageId == null) {
-          set({ error: event.message || `Stopped: ${reason}` });
-          break;
-        }
+        // Always lands in the transcript — even when nothing streamed yet (a
+        // rejected key fails instantly) — because the canvas has no other
+        // error surface (C190). Plain-language text comes from the server.
+        const reason = event.message || event.reason || event.type;
+        const id = get()._ensureStreamingMessage();
         set((s) => ({
-          ...(event.type === 'error' ? { error: event.message } : {}),
           messages: s.messages.map((m) =>
-            m.id === streamingMessageId ? { ...m, status: 'incomplete', reason } : m
+            m.id === id
+              ? { ...m, status: 'incomplete', reason, action: event.action || null }
+              : m
           ),
         }));
         break;

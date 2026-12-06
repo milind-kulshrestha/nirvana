@@ -100,6 +100,58 @@ def classify_failure(error: BaseException) -> FailureClass:
     return FailureClass.MALFORMED
 
 
+_PROVIDER_NAMES = {
+    "openrouter": "OpenRouter",
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "gemini": "Google",
+    "groq": "Groq",
+    "zai": "Z.AI",
+}
+
+
+def user_message(
+    failure_class: FailureClass, error: BaseException | None, model: str
+) -> tuple[str, str | None]:
+    """Plain-language text + next step for a failed model call (C190).
+
+    Returns ``(message, action)``; ``action == "settings"`` means the fix is in
+    Settings -> API Keys, so the UI can link there.
+    """
+    provider = _PROVIDER_NAMES.get(model.split("/", 1)[0], "the model provider")
+    status = getattr(error, "status_code", None)
+    name = type(error).__name__ if error is not None else ""
+    if failure_class == FailureClass.AUTH_CONFIG:
+        if status in (401, 403) or name in ("AuthenticationError", "PermissionDeniedError"):
+            return (
+                f"Your {provider} API key was rejected. Update it in "
+                "Settings -> API Keys, then try again.",
+                "settings",
+            )
+        if status == 402 or name == "BudgetExceededError":
+            return (
+                f"Your {provider} account is out of credit. Add credit, or switch "
+                "to a key with credit in Settings -> API Keys.",
+                "settings",
+            )
+        if status == 404 or name == "NotFoundError":
+            return (
+                f"The model {model} isn't available on {provider}. Pick another "
+                "model and try again.",
+                None,
+            )
+        return (f"{provider} rejected the request ({status or name}).", None)
+    if failure_class == FailureClass.RATE_LIMIT:
+        return (f"{provider} is rate-limiting requests. Wait a minute and try again.", None)
+    if failure_class == FailureClass.PROVIDER_5XX:
+        return (f"{provider} is having problems right now. Try again shortly.", None)
+    if failure_class == FailureClass.TIMEOUT:
+        return ("The model stopped responding (timeout).", None)
+    if failure_class == FailureClass.CONTEXT_OVERFLOW:
+        return ("This conversation got too long for the model. Start a new chat.", None)
+    return (f"The model call failed ({failure_class.value}).", None)
+
+
 def should_retry(failure_class: FailureClass, *, data_started: bool) -> bool:
     return RETRY_DECISIONS[failure_class][data_started]
 

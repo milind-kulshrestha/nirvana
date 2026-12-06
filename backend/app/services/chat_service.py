@@ -249,6 +249,7 @@ class ChatService:
         usage_data = None
         failed = False
         fail_reason = None
+        fail_action = None
         tool_calls: list[dict] = []
 
         async for event in agent.stream_response(messages):
@@ -268,20 +269,22 @@ class ChatService:
                 # service-level ``done`` — the failure event is terminal (#230).
                 failed = True
                 fail_reason = (
-                    event.get("reason") or event.get("message") or event["type"]
+                    event.get("message") or event.get("reason") or event["type"]
                 )
+                fail_action = event.get("action")
 
             yield event
 
         # Save the assistant turn. A failed one is saved too, flagged, so the
         # chat keeps the plan/steps the user already saw (C189 lost them all).
         if failed:
-            if full_response or thinking or tool_calls:
-                metadata = _assistant_metadata(usage_data, thinking, tool_calls) or {}
-                metadata.update(status="incomplete", reason=str(fail_reason))
-                self.save_assistant_message(
-                    conversation, full_response, metadata=metadata
-                )
+            # Saved even when nothing streamed: the error itself is what the
+            # user needs to see, and it must survive a reload (C190).
+            metadata = _assistant_metadata(usage_data, thinking, tool_calls) or {}
+            metadata.update(status="incomplete", reason=str(fail_reason))
+            if fail_action:
+                metadata["action"] = fail_action
+            self.save_assistant_message(conversation, full_response, metadata=metadata)
         elif full_response:
             self.save_assistant_message(
                 conversation,

@@ -34,6 +34,7 @@ const useCanvasStore = create((set, get) => ({
               thinking: msg.thinking ?? msg.metadata?.thinking ?? null,
               status: msg.status ?? msg.metadata?.status ?? null,
               reason: msg.reason ?? msg.metadata?.reason ?? null,
+              action: msg.action ?? msg.metadata?.action ?? null,
               notices: msg.notices || [],
             },
             metadata: {
@@ -54,6 +55,7 @@ const useCanvasStore = create((set, get) => ({
               thinking: msg.thinking ?? msg.metadata?.thinking ?? null,
               status: msg.status ?? msg.metadata?.status ?? null,
               reason: msg.reason ?? msg.metadata?.reason ?? null,
+              action: msg.action ?? msg.metadata?.action ?? null,
               notices: msg.notices || [],
             },
             metadata: {

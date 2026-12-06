@@ -199,3 +199,42 @@ def test_history_skips_incomplete_assistant_messages():
     db.query.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = rows
     msgs = ChatService(db=db, user_id=1).get_conversation_messages(5)
     assert msgs == [{"role": "user", "content": "q"}]
+
+
+@pytest.mark.asyncio
+async def test_failure_before_any_output_is_still_saved_with_its_message(monkeypatch):
+    """C190: a rejected key fails before any token. The error must be kept so
+    the chat shows it, including after a reload."""
+    from app.services import chat_service as cs_mod
+    from app.services.chat_service import ChatService
+
+    svc = ChatService(db=MagicMock(), user_id=1)
+    svc.save_user_message = MagicMock()
+    svc.save_assistant_message = MagicMock()
+    svc.get_conversation_messages = MagicMock(
+        return_value=[{"role": "user", "content": "hi"}]
+    )
+
+    class _FakeAgent:
+        def __init__(self, **kwargs):
+            pass
+
+        async def stream_response(self, messages, **kwargs):
+            yield {
+                "type": "error",
+                "message": "Your OpenRouter API key was rejected.",
+                "kind": "auth/config",
+                "action": "settings",
+            }
+
+    monkeypatch.setattr(cs_mod, "InvestmentAgent", _FakeAgent)
+    async for _ in svc.stream_chat(_make_conversation(), "hi"):
+        pass
+
+    args = svc.save_assistant_message.call_args
+    assert args.args[1] == ""
+    assert args.kwargs["metadata"] == {
+        "status": "incomplete",
+        "reason": "Your OpenRouter API key was rejected.",
+        "action": "settings",
+    }
