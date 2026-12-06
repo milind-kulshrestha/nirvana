@@ -13,9 +13,16 @@ vi.mock('@/stores/chatStore', () => ({
   default: () => ({ isStreaming: false, messages: [] }),
 }));
 
+import { MemoryRouter } from 'react-router-dom';
 import MessageBlock from './MessageBlock';
 
 const render = (block) => renderToStaticMarkup(<MessageBlock block={block} />);
+const renderInRouter = (block) =>
+  renderToStaticMarkup(
+    <MemoryRouter>
+      <MessageBlock block={block} />
+    </MemoryRouter>
+  );
 
 describe('MessageBlock dark-mode prose', () => {
   it('applies dark:prose-invert so assistant markdown (tables/lists) is legible in dark mode', () => {
@@ -61,5 +68,20 @@ describe('MessageBlock live steps (#310)', () => {
       },
     });
     expect(html).toContain('Fetching history for LQD');
+  });
+});
+
+describe('MessageBlock notices (#312)', () => {
+  it('shows a missing-config notice that points at Settings', () => {
+    const html = renderInRouter({
+      role: 'assistant',
+      content: {
+        text: '',
+        notices: [{ kind: 'missing_config', tool: 'web_search', message: 'EXA_API_KEY not configured.' }],
+      },
+    });
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('web_search');
+    expect(html).toContain('Settings → API Keys');
   });
 });

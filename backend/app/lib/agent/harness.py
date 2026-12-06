@@ -5,6 +5,7 @@ Port of Dexter's scratchpad-backed context management architecture.
 
 import asyncio
 import json
+import re
 import logging
 import os
 import time
@@ -326,6 +327,32 @@ def _api_base_kwargs(model_id: str) -> dict:
     return {"api_base": base_url} if base_url else {}
 
 
+# ponytail: matches the "<X> API key not configured" wording every key-gated
+# tool uses today; give ToolResult a typed error_class if a tool words it otherwise.
+_MISSING_KEY_RE = re.compile(r"api[_ ]key.{0,40}not configured", re.IGNORECASE)
+
+
+def _missing_config_notice(tool_name: str, result: str | None) -> dict | None:
+    """A user-visible notice when a tool failed for missing config (#312).
+
+    The error alone only reaches the model; C187's web_search failures were
+    never shown to the user.
+    """
+    try:
+        data = json.loads(result) if result else None
+    except (TypeError, ValueError):
+        return None
+    error = data.get("error") if isinstance(data, dict) else None
+    if not isinstance(error, str) or not _MISSING_KEY_RE.search(error):
+        return None
+    return {
+        "type": "notice",
+        "kind": "missing_config",
+        "tool": tool_name,
+        "message": error,
+    }
+
+
 class InvestmentAgent:
     """Manages agent lifecycle for a user session."""
 
@@ -513,6 +540,7 @@ class InvestmentAgent:
         - {"type": "tool_call", "tool": "...", "input": {...}}
         - {"type": "tool_result", "tool": "...", "output": {...}}
         - {"type": "action_proposed", "action_id": ..., "description": "..."}
+        - {"type": "notice", "kind": "missing_config", "tool": "...", "message": "..."}
         - {"type": "tool_limit", "tool": "...", "warning": "...", "blocked": false}
         - {"type": "context_cleared", "cleared_count": N, "kept_count": N}
         - {"type": "done", "content": "...", "usage": {...}}
@@ -1650,6 +1678,9 @@ class InvestmentAgent:
                     "tool_use_id": tool_use_id,
                     "render_hint": render_hint,
                 }
+                notice = _missing_config_notice(tool_name, result)
+                if notice:
+                    yield notice
 
             # ── Suspend if this iteration proposed an Ask action ──────
             # An interactive Ask parks the turn until exactly one

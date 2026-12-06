@@ -421,6 +421,7 @@ const useChatStore = create((set, get) => ({
       event.type === 'tool_call_progress' ||
       event.type === 'tool_call' ||
       event.type === 'tool_result' ||
+      event.type === 'notice' ||
       event.type === 'done';
     if (streamId !== undefined && contentEvent && !get()._ownsStream(streamId)) {
       return;
@@ -433,6 +434,21 @@ const useChatStore = create((set, get) => ({
         set((s) => ({
           messages: s.messages.map((m) =>
             m.id === id ? { ...m, thinking: (m.thinking || '') + event.content } : m
+          ),
+        }));
+        break;
+      }
+
+      case 'notice': {
+        // A tool failed for missing config (API key) — tell the user, once per
+        // tool per message (#312).
+        const id = get()._ensureStreamingMessage();
+        const notice = { kind: event.kind, tool: event.tool, message: event.message };
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === id && !(m.notices || []).some((n) => n.kind === notice.kind && n.tool === notice.tool)
+              ? { ...m, notices: [...(m.notices || []), notice] }
+              : m
           ),
         }));
         break;

@@ -858,3 +858,20 @@ describe('chatStore live steps (#310)', () => {
     expect(useChatStore.getState().lastEventAt).toBeGreaterThan(0);
   });
 });
+
+describe('chatStore notices (#312)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('collects notices on the streaming message, one per tool', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    const apply = useChatStore.getState()._applyStreamEvent;
+    const n = { type: 'notice', kind: 'missing_config', tool: 'web_search', message: 'EXA_API_KEY not configured.' };
+    apply(n);
+    apply(n); // second failing call of the same tool — no duplicate banner
+    const notices = useChatStore.getState().messages.at(-1).notices;
+    expect(notices).toEqual([{ kind: 'missing_config', tool: 'web_search', message: 'EXA_API_KEY not configured.' }]);
+  });
+});
