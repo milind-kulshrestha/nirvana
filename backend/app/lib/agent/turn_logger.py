@@ -67,6 +67,9 @@ class TurnLogger:
         # wait-resume/end) so overlapping turns sharing a conversation id can be
         # untangled in telemetry (#230). A resumed turn is a fresh logger → fresh id.
         self.turn_id = uuid.uuid4().hex[:12]
+        # Set once turn_end is written, so a catch-all close path (cancel in
+        # the tool phase, #321) never double-logs it.
+        self.ended = False
         # Overridable so tests can point at a temp dir and never pollute the
         # user's real ~/.nirvana/logs (issue #47).
         self._log_dir = Path(log_dir) if log_dir is not None else _default_log_dir()
@@ -286,6 +289,7 @@ class TurnLogger:
             "tools": self._total_tool_calls,
             "resp_len": response_length or self._response_length,
         }
+        self.ended = True
         self._append(entry)
 
     # ------------------------------------------------------------------
