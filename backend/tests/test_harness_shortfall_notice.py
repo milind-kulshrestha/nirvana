@@ -123,3 +123,13 @@ def test_stable_prompt_tells_agent_to_state_data_limits():
     prompt = system_layer()
     assert "## Data Limits" in prompt
     assert "too short" in prompt
+
+
+def test_stable_prompt_requires_a_visible_plan_for_research():
+    """Multi-step research opens with a short plan the user can see (#311)."""
+    from app.lib.agent.prompts import system_layer
+
+    prompt = system_layer()
+    assert "## Plan First" in prompt
+    assert "**Plan**" in prompt
+    assert "before your first data tool call" in prompt
