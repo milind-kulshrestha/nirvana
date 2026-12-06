@@ -17,3 +17,24 @@ def isolate_turn_logs(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         monkeypatch.setenv("NIRVANA_LOGS_DIR", tmp)
         yield tmp
+
+
+@pytest.fixture(autouse=True)
+def isolate_result_store(monkeypatch):
+    """Point the tool-result store (#328) at a throwaway temp dir for each test."""
+    with tempfile.TemporaryDirectory() as tmp:
+        monkeypatch.setenv("NIRVANA_RESULTS_DIR", tmp)
+        yield tmp
+
+
+@pytest.fixture(autouse=True)
+def isolate_scratchpad(monkeypatch, tmp_path):
+    """Keep harness tests out of the user's real ~/.nirvana/scratchpad.
+
+    Scratchpad resolves ``_NIRVANA_DIR / "scratchpad"`` per call; without this,
+    tests using conversation ids like 1/42/55 appended to real conversations'
+    working memory.
+    """
+    from app.lib.agent import scratchpad
+
+    monkeypatch.setattr(scratchpad, "_NIRVANA_DIR", tmp_path / "nirvana")

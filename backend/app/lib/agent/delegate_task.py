@@ -28,6 +28,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from app.lib.agent import result_store
 from app.lib.agent.prompts import build_iteration_prompt, system_layer
 from app.lib.agent.result_models import DelegateTaskResult
 from app.lib.agent.scratchpad import Scratchpad
@@ -270,7 +271,18 @@ async def run_child(
                     if notice:
                         _emit(ctx, notice)
                 scratchpad.record_tool_call(call["name"])
-                scratchpad.add_tool_result(call["name"], call["input"], result_text)
+                # Saved under the parent conversation, so the parent can load a
+                # child's data by handle too (#328).
+                scratchpad.add_tool_result(
+                    call["name"],
+                    call["input"],
+                    result_store.for_model(
+                        getattr(ctx, "conversation_id", None),
+                        call["name"],
+                        call["input"],
+                        result_text,
+                    ),
+                )
                 turn_log.log_tool_call(
                     iteration=iteration,
                     tool_name=call["name"],

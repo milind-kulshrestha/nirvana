@@ -2763,6 +2763,29 @@ def build_builtin_registry() -> ToolRegistry:
     # delegate_task fans research out to isolated read-only subagents (#130). It
     # resolves its own child pool + LLM lazily at call time, so it needs no
     # injected deps here.
+    # read_result: slice a stored tool result by handle (#328). Big results
+    # reach the model as receipts; this is how it looks at rows when needed.
+    from app.lib.agent import result_store
+
+    registry.register(
+        Tool(
+            name="read_result",
+            description=(
+                "Look at rows of a stored tool result by its handle (e.g. r3). "
+                "Large tool results are shown to you as a receipt (shape, span, "
+                "stats) and kept in full on disk. Use this to inspect a slice "
+                "(start/end dates, columns, limit). For calculations use "
+                'nirvana_data.result("r3") inside execute_python instead.'
+            ),
+            input_schema=result_store.READ_RESULT_SCHEMA,
+            result_model=BUILTIN_RESULT_MODELS["read_result"],
+            classification=ToolClassification.READ,
+            handler=result_store.handle_read_result,
+            display_name="Read Result",
+            activity_template="Reading stored result {handle}",
+        )
+    )
+
     from app.lib.agent.delegate_task import build_delegate_task_tool
 
     registry.register(build_delegate_task_tool())

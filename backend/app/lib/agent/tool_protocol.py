@@ -89,7 +89,6 @@ class Tool:
     )
     classification: ToolClassification
     handler: ToolHandler
-    max_result_tokens: int = 4000
     display_name: str | None = None
     # str for a simple tool; dict[op, str] for a composite domain tool whose
     # activity text varies per operation (resolve via

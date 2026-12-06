@@ -249,7 +249,7 @@ class TestTypedToolResults:
         assert result.error_details[0]["field"] == f"meta.{missing}"
 
     @pytest.mark.asyncio
-    async def test_result_token_limit_returns_repairable_error(self, ctx):
+    async def test_large_result_passes_through_for_spilling(self, ctx):
         async def oversized(_input: dict, _ctx: ToolContext) -> ToolResult:
             return ToolResult(output={"value": 123456789})
 
@@ -260,7 +260,6 @@ class TestTypedToolResults:
             result_model=ResultShape,
             classification=ToolClassification.READ,
             handler=oversized,
-            max_result_tokens=1,
         )
 
         result = (
@@ -269,10 +268,10 @@ class TestTypedToolResults:
             )
         )[0]
 
-        assert result.is_error
-        assert result.error_code == "tool_result_too_large"
-        assert result.error_details[0]["field"] == "output"
-        assert result.output is None
+        # #328: big results are no longer rejected — the harness saves them
+        # under a handle and shows the model a receipt instead.
+        assert not result.is_error
+        assert result.output == {"value": 123456789}
 
     @pytest.mark.asyncio
     async def test_empty_and_handler_error_results_remain_valid(self, ctx):

@@ -210,6 +210,79 @@ class TestDataBridge:
         assert "WROTE" not in result.stdout
 
 
+class TestBridgeSnapshot:
+    """#328: the sandbox reads a snapshot the app exports, never the locked
+    cache file; it can also load stored tool results and FRED series."""
+
+    def _seed(self, path):
+        import duckdb
+
+        con = duckdb.connect(str(path))
+        con.execute(
+            "CREATE TABLE daily_prices (symbol VARCHAR, date DATE, open DOUBLE, "
+            "high DOUBLE, low DOUBLE, close DOUBLE, volume BIGINT)"
+        )
+        con.execute(
+            "INSERT INTO daily_prices VALUES ('SPY', DATE '2026-01-02', 1, 1, 1, 500, 1)"
+        )
+        con.execute(
+            "CREATE TABLE fred_observations (series_id VARCHAR, date DATE, value DOUBLE)"
+        )
+        con.execute(
+            "INSERT INTO fred_observations VALUES "
+            "('BAA', DATE '1990-01-01', 9.5), ('BAA', DATE '1990-02-01', 9.7)"
+        )
+        return con  # left OPEN read-write, like the running app
+
+    def test_bridge_reads_while_cache_is_locked_read_write(self, tmp_path):
+        from app.lib.agent.code_execution import inject_data_bridge
+
+        db = tmp_path / "market.duckdb"
+        held = self._seed(db)  # C59/C189: app holds the lock → child was refused
+        try:
+            ws = tmp_path / "ws"
+            inject_data_bridge(ws, db_path=db)
+            src = textwrap.dedent(
+                """
+                import nirvana_data
+                print(len(nirvana_data.history('SPY')))
+                df = nirvana_data.fred('BAA')
+                print(list(df['value']))
+                """
+            )
+            result = run_python(src, workspace=ws)
+        finally:
+            held.close()
+        assert result.exit_code == 0, result.stderr
+        assert result.stdout.splitlines()[0] == "1"
+        assert "[9.5, 9.7]" in result.stdout
+
+    def test_bridge_loads_stored_tool_result_by_handle(self, tmp_path):
+        import json
+
+        from app.lib.agent import result_store
+        from app.lib.agent.code_execution import inject_data_bridge
+
+        rows = [{"date": f"2000-01-{d:02d}", "value": d} for d in range(1, 21)]
+        result_store.for_model(
+            7, "macro", {}, json.dumps({"data": {"observations": rows}, "meta": {}})
+        )
+        db = tmp_path / "market.duckdb"
+        self._seed(db).close()
+        ws = tmp_path / "ws"
+        inject_data_bridge(ws, db_path=db, conversation_id=7)
+        src = textwrap.dedent(
+            """
+            import nirvana_data
+            df = nirvana_data.result('r1')
+            print(len(df), int(df['value'].sum()))
+            """
+        )
+        result = run_python(src, workspace=ws)
+        assert result.exit_code == 0, result.stderr
+        assert result.stdout.strip() == "20 210"
+
+
 class TestDynamicPermission:
     """resolve() must consult a per-invocation classification hook so a single
     execute_python tool can auto-run (Tier A) or Ask (Tier B) by script content."""
