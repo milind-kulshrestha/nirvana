@@ -123,7 +123,19 @@ class Settings:
     def LLM_OVERALL_TIMEOUT_SECONDS(self) -> float:
         return float(
             os.getenv("LLM_OVERALL_TIMEOUT_SECONDS")
-            or _get_config_manager().get("llm_overall_timeout_seconds", 120.0)
+            or _get_config_manager().get("llm_overall_timeout_seconds", 600.0)
+        )
+
+    @property
+    def LLM_STREAM_IDLE_TIMEOUT_SECONDS(self) -> float:
+        """Max silence between stream chunks — the real liveness check (#327).
+
+        The overall timeout is only a ceiling; a stream that keeps producing
+        tokens must not be cut just for being long (C189).
+        """
+        return float(
+            os.getenv("LLM_STREAM_IDLE_TIMEOUT_SECONDS")
+            or _get_config_manager().get("llm_stream_idle_timeout_seconds", 60.0)
         )
 
     @property
