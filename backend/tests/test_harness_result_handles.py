@@ -98,6 +98,7 @@ async def test_big_result_reaches_model_as_receipt_and_ui_in_full(tmp_path):
     # UI gets the full result
     result_event = next(e for e in events if e["type"] == "tool_result")
     assert len(json.loads(result_event["output"])["data"]) == 400
+    assert result_event["handle"] == "r1"  # persisted with the message (#326)
     # model's second prompt carries the receipt, not 400 rows
     second = prompts[1]
     assert "r1" in second and "400 rows" in second

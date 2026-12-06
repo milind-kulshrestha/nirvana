@@ -446,6 +446,8 @@ const useChatStore = create((set, get) => ({
       event.type === 'tool_result' ||
       event.type === 'notice' ||
       event.type === 'subagent_step' ||
+      event.type === 'incomplete' ||
+      event.type === 'malformed' ||
       event.type === 'done';
     if (streamId !== undefined && contentEvent && !get()._ownsStream(streamId)) {
       return;
@@ -691,9 +693,26 @@ const useChatStore = create((set, get) => ({
         break;
       }
 
-      case 'error':
-        set({ error: event.message });
+      case 'incomplete':
+      case 'malformed':
+      case 'error': {
+        // The turn stopped early (timeout, cut-off, bad tool args, provider
+        // error). Keep what was already shown and flag it (#326) — the server
+        // saves it the same way, so a reload shows the same thing.
+        const reason = event.reason || event.message || event.type;
+        const { streamingMessageId } = get();
+        if (streamingMessageId == null) {
+          set({ error: event.message || `Stopped: ${reason}` });
+          break;
+        }
+        set((s) => ({
+          ...(event.type === 'error' ? { error: event.message } : {}),
+          messages: s.messages.map((m) =>
+            m.id === streamingMessageId ? { ...m, status: 'incomplete', reason } : m
+          ),
+        }));
         break;
+      }
     }
   },
 

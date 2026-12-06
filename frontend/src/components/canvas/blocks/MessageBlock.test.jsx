@@ -110,3 +110,20 @@ describe('MessageBlock subagents (#322)', () => {
     expect(html).toContain('timed out');
   });
 });
+
+describe('MessageBlock incomplete turns (#326)', () => {
+  it('shows a stopped banner and does not crash on persisted tool calls without output', () => {
+    const html = render({
+      role: 'assistant',
+      content: {
+        text: '**Plan** ...',
+        status: 'incomplete',
+        reason: 'timeout',
+        toolCalls: [{ tool: 'stocks', status: 'done', render_hint: 'chart', handle: 'r2' }],
+      },
+    });
+    expect(html).toContain('Stopped');
+    expect(html).toContain('timeout');
+    expect(html).toContain('stocks');
+  });
+});

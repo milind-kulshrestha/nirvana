@@ -28,8 +28,12 @@ const useCanvasStore = create((set, get) => ({
             content: {
               ...prev.content,
               text: msg.content,
-              toolCalls: msg.toolCalls || [],
+              // Live messages carry toolCalls; reloaded ones keep the records
+              // in metadata (#326).
+              toolCalls: msg.toolCalls?.length ? msg.toolCalls : msg.metadata?.tool_calls || [],
               thinking: msg.thinking ?? msg.metadata?.thinking ?? null,
+              status: msg.status ?? msg.metadata?.status ?? null,
+              reason: msg.reason ?? msg.metadata?.reason ?? null,
               notices: msg.notices || [],
             },
             metadata: {
@@ -44,8 +48,12 @@ const useCanvasStore = create((set, get) => ({
             role: msg.role,
             content: {
               text: msg.content,
-              toolCalls: msg.toolCalls || [],
+              // Live messages carry toolCalls; reloaded ones keep the records
+              // in metadata (#326).
+              toolCalls: msg.toolCalls?.length ? msg.toolCalls : msg.metadata?.tool_calls || [],
               thinking: msg.thinking ?? msg.metadata?.thinking ?? null,
+              status: msg.status ?? msg.metadata?.status ?? null,
+              reason: msg.reason ?? msg.metadata?.reason ?? null,
               notices: msg.notices || [],
             },
             metadata: {

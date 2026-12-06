@@ -897,3 +897,21 @@ describe('chatStore subagent steps (#322)', () => {
     ]);
   });
 });
+
+describe('chatStore incomplete turns (#326)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('keeps the bubble and flags it when the turn stops early', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    const apply = useChatStore.getState()._applyStreamEvent;
+    apply({ type: 'token', content: '**Plan** ...' });
+    apply({ type: 'incomplete', reason: 'timeout', content: '**Plan** ...' });
+    const msg = useChatStore.getState().messages.at(-1);
+    expect(msg.content).toBe('**Plan** ...');
+    expect(msg.status).toBe('incomplete');
+    expect(msg.reason).toBe('timeout');
+  });
+});

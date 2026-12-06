@@ -53,9 +53,11 @@ def _service_with_fake_agent(monkeypatch, terminal_event):
         {"type": "malformed", "reason": "tool_arguments", "tool": "save_view"},
     ],
 )
-async def test_mid_stream_failure_not_persisted_or_followed_by_done(
+async def test_mid_stream_failure_kept_as_incomplete_not_followed_by_done(
     monkeypatch, terminal_event
 ):
+    """#326 (C189): a failed turn is saved flagged ``incomplete`` instead of
+    erased — but it is still terminal (no ordinary ``done``, #230)."""
     svc = _service_with_fake_agent(monkeypatch, terminal_event)
 
     events = []
@@ -63,11 +65,14 @@ async def test_mid_stream_failure_not_persisted_or_followed_by_done(
         events.append(event)
 
     types = [e["type"] for e in events]
-    # Partial, untrusted output must not be saved as a completed assistant message.
-    svc.save_assistant_message.assert_not_called()
-    # The failure event is terminal — not followed by an ordinary ``done``.
     assert "done" not in types, f"failure must not be followed by done: {events}"
     assert terminal_event["type"] in types
+    svc.save_assistant_message.assert_called_once()
+    args = svc.save_assistant_message.call_args
+    assert args.args[1] == "partial answer"
+    meta = args.kwargs["metadata"]
+    assert meta["status"] == "incomplete"
+    assert meta["reason"]
 
 
 @pytest.mark.asyncio
@@ -133,3 +138,64 @@ async def test_thinking_is_persisted_with_the_answer(monkeypatch):
 
     metadata = svc.save_assistant_message.call_args.kwargs["metadata"]
     assert metadata == {"usage": {"in": 1}, "thinking": "Weigh spreads."}
+
+
+@pytest.mark.asyncio
+async def test_incomplete_turn_keeps_thinking_and_tool_records(monkeypatch):
+    from app.services import chat_service as cs_mod
+    from app.services.chat_service import ChatService
+
+    svc = ChatService(db=MagicMock(), user_id=1)
+    svc.save_user_message = MagicMock()
+    svc.save_assistant_message = MagicMock()
+    svc.get_conversation_messages = MagicMock(
+        return_value=[{"role": "user", "content": "hi"}]
+    )
+
+    class _FakeAgent:
+        def __init__(self, **kwargs):
+            pass
+
+        async def stream_response(self, messages, **kwargs):
+            yield {"type": "thinking", "content": "Plan the test."}
+            yield {"type": "token", "content": "**Plan** ..."}
+            yield {"type": "tool_call", "tool": "macro", "input": {"series_id": "BAA"},
+                   "tool_use_id": "t1", "activity_text": "Fetching FRED series BAA"}
+            yield {"type": "tool_result", "tool": "macro", "output": "{}",
+                   "tool_use_id": "t1", "render_hint": None, "handle": "r1"}
+            yield {"type": "incomplete", "reason": "timeout", "content": "**Plan** ..."}
+
+    monkeypatch.setattr(cs_mod, "InvestmentAgent", _FakeAgent)
+    async for _ in svc.stream_chat(_make_conversation(), "hi"):
+        pass
+
+    meta = svc.save_assistant_message.call_args.kwargs["metadata"]
+    assert meta["status"] == "incomplete" and meta["reason"] == "timeout"
+    assert meta["thinking"] == "Plan the test."
+    assert meta["tool_calls"] == [
+        {
+            "tool": "macro",
+            "input": {"series_id": "BAA"},
+            "tool_use_id": "t1",
+            "activity_text": "Fetching FRED series BAA",
+            "status": "done",
+            "render_hint": None,
+            "handle": "r1",
+        }
+    ]
+
+
+def test_history_skips_incomplete_assistant_messages():
+    """An incomplete turn is never fed back as a completed answer (#230)."""
+    from types import SimpleNamespace
+
+    from app.services.chat_service import ChatService
+
+    rows = [
+        SimpleNamespace(role="assistant", content="partial", metadata_json={"status": "incomplete"}),
+        SimpleNamespace(role="user", content="q", metadata_json=None),
+    ]
+    db = MagicMock()
+    db.query.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = rows
+    msgs = ChatService(db=db, user_id=1).get_conversation_messages(5)
+    assert msgs == [{"role": "user", "content": "q"}]
