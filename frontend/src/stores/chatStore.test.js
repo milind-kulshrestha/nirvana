@@ -788,3 +788,33 @@ describe('chatStore confirmAction failure rollback (GH #21)', () => {
     expect(s.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
   });
 });
+
+describe('chatStore tool_result matching (#309)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('attaches each result to its own call when one tool runs several times', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    const apply = useChatStore.getState()._applyStreamEvent;
+    apply({ type: 'tool_call', tool: 'stocks', input: { symbol: 'LQD' }, tool_use_id: 'a' });
+    apply({ type: 'tool_call', tool: 'stocks', input: { symbol: 'QQQ' }, tool_use_id: 'b' });
+    apply({ type: 'tool_result', tool: 'stocks', output: { symbol: 'LQD' }, tool_use_id: 'a' });
+    apply({ type: 'tool_result', tool: 'stocks', output: { symbol: 'QQQ' }, tool_use_id: 'b' });
+    const msg = useChatStore.getState().messages.at(-1);
+    expect(msg.toolCalls.map((tc) => tc.output.symbol)).toEqual(['LQD', 'QQQ']);
+    expect(msg.toolCalls.every((tc) => tc.status === 'done')).toBe(true);
+  });
+
+  it('falls back to the first running call by name when no id is sent', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    const apply = useChatStore.getState()._applyStreamEvent;
+    apply({ type: 'tool_call', tool: 'stocks', input: {} });
+    apply({ type: 'tool_call', tool: 'stocks', input: {} });
+    apply({ type: 'tool_result', tool: 'stocks', output: { n: 1 } });
+    apply({ type: 'tool_result', tool: 'stocks', output: { n: 2 } });
+    const msg = useChatStore.getState().messages.at(-1);
+    expect(msg.toolCalls.map((tc) => tc.output.n)).toEqual([1, 2]);
+  });
+});
