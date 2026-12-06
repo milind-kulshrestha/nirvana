@@ -163,19 +163,65 @@ async def handle_get_watchlist_items(input: dict, ctx: ToolContext) -> ToolResul
     )
 
 
+# Daily rows beyond this flood the context window; longer spans go weekly/monthly.
+_MAX_DAILY_HISTORY_MONTHS = 24
+_MAX_HISTORY_MONTHS = 600
+
+
 async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
-    """Get 6-month price history for charting."""
+    """Price history: 6 months daily by default; up to 50y weekly/monthly (#313)."""
     symbol = input["symbol"].upper()
-    env = market_data.get_history(symbol)
+    months = max(1, min(int(input.get("months") or 6), _MAX_HISTORY_MONTHS))
+    interval = input.get("interval") or "1d"
+    adjusted = bool(input.get("adjusted", False))
+    if interval == "1d" and months > _MAX_DAILY_HISTORY_MONTHS:
+        return ToolResult(
+            error=(
+                f"Daily history is capped at {_MAX_DAILY_HISTORY_MONTHS} months. "
+                "Use interval='1mo' (or '1wk') for longer spans."
+            )
+        )
+    env = market_data.get_history(
+        symbol, months=months, interval=interval, adjusted=adjusted
+    )
     if env["data"] is None:
         return ToolResult(error=env["meta"].get("error") or "History unavailable")
     rows = env["data"]
     return ToolResult(
         output={
-            "data": {"symbol": symbol, "data": rows, "count": len(rows)},
+            "data": {
+                "symbol": symbol,
+                "interval": interval,
+                "adjusted": adjusted,
+                "data": rows,
+                "count": len(rows),
+            },
             "meta": env["meta"],
         }
     )
+
+
+def _envelope_result(env: dict) -> ToolResult:
+    if env["data"] is None:
+        return ToolResult(error=env["meta"].get("error") or "Data unavailable")
+    return ToolResult(output=env)
+
+
+async def handle_macro_series(input: dict, ctx: ToolContext) -> ToolResult:
+    """FRED observations for one series (#313)."""
+    return _envelope_result(
+        market_data.get_fred_series(
+            input["series_id"],
+            start=input.get("start"),
+            end=input.get("end"),
+            frequency=input.get("frequency"),
+        )
+    )
+
+
+async def handle_macro_search(input: dict, ctx: ToolContext) -> ToolResult:
+    """Search FRED for series ids (#313)."""
+    return _envelope_result(market_data.search_fred(input["query"]))
 
 
 async def handle_get_stock_metrics(input: dict, ctx: ToolContext) -> ToolResult:
@@ -2369,8 +2415,10 @@ def build_builtin_registry() -> ToolRegistry:
             "- `quote`: real-time price, change, volume, 200-day MA for one "
             "symbol (requires symbol). Upper-case the ticker; don't repeat it in "
             "one query.\n"
-            "- `history`: 6 months of daily closes for trend/charting "
-            "(requires symbol).\n"
+            "- `history`: closes for trend/charting (requires symbol). Default 6 "
+            "months daily. For research pass `months` (up to 600) with "
+            "`interval`='1mo' or '1wk' (daily is capped at 24 months) and "
+            "`adjusted`=true for total return (dividends/splits).\n"
             "- `metrics`: composite per-stock performance (multi-period returns), "
             "technicals (vol, RSI-14, ATR%, dist MA-200, 52w), and valuation "
             "(P/E, mktcap, div yield) in one call (requires symbol). Pass "
@@ -2379,6 +2427,7 @@ def build_builtin_registry() -> ToolRegistry:
             "(requires query). Skip for well-known tickers.\n"
             "- `sql`: read-only SELECT/WITH/EXPLAIN over the DuckDB market cache "
             "(requires sql) — tables daily_prices, quotes_cache, fundamentals, "
+            "fred_observations (series_id, date, value — filled by `macro`), "
             "prediction_markets_cache, prediction_market_snapshots. Prefer this "
             "for cross-symbol aggregations over repeated per-symbol calls."
         ),
@@ -2402,6 +2451,19 @@ def build_builtin_registry() -> ToolRegistry:
             "sql": {
                 "type": "string",
                 "description": "Read-only SELECT/WITH/EXPLAIN query over the cache (sql).",
+            },
+            "months": {
+                "type": "integer",
+                "description": "History span in months (history; default 6, max 600).",
+            },
+            "interval": {
+                "type": "string",
+                "enum": ["1d", "1wk", "1mo"],
+                "description": "History bar size (history; default 1d).",
+            },
+            "adjusted": {
+                "type": "boolean",
+                "description": "Dividend/split-adjusted closes = total return (history).",
             },
         },
         operations={
@@ -2450,6 +2512,59 @@ def build_builtin_registry() -> ToolRegistry:
     # `required`: save's two shapes need different params, so every op is
     # handler-validated. affects_resources spans both caches — a save supersedes
     # a same-slug legacy .md.
+    # macro: FRED economic/rates/credit series for factor and macro research
+    # (#313). Observations also land in DuckDB fred_observations for SQL joins.
+    register_domain(
+        registry,
+        name="macro",
+        result_model=BUILTIN_RESULT_MODELS["macro"],
+        description=(
+            "FRED macro, rates, and credit time series (decades of history). "
+            "Pass an `operation`:\n"
+            "- `series`: observations for one FRED series (requires series_id; "
+            "optional start/end YYYY-MM-DD, frequency d/w/m/q/a). Results are "
+            "also stored in the `fred_observations` table for `stocks sql` joins.\n"
+            "- `search`: find series ids by text (requires query).\n"
+            "Useful ids: BAA, AAA (Moody's corporate yields, monthly since 1919), "
+            "DGS10, DGS20, DGS30 (Treasury yields), BAA10Y (Baa minus 10y spread), "
+            "BAMLC0A0CM / BAMLH0A0HYM2 (IG / HY OAS), "
+            "BAMLCC0A0CMTRIV (IG corporate total-return index), T10Y2Y, CPIAUCSL, "
+            "UNRATE, INDPRO. Prefer these long series over short ETF histories "
+            "when testing a macro factor."
+        ),
+        params={
+            "series_id": {
+                "type": "string",
+                "description": "FRED series id, e.g. BAA (series).",
+            },
+            "start": {"type": "string", "description": "YYYY-MM-DD (series)."},
+            "end": {"type": "string", "description": "YYYY-MM-DD (series)."},
+            "frequency": {
+                "type": "string",
+                "enum": ["d", "w", "m", "q", "a"],
+                "description": "Aggregate to this frequency (series).",
+            },
+            "query": {
+                "type": "string",
+                "description": "Text to search FRED for (search).",
+            },
+        },
+        operations={
+            "series": Op(
+                handle_macro_series,
+                ToolClassification.READ,
+                "Fetching FRED series {series_id}",
+                required=("series_id",),
+            ),
+            "search": Op(
+                handle_macro_search,
+                ToolClassification.READ,
+                "Searching FRED for {query}",
+                required=("query",),
+            ),
+        },
+    )
+
     register_domain(
         registry,
         name="workspace",

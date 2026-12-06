@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import logging
 import time
+
+import httpx
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -172,9 +174,34 @@ def get_quote(symbol: str) -> dict:
     )
 
 
-def get_history(symbol: str, months: int = 6) -> dict:
-    """Return a history envelope (close-only series) for ``symbol``."""
+def _resample(rows: list[dict], interval: str) -> list[dict]:
+    """Downsample daily close rows to the last row per week ("1wk") or month
+    ("1mo"). Rows must be date-ordered; "1d" returns them unchanged."""
+    if interval == "1d":
+        return rows
+
+    def bucket(d: str):
+        dt = datetime.strptime(d, "%Y-%m-%d")
+        return dt.isocalendar()[:2] if interval == "1wk" else (dt.year, dt.month)
+
+    last: dict = {}
+    for row in rows:
+        last[bucket(row["date"])] = row
+    return list(last.values())
+
+
+def get_history(
+    symbol: str, months: int = 6, interval: str = "1d", adjusted: bool = False
+) -> dict:
+    """Return a history envelope (close-only series) for ``symbol``.
+
+    ``interval`` ("1d"/"1wk"/"1mo") downsamples daily closes; ``adjusted``
+    returns dividend/split-adjusted closes (total return) and bypasses the
+    daily_prices cache, which only holds unadjusted closes (#313).
+    """
     sym = symbol.upper()
+    if adjusted or interval != "1d":
+        return _get_history_long(sym, months, interval, adjusted)
 
     # Cache hit? — daily_prices has no per-symbol fetched_at; treat cache-fresh
     # rows as "now" (envelope is_stale only fires if no row covers the range).
@@ -222,6 +249,143 @@ def get_history(symbol: str, months: int = 6) -> dict:
 
     return wrap_market_result(
         data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_HISTORY
+    )
+
+
+def _get_history_long(sym: str, months: int, interval: str, adjusted: bool) -> dict:
+    try:
+        data, provider_name = _walk_chain(
+            "history", sym, lambda p: p.get_history(sym, months, adjusted=adjusted)
+        )
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+
+    if not adjusted:
+        try:
+            market_cache.cache_history(
+                sym,
+                [{"date": r["date"], "close": r["close"]} for r in data],
+            )
+        except Exception:
+            logger.debug("Cache write failed for history %s", sym, exc_info=True)
+
+    return wrap_market_result(
+        data=_resample(data, interval),
+        symbol=sym,
+        source=provider_name,
+        ttl_seconds=_TTL_HISTORY,
+    )
+
+
+# ---------------------------------------------------------------------------
+# FRED macro series (#313)
+# ---------------------------------------------------------------------------
+
+_FRED_BASE = "https://api.stlouisfed.org/fred"
+_TTL_FRED = 12 * 60 * 60
+_FRED_TIMEOUT_S = 15
+
+
+def _fred_api_key() -> str:
+    from app.config import settings
+
+    return settings.FRED_API_KEY
+
+
+def _fred_missing_key(series: str) -> dict:
+    return wrap_market_result(
+        data=None,
+        symbol=series,
+        source="unavailable",
+        ttl_seconds=0,
+        error=(
+            "FRED API key not configured. Add a free key (fred.stlouisfed.org) "
+            "in Settings -> API Keys, or set fred_api_key in ~/.nirvana/config.json."
+        ),
+        error_class="MissingApiKey",
+    )
+
+
+def _fred_get(path: str, params: dict) -> dict:
+    resp = httpx.get(
+        f"{_FRED_BASE}/{path}",
+        params={**params, "api_key": _fred_api_key(), "file_type": "json"},
+        timeout=_FRED_TIMEOUT_S,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_fred_series(
+    series_id: str,
+    start: str | None = None,
+    end: str | None = None,
+    frequency: str | None = None,
+) -> dict:
+    """Return a FRED observations envelope: ``{series_id, observations:[{date, value}]}``.
+
+    Observations are upserted into the DuckDB ``fred_observations`` table so the
+    agent can join them with ``daily_prices`` via ``stocks sql``.
+    """
+    sid = series_id.upper()
+    if not _fred_api_key():
+        return _fred_missing_key(sid)
+
+    params = {"series_id": sid}
+    if start:
+        params["observation_start"] = start
+    if end:
+        params["observation_end"] = end
+    if frequency:
+        params["frequency"] = frequency
+    try:
+        payload = _fred_get("series/observations", params)
+    except Exception as exc:
+        return _failure_envelope(sid, exc)
+
+    observations = [
+        {"date": o["date"], "value": float(o["value"])}
+        for o in payload.get("observations", [])
+        if o.get("value") not in (None, "", ".")  # "." = missing in FRED
+    ]
+    try:
+        market_cache.cache_fred_observations(sid, observations)
+    except Exception:
+        logger.debug("Cache write failed for FRED %s", sid, exc_info=True)
+
+    return wrap_market_result(
+        data={"series_id": sid, "observations": observations},
+        symbol=sid,
+        source="fred",
+        ttl_seconds=_TTL_FRED,
+    )
+
+
+def search_fred(query: str, limit: int = 10) -> dict:
+    """Search FRED series by text; returns id/title/frequency/units/span."""
+    if not _fred_api_key():
+        return _fred_missing_key(query)
+    try:
+        payload = _fred_get(
+            "series/search",
+            {"search_text": query, "limit": limit, "order_by": "popularity"},
+        )
+    except Exception as exc:
+        return _failure_envelope(query, exc)
+
+    data = [
+        {
+            "id": s["id"],
+            "title": s.get("title"),
+            "frequency": s.get("frequency_short"),
+            "units": s.get("units_short"),
+            "observation_start": s.get("observation_start"),
+            "observation_end": s.get("observation_end"),
+        }
+        for s in payload.get("seriess", [])
+    ]
+    return wrap_market_result(
+        data=data, symbol=query, source="fred", ttl_seconds=_TTL_FRED
     )
 
 
