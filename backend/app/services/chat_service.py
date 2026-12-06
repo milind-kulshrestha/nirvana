@@ -18,14 +18,41 @@ logger = logging.getLogger(__name__)
 MAX_CONTEXT_MESSAGES = 20
 
 
-def _assistant_metadata(usage: dict | None, thinking: str) -> dict | None:
-    """Assistant-message metadata: usage plus streamed thinking (#310)."""
+def _assistant_metadata(
+    usage: dict | None, thinking: str, tool_calls: list[dict] | None = None
+) -> dict | None:
+    """Assistant-message metadata: usage, streamed thinking (#310) and tool-call
+    records (#326 — handles, not outputs; the data lives in the result store)."""
     metadata = {}
     if usage:
         metadata["usage"] = usage
     if thinking:
         metadata["thinking"] = thinking
+    if tool_calls:
+        metadata["tool_calls"] = tool_calls
     return metadata or None
+
+
+def _record_tool_event(tool_calls: list[dict], event: dict) -> None:
+    if event["type"] == "tool_call":
+        tool_calls.append(
+            {
+                "tool": event.get("tool"),
+                "input": event.get("input"),
+                "tool_use_id": event.get("tool_use_id"),
+                "activity_text": event.get("activity_text"),
+                "status": "running",
+            }
+        )
+        return
+    for tc in tool_calls:
+        if tc["tool_use_id"] == event.get("tool_use_id") and tc["status"] == "running":
+            tc.update(
+                status="done",
+                render_hint=event.get("render_hint"),
+                handle=event.get("handle"),
+            )
+            return
 
 
 class ChatService:
@@ -113,6 +140,10 @@ class ChatService:
         # Convert to Anthropic message format
         api_messages = []
         for msg in messages:
+            # An incomplete (failed) turn stays visible in the chat but is never
+            # fed back to the model as a completed answer (#230, #326).
+            if (msg.metadata_json or {}).get("status") == "incomplete":
+                continue
             if msg.role in ("user", "assistant"):
                 api_messages.append(
                     {
@@ -217,30 +248,45 @@ class ChatService:
         thinking = ""
         usage_data = None
         failed = False
+        fail_reason = None
+        tool_calls: list[dict] = []
 
         async for event in agent.stream_response(messages):
             if event["type"] == "token":
                 full_response += event["content"]
             elif event["type"] == "thinking":
                 thinking += event["content"]
+            elif event["type"] in ("tool_call", "tool_result"):
+                _record_tool_event(tool_calls, event)
             elif event["type"] == "done":
                 full_response = event.get("content", full_response)
                 usage_data = event.get("usage")
             elif event["type"] in ("error", "incomplete", "malformed"):
-                # Mid-stream failure: the tokens streamed so far are a partial,
-                # untrusted answer. Do not persist them as a completed assistant
-                # message and do not follow the failure with an ordinary
+                # Mid-stream failure: the tokens so far are a partial, untrusted
+                # answer. It is kept, flagged incomplete (#326), never as a
+                # completed message, and not followed by an ordinary
                 # service-level ``done`` — the failure event is terminal (#230).
                 failed = True
+                fail_reason = (
+                    event.get("reason") or event.get("message") or event["type"]
+                )
 
             yield event
 
-        # Save assistant response
-        if full_response and not failed:
+        # Save the assistant turn. A failed one is saved too, flagged, so the
+        # chat keeps the plan/steps the user already saw (C189 lost them all).
+        if failed:
+            if full_response or thinking or tool_calls:
+                metadata = _assistant_metadata(usage_data, thinking, tool_calls) or {}
+                metadata.update(status="incomplete", reason=str(fail_reason))
+                self.save_assistant_message(
+                    conversation, full_response, metadata=metadata
+                )
+        elif full_response:
             self.save_assistant_message(
                 conversation,
                 full_response,
-                metadata=_assistant_metadata(usage_data, thinking),
+                metadata=_assistant_metadata(usage_data, thinking, tool_calls),
             )
 
         # Extract memory facts in background (non-blocking). Extraction is

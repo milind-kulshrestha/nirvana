@@ -1704,13 +1704,11 @@ class InvestmentAgent:
                 # handle; a big one reaches the model as a receipt (#328). The
                 # UI event and the verifier below keep the full result.
                 scratchpad.record_tool_call(tool_name, query_arg)
+                result_handle, model_view = result_store.store(
+                    self.conversation_id, tool_name, tool_input, result
+                )
                 scratchpad.add_tool_result(
-                    tool_name,
-                    tool_input,
-                    result_store.for_model(
-                        self.conversation_id, tool_name, tool_input, result
-                    ),
-                    tool_use_id=tool_use_id,
+                    tool_name, tool_input, model_view, tool_use_id=tool_use_id
                 )
                 # Mirror the parsed envelope into the session registry the
                 # end-of-turn verifier reads (#277). Same parse as the scratchpad.
@@ -1754,6 +1752,7 @@ class InvestmentAgent:
                     "output": result,
                     "tool_use_id": tool_use_id,
                     "render_hint": render_hint,
+                    "handle": result_handle,
                 }
                 notice = _missing_config_notice(tool_name, result)
                 if notice:

@@ -41,7 +41,7 @@ function subagentDot(sa) {
 
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
-  const { text, toolCalls, thinking, notices } = block.content || {};
+  const { text, toolCalls, thinking, notices, status, reason } = block.content || {};
   const componentContext = block.metadata?.componentContext || null;
 
   // Check if this is the last assistant block currently streaming
@@ -52,6 +52,16 @@ export default function MessageBlock({ block }) {
 
   return (
     <div>
+      {/* Turn stopped early — keep what was shown, say so (#326) */}
+      {status === 'incomplete' && (
+        <div
+          role="status"
+          className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground"
+        >
+          Stopped — {reason || 'the turn did not finish'}. What's below is a partial result.
+        </div>
+      )}
+
       {/* Tool shortfalls the user must know about, e.g. a missing API key (#312) */}
       {notices && notices.length > 0 && (
         <div className="mb-3 space-y-1.5">
@@ -123,19 +133,19 @@ export default function MessageBlock({ block }) {
             </details>
           ))}
 
-      {toolCalls && toolCalls.some((tc) => isMutationTool(tc.tool) && tc.status === 'done') && (
+      {toolCalls && toolCalls.some((tc) => isMutationTool(tc.tool) && tc.status === 'done' && tc.output != null) && (
         <div className="mb-3 space-y-2">
           {toolCalls
-            .filter((tc) => isMutationTool(tc.tool) && tc.status === 'done')
+            .filter((tc) => isMutationTool(tc.tool) && tc.status === 'done' && tc.output != null)
             .map((tc, j) => <MutationResult key={`mutation-${j}`} toolCall={tc} />)}
         </div>
       )}
 
       {/* Typed tool-result artifacts (table / chart / quote-card) */}
-      {toolCalls && toolCalls.some((tc) => tc.render_hint && tc.status === 'done') && (
+      {toolCalls && toolCalls.some((tc) => tc.render_hint && tc.status === 'done' && tc.output != null) && (
         <div className="mb-3 space-y-2">
           {toolCalls
-            .filter((tc) => tc.render_hint && tc.status === 'done')
+            .filter((tc) => tc.render_hint && tc.status === 'done' && tc.output != null)
             .map((tc, j) => (
               <ToolResultArtifact key={`art-${j}`} toolCall={tc} />
             ))}
@@ -145,7 +155,7 @@ export default function MessageBlock({ block }) {
       {/* execute_python artifacts (chart / table / report files) */}
       {toolCalls &&
         toolCalls
-          .filter((tc) => tc.tool === 'execute_python' && tc.status === 'done')
+          .filter((tc) => tc.tool === 'execute_python' && tc.status === 'done' && tc.output != null)
           .map((tc, j) => <ExecArtifacts key={`exec-${j}`} toolCall={tc} />)}
 
       {/* Content */}

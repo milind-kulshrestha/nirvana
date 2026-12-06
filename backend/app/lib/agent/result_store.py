@@ -77,16 +77,23 @@ def load(conversation_id: int, handle: str) -> dict | None:
     return json.loads(path.read_text())
 
 
+def store(
+    conversation_id: int | None, tool_name: str, args: dict, result: str
+) -> tuple[str | None, str]:
+    """Save ``result``; return ``(handle, what the model should see)``."""
+    if conversation_id is None:
+        return None, result  # nowhere to keep it: unchanged legacy behaviour
+    handle = save(conversation_id, tool_name, args, result)
+    if len(result) <= inline_max_chars():
+        return handle, result
+    return handle, receipt(handle, tool_name, args, result)
+
+
 def for_model(
     conversation_id: int | None, tool_name: str, args: dict, result: str
 ) -> str:
     """Save ``result`` and return what the model should see in its context."""
-    if conversation_id is None:
-        return result  # nowhere to keep it: unchanged legacy behaviour
-    handle = save(conversation_id, tool_name, args, result)
-    if len(result) <= inline_max_chars():
-        return result
-    return receipt(handle, tool_name, args, result)
+    return store(conversation_id, tool_name, args, result)[1]
 
 
 # ── receipts ─────────────────────────────────────────────────────────────
