@@ -7,9 +7,17 @@ import ExecArtifacts from './artifacts/ExecArtifacts';
 import MutationResult from './MutationResult';
 import { isMutationTool } from './mutationTools';
 
+function toolChipLabel(tc) {
+  if (tc.status === 'streaming') {
+    return `Writing ${tc.tool}…${tc.lines ? ` ${tc.lines} lines` : ''}`;
+  }
+  if (tc.status === 'running' && tc.activity_text) return tc.activity_text;
+  return tc.tool;
+}
+
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
-  const { text, toolCalls } = block.content || {};
+  const { text, toolCalls, thinking } = block.content || {};
   const componentContext = block.metadata?.componentContext || null;
 
   // Check if this is the last assistant block currently streaming
@@ -20,20 +28,33 @@ export default function MessageBlock({ block }) {
 
   return (
     <div>
+      {/* Thinking trace — native <details>, open while the turn is live (#310) */}
+      {thinking && (
+        <details open={isLastAssistant || undefined} className="mb-3 group">
+          <summary className="cursor-pointer select-none text-[11px] font-medium text-muted-foreground hover:text-foreground">
+            Thinking
+          </summary>
+          <div className="mt-1.5 whitespace-pre-wrap border-l-2 border-border pl-3 text-xs leading-relaxed text-muted-foreground">
+            {thinking}
+          </div>
+        </details>
+      )}
+
       {/* Tool calls */}
       {toolCalls && toolCalls.length > 0 && (
         <div className="mb-3 flex flex-wrap gap-1.5">
           {toolCalls.map((tc, j) => (
             <span
-              key={j}
+              key={tc.tool_use_id || j}
+              title={tc.activity_text || undefined}
               className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded-md bg-muted/80 text-muted-foreground"
             >
-              {tc.status === 'running' ? (
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-warning animate-pulse" />
-              ) : (
+              {tc.status === 'done' ? (
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-success" />
+              ) : (
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-warning animate-pulse" />
               )}
-              {tc.tool}
+              {toolChipLabel(tc)}
             </span>
           ))}
         </div>

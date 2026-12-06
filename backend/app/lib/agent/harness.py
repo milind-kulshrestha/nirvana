@@ -507,6 +507,9 @@ class InvestmentAgent:
 
         Yields event dicts:
         - {"type": "token", "content": "..."}
+        - {"type": "thinking", "content": "..."}  (model reasoning deltas)
+        - {"type": "tool_call_start", "tool": "...", "tool_use_id": "..."}
+        - {"type": "tool_call_progress", "tool_use_id": "...", "chars": N, "lines": N}
         - {"type": "tool_call", "tool": "...", "input": {...}}
         - {"type": "tool_result", "tool": "...", "output": {...}}
         - {"type": "action_proposed", "action_id": ..., "description": "..."}
@@ -662,6 +665,13 @@ class InvestmentAgent:
                         delta = choice.delta
                         finish_reason = choice.finish_reason or finish_reason
 
+                        # Reasoning models think before answering; surface it so
+                        # a long think is never a blank screen (#310, C186).
+                        reasoning = getattr(delta, "reasoning_content", None)
+                        if isinstance(reasoning, str) and reasoning:
+                            data_started = True
+                            yield {"type": "thinking", "content": reasoning}
+
                         if delta.content:
                             data_started = True
                             full_response_text += delta.content
@@ -680,14 +690,34 @@ class InvestmentAgent:
                                 if tc.id:
                                     pending_tool_calls[idx]["id"] = tc.id
                                 if tc.function:
+                                    pc_live = pending_tool_calls[idx]
                                     if tc.function.name:
-                                        pending_tool_calls[idx]["name"] = (
-                                            tc.function.name
-                                        )
+                                        pc_live["name"] = tc.function.name
+                                        if not pc_live.get("announced"):
+                                            pc_live["announced"] = True
+                                            yield {
+                                                "type": "tool_call_start",
+                                                "tool": pc_live["name"],
+                                                "tool_use_id": pc_live["id"],
+                                            }
                                     if tc.function.arguments:
-                                        pending_tool_calls[idx]["arguments"] += (
-                                            tc.function.arguments
-                                        )
+                                        pc_live["arguments"] += tc.function.arguments
+                                        # Large args (code) stream for a minute;
+                                        # report size every ~1KB so the UI can show
+                                        # "Writing… N lines" (#310, C187).
+                                        n = len(pc_live["arguments"])
+                                        if n - pc_live.get("reported", 0) >= 1024:
+                                            pc_live["reported"] = n
+                                            yield {
+                                                "type": "tool_call_progress",
+                                                "tool": pc_live["name"],
+                                                "tool_use_id": pc_live["id"],
+                                                "chars": n,
+                                                "lines": pc_live["arguments"].count(
+                                                    "\\n"
+                                                )
+                                                + 1,
+                                            }
 
                     response_cost = None
                     cost_chunk = usage_chunk if usage_chunk is not None else last_chunk

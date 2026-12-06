@@ -28,3 +28,38 @@ describe('MessageBlock dark-mode prose', () => {
     expect(html).toContain('dark:prose-invert');
   });
 });
+
+describe('MessageBlock live steps (#310)', () => {
+  it('renders the thinking trace in a collapsible block', () => {
+    const html = render({
+      role: 'assistant',
+      content: { text: 'Answer', thinking: 'Weigh corporate vs treasury spreads.' },
+    });
+    expect(html).toContain('<details');
+    expect(html).toContain('Thinking');
+    expect(html).toContain('Weigh corporate vs treasury spreads.');
+  });
+
+  it('labels a tool call whose args are still streaming with its line count', () => {
+    const html = render({
+      role: 'assistant',
+      content: {
+        text: '',
+        toolCalls: [{ tool: 'execute_python', tool_use_id: 't1', status: 'streaming', lines: 42 }],
+      },
+    });
+    expect(html).toContain('Writing execute_python');
+    expect(html).toContain('42 lines');
+  });
+
+  it('shows the activity text of a running call', () => {
+    const html = render({
+      role: 'assistant',
+      content: {
+        text: '',
+        toolCalls: [{ tool: 'stocks', status: 'running', activity_text: 'Fetching history for LQD' }],
+      },
+    });
+    expect(html).toContain('Fetching history for LQD');
+  });
+});
