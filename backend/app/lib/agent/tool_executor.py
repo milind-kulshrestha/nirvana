@@ -7,7 +7,6 @@ same order as the input calls.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from typing import Any
 
@@ -45,11 +44,6 @@ def _validation_details(exc: ValidationError) -> list[dict[str, str]]:
         }
         for error in exc.errors(include_url=False, include_context=False, include_input=False)
     ]
-
-
-def _estimate_tokens(output: Any) -> int:
-    serialized = json.dumps(output, separators=(",", ":"), default=str)
-    return max(1, (len(serialized) + 3) // 4)
 
 
 async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolResult:
@@ -96,27 +90,6 @@ async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolRe
         )
 
     result.output = validated.model_dump(mode="json")
-    token_count = _estimate_tokens(result.output)
-    max_result_tokens = getattr(tool, "max_result_tokens", 4000)
-    if token_count > max_result_tokens:
-        return ToolResult(
-            error=(
-                f"Tool '{tool_name}' result is too large: approximately "
-                f"{token_count} tokens exceeds max_result_tokens="
-                f"{max_result_tokens}. Return a smaller result."
-            ),
-            error_code="tool_result_too_large",
-            error_details=[
-                {
-                    "field": "output",
-                    "type": "max_result_tokens",
-                    "message": (
-                        f"approximately {token_count} tokens exceeds "
-                        f"{max_result_tokens}"
-                    ),
-                }
-            ],
-        )
     return result
 
 

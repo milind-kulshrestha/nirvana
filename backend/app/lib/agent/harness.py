@@ -36,6 +36,7 @@ from app.lib.agent.prompts import (
     build_iteration_prompt,
 )
 from app.lib.agent.scratchpad import Scratchpad
+from app.lib.agent import result_store
 from app.lib.agent.claims_verifier import verify_analysis
 from app.lib.agent.numeric_claims import _extract_numeric_artifact
 from app.lib.agent.builtin_tools import build_builtin_registry, resolve_activity_text
@@ -1699,10 +1700,17 @@ class InvestmentAgent:
                 tool_use_id = pc["tool_use_id"]
                 query_arg = pc.get("_query_arg")
 
-                # Record in scratchpad
+                # Record in scratchpad. Every result is saved to disk under a
+                # handle; a big one reaches the model as a receipt (#328). The
+                # UI event and the verifier below keep the full result.
                 scratchpad.record_tool_call(tool_name, query_arg)
                 scratchpad.add_tool_result(
-                    tool_name, tool_input, result, tool_use_id=tool_use_id
+                    tool_name,
+                    tool_input,
+                    result_store.for_model(
+                        self.conversation_id, tool_name, tool_input, result
+                    ),
+                    tool_use_id=tool_use_id,
                 )
                 # Mirror the parsed envelope into the session registry the
                 # end-of-turn verifier reads (#277). Same parse as the scratchpad.

@@ -365,6 +365,25 @@ class StocksResult(
     pass
 
 
+class ReadResultRowsResult(StrictResultModel):
+    handle: str
+    total_rows: int
+    matched: int
+    returned: int
+    truncated: bool
+    rows: list[dict[str, Any]]
+
+
+class ReadResultTextResult(StrictResultModel):
+    handle: str
+    data: str
+    truncated: bool
+
+
+class ReadResultResult(RootModel[ReadResultRowsResult | ReadResultTextResult]):
+    pass
+
+
 class ViewSummaryResult(StrictResultModel):
     slug: str
     title: str
@@ -502,6 +521,7 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "watchlist": WatchlistResult,
     "stocks": StocksResult,
     "macro": MarketEnvelopeResult,
+    "read_result": ReadResultResult,
     "workspace": WorkspaceResult,
     "execute_python": PythonExecutionResult,
     "run_script": ScriptExecutionResult,

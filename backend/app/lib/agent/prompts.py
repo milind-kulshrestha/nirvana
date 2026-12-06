@@ -159,6 +159,7 @@ def system_layer() -> str:
 - For cross-symbol analysis on cached data, use the stocks `sql` op.
 - Do not repeat a tool call with identical inputs — the result will be the same.
 - When you have gathered sufficient data to answer the query, write your answer directly without calling more tools.
+- Every tool result is stored under a handle (r1, r2, ...). Large ones are shown to you as a receipt (shape, span, stats) instead of in full. To compute on them, call execute_python with `nirvana_data.result("rN")`; to look at rows, use `read_result`. Never paste data back into code or answers.
 
 ## Plan First
 

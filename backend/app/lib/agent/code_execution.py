@@ -392,14 +392,21 @@ _DATA_BRIDGE_TEMPLATE = '''\
 Available helpers:
   history(symbol, start=None, end=None, limit=None) -> pandas.DataFrame
   quotes(symbols)                                    -> dict[str, dict]
+  fred(series_id, start=None, end=None)              -> pandas.DataFrame (date, value)
+  result(handle)                                     -> DataFrame (tabular) or raw payload
   connect()                                          -> read-only DuckDB connection
+
+Reads a snapshot of the cache the app exported into this workspace, so it works
+while the app holds the cache file open.
 """
 
 import json as _json
+import os as _os
 
 import duckdb as _duckdb
 
 _DB_PATH = __NIRVANA_DB_PATH__
+_RESULTS_DIR = __NIRVANA_RESULTS_DIR__
 
 
 def connect():
@@ -447,29 +454,130 @@ def quotes(symbols):
     finally:
         con.close()
     return {sym: _json.loads(data) for sym, data in rows}
+
+
+def fred(series_id, start=None, end=None):
+    """FRED observations fetched earlier (via the macro tool) as a DataFrame."""
+    query = "SELECT date, value FROM fred_observations WHERE series_id = ?"
+    params = [series_id.upper()]
+    if start is not None:
+        query += " AND date >= ?"
+        params.append(start)
+    if end is not None:
+        query += " AND date <= ?"
+        params.append(end)
+    con = connect()
+    try:
+        return con.execute(query + " ORDER BY date", params).df()
+    finally:
+        con.close()
+
+
+def _find_rows(value, depth=0):
+    if depth > 4:
+        return None
+    best = None
+    if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+        best = value
+    children = value.values() if isinstance(value, dict) else (
+        value if isinstance(value, list) and best is None else []
+    )
+    for child in children:
+        found = _find_rows(child, depth + 1)
+        if found is not None and (best is None or len(found) > len(best)):
+            best = found
+    return best
+
+
+def result(handle):
+    """A stored tool result by handle (e.g. "r3"): its table as a DataFrame,
+    or the raw payload when it has no table."""
+    path = _os.path.join(_RESULTS_DIR, f"{handle}.json")
+    with open(path) as f:
+        payload = _json.load(f)["result"]
+    rows = _find_rows(payload)
+    if rows is None:
+        return payload
+    import pandas as _pd
+
+    return _pd.DataFrame(rows)
 '''
 
 
-def _resolve_db_path(db_path: Path | str | None) -> str:
-    """Resolve the market-cache DuckDB path, defaulting to the app's cache."""
-    if db_path is not None:
-        return str(db_path)
-    from app.lib.market_cache import _DB_PATH
-
-    return str(_DB_PATH)
+_SNAPSHOT_DB = "_nirvana_cache.duckdb"
+_RESULTS_SUBDIR = "_nirvana_results"
 
 
-def inject_data_bridge(workspace: Path, db_path: Path | str | None = None) -> Path:
-    """Write ``nirvana_data.py`` into *workspace*, baking in the cache path.
+def _export_cache_snapshot(snapshot: Path, db_path: Path | str | None) -> None:
+    """Copy the cache tables into a workspace-local DuckDB file.
 
+    Runs in the app process, which owns the cache's read-write lock; a sandbox
+    subprocess opening the cache itself is refused by DuckDB ("Conflicting
+    lock", C59/C189). ponytail: full copy per run (cache is ~17MB); copy only
+    changed tables if runs get slow.
+    """
+    import uuid
+
+    import duckdb
+
+    if db_path is None:
+        from app.lib import market_cache
+
+        con = market_cache._get_connection().cursor()
+        owned = None
+    else:
+        con = owned = duckdb.connect(str(db_path))
+    snapshot.unlink(missing_ok=True)
+    alias = f"snap_{uuid.uuid4().hex[:8]}"
+    try:
+        con.execute(f"ATTACH '{snapshot}' AS {alias}")
+        try:
+            tables = con.execute(
+                "SELECT table_name FROM duckdb_tables() "
+                "WHERE database_name = current_database() AND schema_name = 'main'"
+            ).fetchall()
+            for (table,) in tables:
+                con.execute(
+                    f'CREATE TABLE {alias}."{table}" AS SELECT * FROM main."{table}"'
+                )
+        finally:
+            con.execute(f"DETACH {alias}")
+    finally:
+        if owned is not None:
+            owned.close()
+
+
+def inject_data_bridge(
+    workspace: Path,
+    db_path: Path | str | None = None,
+    conversation_id: int | None = None,
+) -> Path:
+    """Write ``nirvana_data.py`` into *workspace* plus the data it reads.
+
+    The bridge reads a snapshot of the cache exported into the workspace (never
+    the locked cache file) and the conversation's stored tool results (#328).
     Returns the path to the written bridge module.
     """
+    import shutil
+
+    from app.lib.agent import result_store
+
     workspace = Path(workspace)
     workspace.mkdir(parents=True, exist_ok=True)
+    snapshot = workspace / _SNAPSHOT_DB
+    results = workspace / _RESULTS_SUBDIR
+    try:
+        _export_cache_snapshot(snapshot, db_path)
+    except Exception as exc:  # a missing cache must not block pure compute
+        logger.warning("data bridge: cache snapshot failed: %s", exc)
+    if conversation_id is not None:
+        src = result_store.results_dir(conversation_id)
+        if src.exists():
+            shutil.copytree(src, results, dirs_exist_ok=True)
     bridge_path = workspace / _DATA_BRIDGE
     bridge_path.write_text(
-        _DATA_BRIDGE_TEMPLATE.replace(
-            "__NIRVANA_DB_PATH__", repr(_resolve_db_path(db_path))
+        _DATA_BRIDGE_TEMPLATE.replace("__NIRVANA_DB_PATH__", repr(str(snapshot))).replace(
+            "__NIRVANA_RESULTS_DIR__", repr(str(results))
         )
     )
     return bridge_path
@@ -510,7 +618,9 @@ async def handle_execute_python(input: dict, ctx: ToolContext) -> ToolResult:
     # Inject the read-only data bridge. Best-effort: a missing cache must not
     # block a pure-compute script that never touches market data.
     try:
-        inject_data_bridge(workspace)
+        inject_data_bridge(
+            workspace, conversation_id=getattr(ctx, "conversation_id", None)
+        )
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("execute_python: data bridge injection failed: %s", exc)
 
