@@ -78,6 +78,17 @@ const writeJSONArray = (key, value) => {
   }
 };
 
+// Index of the call a tool_result belongs to: by tool_use_id, else the first
+// still-running call with that tool name. Matching by name alone made every
+// same-tool call show the last result (#309).
+function matchToolCall(toolCalls, event) {
+  if (event.tool_use_id) {
+    const i = toolCalls.findIndex((tc) => tc.tool_use_id === event.tool_use_id);
+    if (i !== -1) return i;
+  }
+  return toolCalls.findIndex((tc) => tc.tool === event.tool && tc.status === 'running');
+}
+
 const useChatStore = create((set, get) => ({
   // State
   conversations: [],
@@ -420,7 +431,12 @@ const useChatStore = create((set, get) => ({
                   ...m,
                   toolCalls: [
                     ...(m.toolCalls || []),
-                    { tool: event.tool, input: event.input, status: 'running' },
+                    {
+                      tool: event.tool,
+                      input: event.input,
+                      tool_use_id: event.tool_use_id,
+                      status: 'running',
+                    },
                   ],
                 }
               : m
@@ -436,8 +452,8 @@ const useChatStore = create((set, get) => ({
             m.id === id
               ? {
                   ...m,
-                  toolCalls: (m.toolCalls || []).map((tc) =>
-                    tc.tool === event.tool
+                  toolCalls: (m.toolCalls || []).map((tc, i, all) =>
+                    i === matchToolCall(all, event)
                       ? {
                           ...tc,
                           output: event.output,
