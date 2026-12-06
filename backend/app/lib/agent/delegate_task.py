@@ -24,10 +24,11 @@ import asyncio
 import json
 import logging
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from app.lib.agent.prompts import build_iteration_prompt
+from app.lib.agent.prompts import build_iteration_prompt, system_layer
 from app.lib.agent.result_models import DelegateTaskResult
 from app.lib.agent.scratchpad import Scratchpad
 from app.lib.agent.tool_adapter import (
@@ -56,30 +57,54 @@ _CHILD_ID_BASE = 900_000
 
 _CompletionFn = Callable[..., Awaitable[Any]]
 
+# Never offered to a child, whatever their classification says:
+# - delegate_task: delegation is one level deep in v1 (no grandchildren);
+# - remember_fact: a mutation whose dynamic READ only means "auto-allow" (#128).
+_CHILD_EXCLUDED = frozenset({"delegate_task", "remember_fact"})
+
+
+def _gate_read_only(tool: Tool) -> Tool:
+    """A copy of a per-invocation-classified tool that runs only READ calls.
+
+    Composite domain tools (stocks, macro, watchlist, ...) and execute_python
+    decide their class from the input. Excluding them left children with no
+    market data at all (C188, #320); instead each call is classified and a
+    non-READ one is refused before the real handler runs.
+    """
+    classify = tool.dynamic_classification
+    inner = tool.handler
+
+    async def handler(tool_input: dict, ctx: ToolContext) -> ToolResult:
+        if classify(tool_input or {}) != ToolClassification.READ:
+            return ToolResult(
+                error=(
+                    f"This {tool.name} call is not available to a subagent "
+                    "(read-only toolset)."
+                )
+            )
+        return await inner(tool_input, ctx)
+
+    return replace(tool, classification=ToolClassification.READ, handler=handler)
+
 
 def read_only_registry() -> ToolRegistry:
-    """A frozen registry containing only READ-classified builtin tools.
+    """A frozen registry a child can't mutate app state through.
 
-    Filtering to READ is what makes a child unable to mutate app state in v1:
-    the WRITE/DESTRUCTIVE tools are simply never present in its pool. A tool
-    whose classification is decided per-invocation (``dynamic_classification``,
-    e.g. execute_python) is excluded too — its static class is WRITE and we
-    can't prove READ-only without running it.
+    Static READ tools go in as-is; WRITE/DESTRUCTIVE tools are never present.
+    A tool classified per invocation (``dynamic_classification``) goes in
+    gated: each call runs only if it classifies READ.
     """
     from app.lib.agent.builtin_tools import build_builtin_registry
 
     full = build_builtin_registry()
     reg = ToolRegistry()
     for name in full.names:
-        # A child cannot spawn grandchildren: delegate_task is READ-classified
-        # but excluded so delegation is one level deep in v1.
-        if name == "delegate_task":
+        if name in _CHILD_EXCLUDED:
             continue
         tool = full.get(name)
-        if (
-            tool.classification == ToolClassification.READ
-            and tool.dynamic_classification is None
-        ):
+        if tool.dynamic_classification is not None:
+            reg.register(_gate_read_only(tool))
+        elif tool.classification == ToolClassification.READ:
             reg.register(tool)
     reg.freeze()
     return reg
@@ -107,6 +132,7 @@ async def run_child(
     completion: _CompletionFn,
     child_id: int,
     api_key: str | None = None,
+    base_url: str | None = None,
     log_dir: Path | None = None,
     scratchpad_dir: Path | None = None,
     max_iterations: int = _MAX_CHILD_ITERATIONS,
@@ -116,10 +142,13 @@ async def run_child(
     ``completion`` is injected (``litellm.acompletion`` in production, a fake in
     tests) so the whole loop is testable without a provider.
     """
+    # Shared stable layer: tool policy, data freshness and data-limit rules
+    # apply to children too (#320).
     system_prompt = (
         "You are a focused research subagent. Work the single goal below using "
         "the read-only tools available, then write a concise summary of your "
-        "findings. Do not ask questions; you cannot mutate any state."
+        "findings. Do not ask questions; you cannot mutate any state. Tools or "
+        "operations that write are refused for you.\n\n" + system_layer()
     )
     query = goal if not context else f"{goal}\n\nContext:\n{context}"
 
@@ -145,6 +174,8 @@ async def run_child(
         kwargs: dict = {"model": model, "messages": messages, "stream": False}
         if api_key:
             kwargs["api_key"] = api_key
+        if base_url:
+            kwargs["api_base"] = base_url
         if openai_tools:
             kwargs["tools"] = openai_tools
             kwargs["tool_choice"] = "auto"
@@ -280,23 +311,25 @@ def build_delegate_task_tool(
 
         child_registry = registry or read_only_registry()
 
-        if completion is not None:
-            from app.lib.agent.models import DEFAULT_MODEL
+        from app.lib.agent.models import DEFAULT_MODEL
 
+        # Children run on the parent turn's model (#320).
+        model = ctx.model or DEFAULT_MODEL
+        if completion is not None:
             completion_fn = completion
-            model = DEFAULT_MODEL
             api_key = None
+            base_url = None
         else:
             import litellm
 
             from app.lib.agent.harness import (
-                DEFAULT_MODEL,
                 _get_api_key_for_model,
+                _get_base_url_for_model,
             )
 
             completion_fn = litellm.acompletion
-            model = DEFAULT_MODEL
             api_key = _get_api_key_for_model(model)
+            base_url = _get_base_url_for_model(model)
 
         # Distinct child ids per invocation so parallel children never share a
         # scratchpad/log file. Salt with the wall clock so overlapping parent
@@ -316,6 +349,7 @@ def build_delegate_task_tool(
                     completion=completion_fn,
                     child_id=salt + index,
                     api_key=api_key,
+                    base_url=base_url,
                     scratchpad_dir=scratchpad_dir,
                 )
             return {"goal": task["goal"], "summary": summary}

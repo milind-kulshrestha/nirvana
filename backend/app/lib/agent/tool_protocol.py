@@ -35,6 +35,9 @@ class ToolContext:
     conversation_id: int | None = None
     skill_manager: Any = None
     trigger: MutationTrigger | None = None
+    # The turn's resolved model, so delegated subagents run on the model the
+    # user picked rather than DEFAULT_MODEL (#320).
+    model: str | None = None
 
 
 @dataclass

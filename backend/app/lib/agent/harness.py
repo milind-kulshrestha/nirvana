@@ -403,6 +403,7 @@ class InvestmentAgent:
             self.model = model
         else:
             self.model = resolve_model(conversation)
+        self.tool_context.model = self.model
 
         # Build layered system prompt from the current on-disk composition.
         memory_facts = self._get_memory_facts()

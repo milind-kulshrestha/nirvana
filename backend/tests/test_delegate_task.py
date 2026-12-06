@@ -283,3 +283,83 @@ async def test_child_scratchpad_is_isolated_per_child(tmp_path):
         scratchpad_dir=scratch,
     )
     assert (scratch / "conv_42.jsonl").exists()
+
+
+# ---------------------------------------------------------------------------
+# #320 — child parity: composite tools (gated per call), parent model, prompt
+# ---------------------------------------------------------------------------
+
+
+def test_read_only_registry_offers_composite_market_tools():
+    """C188: children had no `stocks` at all — composite tools were dropped."""
+    names = read_only_registry().names
+    assert "stocks" in names
+    assert "watchlist" in names  # its READ ops (list/items) are useful too
+
+
+@pytest.mark.asyncio
+async def test_composite_write_op_refused_in_child_without_running():
+    reg = read_only_registry()
+    res = await reg.get("watchlist").handler(
+        {"operation": "add", "watchlist_id": 1, "symbol": "AAPL"},
+        ToolContext(db=None, user_id=1),
+    )
+    assert res.is_error
+    assert "not available to a subagent" in res.error
+
+
+@pytest.mark.asyncio
+async def test_composite_read_op_runs_in_child():
+    from app.lib.agent.delegate_task import _gate_read_only
+
+    seen = []
+
+    async def handler(inp, ctx):
+        seen.append(inp["operation"])
+        return ToolResult(output="ok")
+
+    tool = Tool(
+        name="combo",
+        description="",
+        input_schema={"type": "object", "properties": {}},
+        classification=ToolClassification.WRITE,
+        handler=handler,
+        dynamic_classification=lambda inp: (
+            ToolClassification.READ
+            if inp.get("operation") == "get"
+            else ToolClassification.WRITE
+        ),
+    )
+    gated = _gate_read_only(tool)
+    ctx = ToolContext(db=None, user_id=1)
+    assert gated.classification == ToolClassification.READ
+    assert (await gated.handler({"operation": "get"}, ctx)).output == "ok"
+    assert (await gated.handler({"operation": "put"}, ctx)).is_error
+    assert seen == ["get"]
+
+
+@pytest.mark.asyncio
+async def test_children_use_the_parent_turn_model_and_full_rules(tmp_path):
+    seen = []
+
+    async def completion(**kwargs):
+        seen.append(kwargs)
+        return _msg(content="summary")
+
+    tool = build_delegate_task_tool(
+        registry=read_only_registry(),
+        completion=completion,
+        scratchpad_dir=tmp_path,
+    )
+    ctx = ToolContext(db=None, user_id=1, model="openrouter/z-ai/glm-5.3")
+    res = await tool.handler({"goal": "g"}, ctx)
+    assert not res.is_error
+    assert seen[0]["model"] == "openrouter/z-ai/glm-5.3"
+    system = seen[0]["messages"][0]["content"]
+    assert "focused research subagent" in system
+    assert "## Tool Usage Policy" in system  # shared stable system layer
+
+
+def test_remember_fact_stays_out_of_the_child_pool():
+    """remember_fact mutates; its dynamic READ only means 'auto-allow' (#128)."""
+    assert "remember_fact" not in read_only_registry().names
