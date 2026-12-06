@@ -38,6 +38,10 @@ class ToolContext:
     # The turn's resolved model, so delegated subagents run on the model the
     # user picked rather than DEFAULT_MODEL (#320).
     model: str | None = None
+    # Set by the harness while a tool batch runs: a tool may push UI-only
+    # progress events (e.g. subagent steps) onto the live stream (#322).
+    # Never enters the model's context.
+    emit: Callable[[dict], None] | None = None
 
 
 @dataclass

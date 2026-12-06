@@ -16,6 +16,29 @@ function toolChipLabel(tc) {
   return tc.tool;
 }
 
+function subagentLabel(sa) {
+  switch (sa.status) {
+    case 'started':
+      return 'starting';
+    case 'thinking':
+      return sa.steps ? `thinking · ${sa.steps} tool calls` : 'thinking';
+    case 'tool':
+      return `used ${sa.tool}${sa.ok === false ? ' (failed)' : ''}`;
+    case 'timed_out':
+      return 'timed out';
+    case 'failed':
+      return 'failed';
+    default:
+      return `done · ${sa.steps} tool calls`;
+  }
+}
+
+function subagentDot(sa) {
+  if (sa.status === 'done') return 'bg-success';
+  if (sa.status === 'timed_out' || sa.status === 'failed') return 'bg-destructive';
+  return 'bg-warning animate-pulse';
+}
+
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
   const { text, toolCalls, thinking, notices } = block.content || {};
@@ -78,6 +101,27 @@ export default function MessageBlock({ block }) {
           ))}
         </div>
       )}
+
+      {/* Delegated subagents — one live row per child (#322) */}
+      {toolCalls &&
+        toolCalls
+          .filter((tc) => tc.subagents && tc.subagents.length > 0)
+          .map((tc, j) => (
+            <details key={`subagents-${tc.tool_use_id || j}`} open className="mb-3">
+              <summary className="cursor-pointer select-none text-[11px] font-medium text-muted-foreground hover:text-foreground">
+                Subagents ({tc.subagents.length})
+              </summary>
+              <ul className="mt-1.5 space-y-1 border-l-2 border-border pl-3">
+                {tc.subagents.map((sa, k) => (
+                  <li key={k} className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className={`inline-block w-1.5 h-1.5 shrink-0 rounded-full ${subagentDot(sa)}`} />
+                    <span className="truncate text-foreground">{sa.goal}</span>
+                    <span className="shrink-0">· {subagentLabel(sa)}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ))}
 
       {toolCalls && toolCalls.some((tc) => isMutationTool(tc.tool) && tc.status === 'done') && (
         <div className="mb-3 space-y-2">

@@ -31,6 +31,7 @@ from app.lib.agent.tool_protocol import (
     ToolContext,
     ToolResult,
 )
+from app.lib.agent.tool_registry import ToolRegistry
 from app.lib.agent.turn_logger import read_log
 
 
@@ -453,3 +454,55 @@ async def test_cancelled_child_still_logs_turn_end(tmp_path):
     events = read_log(932, log_dir=tmp_path / "logs")
     assert [e["event"] for e in events][-1] == "turn_end"
     assert any(e.get("kind") == "cancelled" for e in events)
+
+
+# ---------------------------------------------------------------------------
+# #322 — children report live steps (UI only) and key failures as notices
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_child_emits_live_steps_and_missing_key_notice(tmp_path):
+    emitted = []
+
+    async def no_key(inp, ctx):
+        return ToolResult(error="EXA_API_KEY not configured. Set it in config.")
+
+    reg = ToolRegistry()
+    reg.register(
+        Tool(
+            name="web_search",
+            description="",
+            input_schema={"type": "object", "properties": {}},
+            classification=ToolClassification.READ,
+            handler=no_key,
+        )
+    )
+    reg.freeze()
+    completion = _fake_completion(
+        [
+            _msg(tool_calls=[_tool_call("c1", "web_search", {"query": "q"})]),
+            _msg(content="summary"),
+        ]
+    )
+    tool = build_delegate_task_tool(
+        registry=reg, completion=completion, scratchpad_dir=tmp_path
+    )
+    ctx = ToolContext(db=None, user_id=1, emit=emitted.append)
+    res = await tool.handler({"goal": "find spreads"}, ctx)
+
+    steps = [e for e in emitted if e["type"] == "subagent_step"]
+    assert [s["status"] for s in steps] == [
+        "started",
+        "thinking",
+        "tool",
+        "thinking",
+        "done",
+    ]
+    assert all(s["child"] == 0 and s["goal"] == "find spreads" for s in steps)
+    tool_step = steps[2]
+    assert tool_step["tool"] == "web_search" and tool_step["ok"] is False
+    notices = [e for e in emitted if e["type"] == "notice"]
+    assert notices and notices[0]["tool"] == "web_search"
+    # isolation unchanged: the parent's payload is still summaries only
+    assert res.output == {"results": [{"goal": "find spreads", "summary": "summary"}]}

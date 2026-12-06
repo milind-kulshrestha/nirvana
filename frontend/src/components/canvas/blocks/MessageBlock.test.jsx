@@ -85,3 +85,28 @@ describe('MessageBlock notices (#312)', () => {
     expect(html).toContain('Settings → API Keys');
   });
 });
+
+describe('MessageBlock subagents (#322)', () => {
+  it('renders one row per child with its live state', () => {
+    const html = render({
+      role: 'assistant',
+      content: {
+        text: '',
+        toolCalls: [
+          {
+            tool: 'delegate_task',
+            status: 'running',
+            subagents: [
+              { goal: 'Fetch credit spreads', status: 'tool', tool: 'stocks', ok: true, steps: 2 },
+              { goal: 'S&P 500 history', status: 'timed_out', steps: 1 },
+            ],
+          },
+        ],
+      },
+    });
+    expect(html).toContain('Fetch credit spreads');
+    expect(html).toContain('used stocks');
+    expect(html).toContain('S&amp;P 500 history');
+    expect(html).toContain('timed out');
+  });
+});
