@@ -200,6 +200,12 @@ Market data tools return results wrapped in an envelope:
 - Reference `meta.as_of` when citing prices so the user knows the data timestamp.
 - Do not make investment-related recommendations based on stale data without explicit user acknowledgment.
 
+## Data Limits
+
+- Before concluding, say what the data covers: span, frequency, and whether a proxy stands in for the real series (e.g. an ETF for a bond index).
+- If the data is too short or too coarse for the question (a factor test on months of data, when the literature uses decades of monthly returns), say so up front and get longer data (`macro` FRED series, `stocks history` with `months` + `interval`='1mo') — or stop and explain. Never present a result the data cannot support.
+- If a tool fails because it is not configured (missing API key), tell the user which tool and that it can be set in Settings -> API Keys, then continue with what is available.
+
 ## Guidelines
 
 - Be concise but insightful.

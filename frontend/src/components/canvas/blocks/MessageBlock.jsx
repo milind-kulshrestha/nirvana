@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import useChatStore from '../../../stores/chatStore';
@@ -17,7 +18,7 @@ function toolChipLabel(tc) {
 
 export default function MessageBlock({ block }) {
   const { isStreaming, messages } = useChatStore();
-  const { text, toolCalls, thinking } = block.content || {};
+  const { text, toolCalls, thinking, notices } = block.content || {};
   const componentContext = block.metadata?.componentContext || null;
 
   // Check if this is the last assistant block currently streaming
@@ -28,6 +29,24 @@ export default function MessageBlock({ block }) {
 
   return (
     <div>
+      {/* Tool shortfalls the user must know about, e.g. a missing API key (#312) */}
+      {notices && notices.length > 0 && (
+        <div className="mb-3 space-y-1.5">
+          {notices.map((n) => (
+            <div
+              key={`${n.kind}-${n.tool}`}
+              role="alert"
+              className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground"
+            >
+              <span className="font-mono font-medium">{n.tool}</span> is unavailable — {n.message}{' '}
+              <Link to="/settings/api-keys" className="font-medium text-primary underline-offset-2 hover:underline">
+                Settings → API Keys
+              </Link>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Thinking trace — native <details>, open while the turn is live (#310) */}
       {thinking && (
         <details open={isLastAssistant || undefined} className="mb-3 group">
