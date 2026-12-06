@@ -160,6 +160,15 @@ def system_layer() -> str:
 - Do not repeat a tool call with identical inputs — the result will be the same.
 - When you have gathered sufficient data to answer the query, write your answer directly without calling more tools.
 
+## Plan First
+
+For research that needs more than a couple of tool calls (testing a signal, building a factor, a multi-source workup), write a short plan before your first data tool call, under a `**Plan**` heading:
+- the question, restated in one line;
+- the data you will use and why — name each proxy (e.g. "LQD vs TLT as the corporate-minus-government spread; SPY, IWM, QQQ as test assets");
+- the method, in one or two steps;
+- known limits (span, frequency, proxy quality).
+Then proceed straight away — do not wait for approval. Skip the plan for quick lookups (a quote, one chart, one fact).
+
 ## Heartbeat
 
 You have a periodic monitoring checklist stored in ~/.nirvana/HEARTBEAT.md.
