@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useCanvasStore from '../../stores/canvasStore';
 import CanvasBlock from './CanvasBlock';
+import WorkingIndicator from './WorkingIndicator';
 import ErrorBoundary from '../ErrorBoundary';
 import { StickyNote, ArrowDown } from 'lucide-react';
 import { isPinnedToBottom } from '../../lib/scroll';
@@ -46,6 +47,8 @@ export default function CanvasStream() {
               <CanvasBlock block={block} />
             </ErrorBoundary>
           ))}
+
+          <WorkingIndicator />
 
           {/* Add note button — appears after last block */}
           {hasBlocks && !isStreaming && (

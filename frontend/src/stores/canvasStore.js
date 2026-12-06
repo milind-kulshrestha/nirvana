@@ -29,6 +29,7 @@ const useCanvasStore = create((set, get) => ({
               ...prev.content,
               text: msg.content,
               toolCalls: msg.toolCalls || [],
+              thinking: msg.thinking ?? msg.metadata?.thinking ?? null,
             },
             metadata: {
               ...prev.metadata,
@@ -43,6 +44,7 @@ const useCanvasStore = create((set, get) => ({
             content: {
               text: msg.content,
               toolCalls: msg.toolCalls || [],
+              thinking: msg.thinking ?? msg.metadata?.thinking ?? null,
             },
             metadata: {
               pinned: false,

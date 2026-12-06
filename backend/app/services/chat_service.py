@@ -18,6 +18,16 @@ logger = logging.getLogger(__name__)
 MAX_CONTEXT_MESSAGES = 20
 
 
+def _assistant_metadata(usage: dict | None, thinking: str) -> dict | None:
+    """Assistant-message metadata: usage plus streamed thinking (#310)."""
+    metadata = {}
+    if usage:
+        metadata["usage"] = usage
+    if thinking:
+        metadata["thinking"] = thinking
+    return metadata or None
+
+
 class ChatService:
     """Manages AI agent conversations and message persistence."""
 
@@ -204,12 +214,15 @@ class ChatService:
         )
 
         full_response = ""
+        thinking = ""
         usage_data = None
         failed = False
 
         async for event in agent.stream_response(messages):
             if event["type"] == "token":
                 full_response += event["content"]
+            elif event["type"] == "thinking":
+                thinking += event["content"]
             elif event["type"] == "done":
                 full_response = event.get("content", full_response)
                 usage_data = event.get("usage")
@@ -227,7 +240,7 @@ class ChatService:
             self.save_assistant_message(
                 conversation,
                 full_response,
-                metadata={"usage": usage_data} if usage_data else None,
+                metadata=_assistant_metadata(usage_data, thinking),
             )
 
         # Extract memory facts in background (non-blocking). Extraction is
@@ -383,12 +396,15 @@ class ChatService:
         }
 
         full_response = ""
+        thinking = ""
         usage_data = None
         async for event in agent.stream_response(
             messages, resume_context=resume_context
         ):
             if event["type"] == "token":
                 full_response += event["content"]
+            elif event["type"] == "thinking":
+                thinking += event["content"]
             elif event["type"] == "done":
                 full_response = event.get("content", full_response)
                 usage_data = event.get("usage")
@@ -398,7 +414,7 @@ class ChatService:
             self.save_assistant_message(
                 conversation,
                 full_response,
-                metadata={"usage": usage_data} if usage_data else None,
+                metadata=_assistant_metadata(usage_data, thinking),
             )
 
         yield {"type": "done", "conversation_id": conversation.id}

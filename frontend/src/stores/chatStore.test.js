@@ -818,3 +818,43 @@ describe('chatStore tool_result matching (#309)', () => {
     expect(msg.toolCalls.map((tc) => tc.output.n)).toEqual([1, 2]);
   });
 });
+
+describe('chatStore live steps (#310)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('accumulates thinking on the streaming message', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    const apply = useChatStore.getState()._applyStreamEvent;
+    apply({ type: 'thinking', content: 'Weigh ' });
+    apply({ type: 'thinking', content: 'spreads.' });
+    expect(useChatStore.getState().messages.at(-1).thinking).toBe('Weigh spreads.');
+  });
+
+  it('shows a streaming tool call before its args finish, then promotes it', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    const apply = useChatStore.getState()._applyStreamEvent;
+    apply({ type: 'tool_call_start', tool: 'execute_python', tool_use_id: 't1' });
+    let tc = useChatStore.getState().messages.at(-1).toolCalls;
+    expect(tc).toHaveLength(1);
+    expect(tc[0].status).toBe('streaming');
+
+    apply({ type: 'tool_call_progress', tool: 'execute_python', tool_use_id: 't1', chars: 2048, lines: 42 });
+    tc = useChatStore.getState().messages.at(-1).toolCalls;
+    expect(tc[0].lines).toBe(42);
+
+    apply({ type: 'tool_call', tool: 'execute_python', input: { code: 'x' }, tool_use_id: 't1' });
+    tc = useChatStore.getState().messages.at(-1).toolCalls;
+    expect(tc).toHaveLength(1); // same call, not a duplicate chip
+    expect(tc[0].status).toBe('running');
+    expect(tc[0].input).toEqual({ code: 'x' });
+  });
+
+  it('stamps lastEventAt on every event', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.getState()._applyStreamEvent({ type: 'thinking', content: 'x' });
+    expect(useChatStore.getState().lastEventAt).toBeGreaterThan(0);
+  });
+});

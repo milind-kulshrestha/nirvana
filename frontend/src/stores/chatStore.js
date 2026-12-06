@@ -89,6 +89,16 @@ function matchToolCall(toolCalls, event) {
   return toolCalls.findIndex((tc) => tc.tool === event.tool && tc.status === 'running');
 }
 
+// A tool_call promotes the streaming chip opened by tool_call_start (same id);
+// otherwise it is a new call.
+function upsertToolCall(toolCalls, call) {
+  const i = call.tool_use_id
+    ? toolCalls.findIndex((tc) => tc.tool_use_id === call.tool_use_id)
+    : -1;
+  if (i === -1) return [...toolCalls, call];
+  return toolCalls.map((tc, j) => (j === i ? { ...tc, ...call } : tc));
+}
+
 const useChatStore = create((set, get) => ({
   // State
   conversations: [],
@@ -98,6 +108,7 @@ const useChatStore = create((set, get) => ({
   // (ComposeBar, CanvasStream, ChatMessageList, MessageBlock, MutationResult)
   // read one boolean. True while any conversation operation owns a stream.
   isStreaming: false,
+  lastEventAt: null, // ms of the last stream event; drives the "still working" heartbeat
   // Id of the assistant bubble the current stream is writing into. Null until
   // the first content event (token/tool_call) lazily creates it, so a turn that
   // streams nothing never leaves an empty ghost bubble (GH #21).
@@ -274,6 +285,7 @@ const useChatStore = create((set, get) => ({
       messages: [...s.messages, userMessage],
       activeStream: { id: streamId, kind: 'send', actionId: null },
       isStreaming: true,
+      lastEventAt: Date.now(),
       // The assistant bubble is created lazily on the first content event so a
       // turn that streams nothing leaves no empty bubble (GH #21).
       streamingMessageId: null,
@@ -404,13 +416,67 @@ const useChatStore = create((set, get) => ({
     // for action events without seeding an activeStream.
     const contentEvent =
       event.type === 'token' ||
+      event.type === 'thinking' ||
+      event.type === 'tool_call_start' ||
+      event.type === 'tool_call_progress' ||
       event.type === 'tool_call' ||
       event.type === 'tool_result' ||
       event.type === 'done';
     if (streamId !== undefined && contentEvent && !get()._ownsStream(streamId)) {
       return;
     }
+    // Heartbeat source: the canvas shows "still working" when this goes stale.
+    set({ lastEventAt: Date.now() });
     switch (event.type) {
+      case 'thinking': {
+        const id = get()._ensureStreamingMessage();
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === id ? { ...m, thinking: (m.thinking || '') + event.content } : m
+          ),
+        }));
+        break;
+      }
+
+      case 'tool_call_start': {
+        // Args are still streaming (can take a minute for code) — show the call
+        // now so the screen is never blank (#310).
+        const id = get()._ensureStreamingMessage();
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === id
+              ? {
+                  ...m,
+                  toolCalls: [
+                    ...(m.toolCalls || []),
+                    { tool: event.tool, tool_use_id: event.tool_use_id, status: 'streaming' },
+                  ],
+                }
+              : m
+          ),
+        }));
+        break;
+      }
+
+      case 'tool_call_progress': {
+        const id = get()._ensureStreamingMessage();
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === id
+              ? {
+                  ...m,
+                  toolCalls: (m.toolCalls || []).map((tc) =>
+                    tc.tool_use_id === event.tool_use_id
+                      ? { ...tc, chars: event.chars, lines: event.lines }
+                      : tc
+                  ),
+                }
+              : m
+          ),
+        }));
+        break;
+      }
+
       case 'token': {
         // Append token to the (lazily created) assistant bubble.
         const id = get()._ensureStreamingMessage();
@@ -429,15 +495,13 @@ const useChatStore = create((set, get) => ({
             m.id === id
               ? {
                   ...m,
-                  toolCalls: [
-                    ...(m.toolCalls || []),
-                    {
-                      tool: event.tool,
-                      input: event.input,
-                      tool_use_id: event.tool_use_id,
-                      status: 'running',
-                    },
-                  ],
+                  toolCalls: upsertToolCall(m.toolCalls || [], {
+                    tool: event.tool,
+                    input: event.input,
+                    tool_use_id: event.tool_use_id,
+                    activity_text: event.activity_text,
+                    status: 'running',
+                  }),
                 }
               : m
           ),
@@ -601,6 +665,7 @@ const useChatStore = create((set, get) => ({
       activeStream: { id: streamId, kind: 'confirm', actionId },
       actionStates: { ...s.actionStates, [actionId]: 'confirming' },
       isStreaming: true,
+      lastEventAt: Date.now(),
       streamingMessageId: null,
       error: null,
     }));

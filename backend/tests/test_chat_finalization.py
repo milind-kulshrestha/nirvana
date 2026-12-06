@@ -101,3 +101,35 @@ async def test_clean_done_still_persists_and_terminates(monkeypatch):
 
     svc.save_assistant_message.assert_called_once()
     assert [e["type"] for e in events].count("done") >= 1
+
+
+@pytest.mark.asyncio
+async def test_thinking_is_persisted_with_the_answer(monkeypatch):
+    """Streamed thinking is saved in message metadata so a reload shows it (#310)."""
+    from app.services import chat_service as cs_mod
+    from app.services.chat_service import ChatService
+
+    svc = ChatService(db=MagicMock(), user_id=1)
+    svc.save_user_message = MagicMock()
+    svc.save_assistant_message = MagicMock()
+    svc.get_conversation_messages = MagicMock(
+        return_value=[{"role": "user", "content": "hi"}]
+    )
+    svc.db.query.return_value.filter.return_value.first.return_value = None
+
+    class _FakeAgent:
+        def __init__(self, **kwargs):
+            pass
+
+        async def stream_response(self, messages, **kwargs):
+            yield {"type": "thinking", "content": "Weigh "}
+            yield {"type": "thinking", "content": "spreads."}
+            yield {"type": "token", "content": "Answer"}
+            yield {"type": "done", "content": "Answer", "usage": {"in": 1}}
+
+    monkeypatch.setattr(cs_mod, "InvestmentAgent", _FakeAgent)
+    async for _ in svc.stream_chat(_make_conversation(), "hi"):
+        pass
+
+    metadata = svc.save_assistant_message.call_args.kwargs["metadata"]
+    assert metadata == {"usage": {"in": 1}, "thinking": "Weigh spreads."}
