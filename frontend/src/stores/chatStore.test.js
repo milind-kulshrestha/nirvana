@@ -915,3 +915,25 @@ describe('chatStore incomplete turns (#326)', () => {
     expect(msg.reason).toBe('timeout');
   });
 });
+
+describe('chatStore turn errors are always visible (C190)', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('an error before any output still creates a flagged bubble with its message', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    useChatStore.getState()._applyStreamEvent({
+      type: 'error',
+      message: 'Your OpenRouter API key was rejected.',
+      kind: 'auth/config',
+      action: 'settings',
+    });
+    const msg = useChatStore.getState().messages.at(-1);
+    expect(msg.role).toBe('assistant');
+    expect(msg.status).toBe('incomplete');
+    expect(msg.reason).toBe('Your OpenRouter API key was rejected.');
+    expect(msg.action).toBe('settings');
+  });
+});

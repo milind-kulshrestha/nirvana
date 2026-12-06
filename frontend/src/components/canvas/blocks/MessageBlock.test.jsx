@@ -127,3 +127,20 @@ describe('MessageBlock incomplete turns (#326)', () => {
     expect(html).toContain('stocks');
   });
 });
+
+describe('MessageBlock turn errors (C190)', () => {
+  it('a failed turn with no output says it could not answer and links to Settings', () => {
+    const html = renderInRouter({
+      role: 'assistant',
+      content: {
+        text: '',
+        status: 'incomplete',
+        reason: 'Your OpenRouter API key was rejected.',
+        action: 'settings',
+      },
+    });
+    expect(html).toContain("Couldn&#x27;t answer");
+    expect(html).toContain('Your OpenRouter API key was rejected.');
+    expect(html).toContain('href="/settings/api-keys"');
+  });
+});

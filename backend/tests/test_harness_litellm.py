@@ -1603,7 +1603,9 @@ async def test_stream_connection_timeout_is_distinct_from_overall_timeout(monkey
 
     assert events[-1] == {
         "type": "error",
-        "message": "LLM request failed (timeout).",
+        "message": "The model stopped responding (timeout).",
+        "kind": "timeout",
+        "action": None,
     }
 
 
@@ -1644,6 +1646,8 @@ async def test_stream_overall_timeout_after_data_is_incomplete_without_restart(
     assert events[-1] == {
         "type": "incomplete",
         "reason": "timeout",
+        "message": "The model stopped responding (timeout).",
+        "action": None,
         "content": "partial",
     }
 

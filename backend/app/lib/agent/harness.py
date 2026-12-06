@@ -26,6 +26,7 @@ from app.lib.agent.llm_retry import (
     nonstream_completion_with_retry,
     should_retry,
     stream_chunks_with_timeouts,
+    user_message,
     wait_before_retry,
 )
 from app.lib.agent.prompts import (
@@ -1008,9 +1009,12 @@ class InvestmentAgent:
                             turn_log=turn_log,
                         )
                         turn_log.log_turn_end()
+                        message, action = user_message(failure_class, error, self.model)
                         yield {
                             "type": "incomplete",
                             "reason": failure_class.value,
+                            "message": message,
+                            "action": action,
                             "content": full_response_text or None,
                         }
                         return
@@ -1040,9 +1044,12 @@ class InvestmentAgent:
                         turn_log=turn_log,
                     )
                     turn_log.log_turn_end()
+                    message, action = user_message(failure_class, error, self.model)
                     yield {
                         "type": "error",
-                        "message": f"LLM request failed ({failure_class.value}).",
+                        "message": message,
+                        "kind": failure_class.value,
+                        "action": action,
                     }
                     return
 
