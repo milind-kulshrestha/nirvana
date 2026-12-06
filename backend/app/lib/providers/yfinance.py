@@ -114,7 +114,9 @@ class YFinanceProvider:
     # HistoryProvider
     # ------------------------------------------------------------------
 
-    def get_history(self, symbol: str, months: int = 6) -> list[dict]:
+    def get_history(
+        self, symbol: str, months: int = 6, adjusted: bool = False
+    ) -> list[dict]:
         end = datetime.now(timezone.utc)
         start = end - timedelta(days=months * 31)
 
@@ -127,10 +129,13 @@ class YFinanceProvider:
             )
             if df is None or df.empty:
                 raise SymbolNotFoundError(f"No historical data for {symbol}")
+            # Adj Close folds in dividends/splits — total return, which factor
+            # research needs (bond ETFs pay most of their return as coupons).
+            col = "Adj Close" if adjusted else "Close"
             return [
-                {"date": idx.strftime("%Y-%m-%d"), "close": float(row["Close"])}
+                {"date": idx.strftime("%Y-%m-%d"), "close": float(row[col])}
                 for idx, row in df.iterrows()
-                if row["Close"] == row["Close"]  # filter NaN
+                if row[col] == row[col]  # filter NaN
             ]
 
         return _with_timeout(_fetch, self.timeout_s, symbol)

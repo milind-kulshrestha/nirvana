@@ -501,6 +501,7 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "search_conversations": ConversationSearchResult,
     "watchlist": WatchlistResult,
     "stocks": StocksResult,
+    "macro": MarketEnvelopeResult,
     "workspace": WorkspaceResult,
     "execute_python": PythonExecutionResult,
     "run_script": ScriptExecutionResult,

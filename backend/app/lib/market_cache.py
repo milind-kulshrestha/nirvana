@@ -61,6 +61,15 @@ def _init_tables(conn: duckdb.DuckDBPyConnection) -> None:
     """)
 
     conn.execute("""
+        CREATE TABLE IF NOT EXISTS fred_observations (
+            series_id VARCHAR NOT NULL,
+            date      DATE    NOT NULL,
+            value     DOUBLE,
+            PRIMARY KEY (series_id, date)
+        )
+    """)
+
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS quotes_cache (
             symbol      VARCHAR PRIMARY KEY,
             data        JSON NOT NULL,
@@ -369,6 +378,16 @@ def cache_history(symbol: str, records: list[dict[str, Any]]) -> None:
                 rec.get("volume"),
             ],
         )
+
+
+def cache_fred_observations(series_id: str, observations: list[dict[str, Any]]) -> None:
+    """Upsert FRED observations ``[{date, value}]`` for *series_id* (#313)."""
+    conn = _get_connection()
+    conn.executemany(
+        "INSERT OR REPLACE INTO fred_observations (series_id, date, value) "
+        "VALUES (?, ?::DATE, ?)",
+        [[series_id.upper(), o["date"], o["value"]] for o in observations],
+    )
 
 
 # ---------------------------------------------------------------------------

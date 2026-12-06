@@ -61,7 +61,9 @@ class QuoteProvider(Protocol):
 class HistoryProvider(Protocol):
     """Historical price series and derived series-summary statistics."""
 
-    def get_history(self, symbol: str, months: int = 6) -> list[dict]:
+    def get_history(
+        self, symbol: str, months: int = 6, adjusted: bool = False
+    ) -> list[dict]:
         """Return ``[{"date": "YYYY-MM-DD", "close": float}, ...]`` (oldest first)."""
         ...
 
