@@ -135,8 +135,8 @@ Key invariants:
 `~/.nirvana/nirvana.db` · `~/.nirvana/market_data.duckdb` · `~/.nirvana/scratchpad/` · `~/.nirvana/config.json`
 
 ### Frontend
-- Shell: `pages/Workspace.jsx` (LeftSidebar + Outlet + CommandPalette)
-- Routes: `/` → AgentHub, `/watchlists`, `/portfolio`, `/etf`, `/discover`, `/settings`
+- Shell: `pages/Workspace.jsx` (`LeftSidebar` + `GlobalTopNav` + `PillarSubNav` + `Outlet` + `AgentDrawer` + `CommandPalette`)
+- Routes: `/` → AgentHub (Desk), `/watchlists`, `/portfolio`, `/views`, `/research`, `/alerts`, `/workflows`, `/radar`, `/calendar`, `/settings`, `/logs`
 - Canvas (`components/canvas/`): streamed agent output as typed blocks, not chat transcript
 - High-impact stores: see `.codesight/graph.md` for import counts
 
