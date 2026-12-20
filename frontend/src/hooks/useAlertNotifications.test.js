@@ -45,16 +45,16 @@ describe('useAlertNotifications', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    delete global.fetch;
+    delete globalThis.fetch;
   });
 
   it('polls GET /api/alerts with credentials on mount', async () => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
 
     const unmount = mountHook({ intervalMs: 1000 });
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(global.fetch).toHaveBeenCalledWith(
+    expect(globalThis.fetch).toHaveBeenCalledWith(
       expect.stringContaining('/api/alerts'),
       expect.objectContaining({ credentials: 'include' }),
     );
@@ -62,7 +62,7 @@ describe('useAlertNotifications', () => {
   });
 
   it('seeds on the first poll then toasts a newly-fired alert on the next poll', async () => {
-    global.fetch = vi
+    globalThis.fetch = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, json: async () => [armed(1, '2026-07-01T10:00:00Z')] })
       .mockResolvedValueOnce({ ok: true, json: async () => [armed(1, '2026-07-01T11:00:00Z')] });
@@ -77,7 +77,7 @@ describe('useAlertNotifications', () => {
   });
 
   it('does not throw or toast when a poll fetch fails', async () => {
-    global.fetch = vi.fn().mockRejectedValue(new Error('network'));
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('network'));
 
     const unmount = mountHook({ intervalMs: 1000 });
     await vi.advanceTimersByTimeAsync(0);

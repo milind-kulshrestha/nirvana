@@ -39,7 +39,7 @@ export default function Workspace() {
                 hard-snaps. Keyed on pathname so each route re-triggers it. */}
             <ErrorBoundary>
               <Suspense fallback={null}>
-                <div key={location.pathname} className="h-full animate-in fade-in duration-[120ms]">
+                <div key={location.pathname} className="h-full animate-in fade-in duration-fast">
                   <Outlet />
                 </div>
               </Suspense>

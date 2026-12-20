@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { API_BASE } from '../config';
 
-const useLogStore = create((set, get) => ({
+const useLogStore = create((set) => ({
   conversations: [],
   conversationsLoading: false,
 

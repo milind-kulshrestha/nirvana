@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import useAIContextStore from '../../stores/aiContextStore';
 import { API_BASE } from '../../config';
 import { Plus, BarChart3, Briefcase, X } from 'lucide-react';
