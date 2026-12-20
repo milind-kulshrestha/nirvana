@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useLayoutStore from '../../stores/layoutStore';
 import { ChevronDown, Plus, Trash2, MessageSquare, LayoutGrid, MessageCircle, Brain } from 'lucide-react';
-import ContextChips from '../topbar/ContextChips';
 import ContextChipPicker from '../topbar/ContextChipPicker';
 
 const MODE_TABS = [
@@ -127,7 +126,6 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
           </>
         )}
       </div>
-      <ContextChips />
       <ContextChipPicker />
       </div>
 

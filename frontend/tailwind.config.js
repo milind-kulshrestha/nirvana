@@ -8,16 +8,18 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["-apple-system", "BlinkMacSystemFont", "Segoe UI", "San Francisco", "Helvetica Neue", "sans-serif"],
-        mono: ["SF Mono", "Monaco", "Cascadia Code", "Roboto Mono", "monospace"],
+        sans: ["Plus Jakarta Sans", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Helvetica Neue", "sans-serif"],
+        mono: ["JetBrains Mono", "SF Mono", "Monaco", "Cascadia Code", "ui-monospace", "monospace"],
       },
       borderRadius: {
-        lg: "var(--radius)",          /* 8px */
-        md: "calc(var(--radius) - 2px)", /* 6px */
-        sm: "calc(var(--radius) - 4px)", /* 4px */
+        xl: "calc(var(--radius) + 4px)",
+        lg: "var(--radius)",
+        md: "calc(var(--radius) - 2px)",
+        sm: "calc(var(--radius) - 4px)",
       },
       colors: {
         background: "hsl(var(--background))",
+        surface: "hsl(var(--surface-1))",
         foreground: "hsl(var(--foreground))",
         card: {
           DEFAULT: "hsl(var(--card))",
@@ -67,21 +69,21 @@ export default {
         },
       },
       transitionDuration: {
-        fast: "150ms",
-        normal: "250ms",
-        slow: "350ms",
+        fast: "140ms",
+        normal: "220ms",
+        slow: "320ms",
       },
       transitionTimingFunction: {
-        standard: "cubic-bezier(0.4, 0, 0.2, 1)",
+        standard: "cubic-bezier(0.2, 0, 0, 1)",
       },
       keyframes: {
         "fade-in-up": {
-          from: { opacity: "0", transform: "translateY(8px)" },
+          from: { opacity: "0", transform: "translateY(6px)" },
           to: { opacity: "1", transform: "translateY(0)" },
         },
       },
       animation: {
-        "fade-in-up": "fade-in-up 250ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "fade-in-up": "fade-in-up 200ms cubic-bezier(0.2, 0, 0, 1)",
       },
     },
   },

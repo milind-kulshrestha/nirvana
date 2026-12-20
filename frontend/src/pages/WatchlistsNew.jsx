@@ -1,5 +1,17 @@
-import { useState, useEffect, useRef } from 'react';
-import { Plus, Pencil, Maximize2, Minimize2, Trash2, RefreshCw, LayoutGrid, AlignJustify } from 'lucide-react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  RefreshCw,
+  LayoutGrid,
+  Columns2,
+  Search,
+  X,
+  ArrowUpDown,
+  Sparkles,
+  CornerDownLeft,
+} from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -10,42 +22,23 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import CandlestickChart from '../components/CandlestickChart';
-import Fundamentals from '../components/Fundamentals';
-import Earnings from '../components/Earnings';
-import InsiderTrades from '../components/InsiderTrades';
-import ResearchPanel from '../components/ResearchPanel';
 import { API_BASE } from '../config';
 import { STATE_CHANGED_EVENT } from '../stores/chatStore';
 import { selectedClasses } from '../lib/selectedState';
 import ConfirmDialog from '../components/ConfirmDialog';
+import Sparkline from '../components/watchlists/Sparkline';
+import { generateSparkline } from '../components/watchlists/sparklineUtils';
+import MarketPulseStrip from '../components/watchlists/MarketPulseStrip';
+import StockInspector from '../components/watchlists/StockInspector';
+import WatchlistBoardsView from '../components/watchlists/WatchlistBoardsView';
 
 // ---------------------------------------------------------------------------
-// Pure helpers (outside component so they don't re-create on render)
+// Formatting helpers
 // ---------------------------------------------------------------------------
-
-function generateSparkline(symbol, changePct) {
-  let seed = 0;
-  for (let i = 0; i < symbol.length; i++) seed = (seed * 31 + symbol.charCodeAt(i)) | 0;
-  seed = Math.abs(seed) || 1;
-  const rng = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-  const n = 24;
-  const drift = (changePct / 100) * 1.4;
-  let v = 0.5;
-  const pts = [];
-  for (let i = 0; i < n; i++) {
-    v += (rng() - 0.5) * 0.16 + drift / n;
-    pts.push(v);
-  }
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
-  const span = (max - min) || 1;
-  return pts.map(p => (p - min) / span);
-}
 
 function fmtPrice(n) {
   if (n == null) return '—';
-  return '$' + n.toFixed(2);
+  return '$' + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function fmtPct(n) {
   if (n == null) return '—';
@@ -56,83 +49,69 @@ function fmtSigned(n) {
   return (n >= 0 ? '+' : '') + n.toFixed(2);
 }
 
-// Semantic chart colors — pulled from CSS vars so they track the active theme.
-const UP_COLOR = 'hsl(var(--success))';
-const DOWN_COLOR = 'hsl(var(--destructive))';
+const TAB_ENDPOINTS = {
+  fundamentals: 'fundamentals',
+  earnings: 'earnings',
+  insiders: 'insider-trades',
+};
+
+const SORT_OPTIONS = [
+  { key: 'mover_desc', label: 'Top Movers' },
+  { key: 'mover_asc', label: 'Laggards' },
+  { key: 'alpha', label: 'Ticker A–Z' },
+  { key: 'price', label: 'Price ↓' },
+];
 
 // ---------------------------------------------------------------------------
-// Sparkline SVG
-// ---------------------------------------------------------------------------
-
-function Sparkline({ points, dir, w = 64, h = 20 }) {
-  if (!points?.length) return null;
-  const n = points.length;
-  const stepX = w / (n - 1);
-  const pad = 2;
-  const yy = v => pad + (1 - v) * (h - pad * 2);
-  const d = points.map((p, i) =>
-    `${i === 0 ? 'M' : 'L'}${(i * stepX).toFixed(1)} ${yy(p).toFixed(1)}`
-  ).join(' ');
-  const area = `${d} L${w} ${h} L0 ${h} Z`;
-  const color = dir >= 0 ? UP_COLOR : DOWN_COLOR;
-  return (
-    <svg
-      viewBox={`0 0 ${w} ${h}`}
-      width={w}
-      height={h}
-      preserveAspectRatio="none"
-      style={{ display: 'block' }}
-    >
-      <path d={area} fill={color} fillOpacity="0.1" stroke="none" />
-      <path d={d} fill="none" stroke={color} strokeWidth="1.4" />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Main component
+// Main Component — Watchlists Split-Pane Command Deck
 // ---------------------------------------------------------------------------
 
 export default function WatchlistsNew() {
   const [watchlists, setWatchlists] = useState([]);
-  const [stocksMap, setStocksMap] = useState({});     // { wlId: [enrichedItem, ...] }
-  const [loadingMap, setLoadingMap] = useState({});    // { wlId: bool }
+  const [stocksMap, setStocksMap] = useState({});       // { wlId: [enrichedItem, ...] }
+  const [loadingMap, setLoadingMap] = useState({});     // { wlId: bool }
   const [loading, setLoading] = useState(true);
 
-  const [sort, setSort] = useState('mover');           // 'mover' | 'alpha' | 'size'
-  const [show, setShow] = useState('all');             // 'all' | 'nonempty'
-  const [view, setView] = useState('boards');          // 'boards' | 'compact'
+  // Navigation & view state
+  const [mode, setMode] = useState('deck');             // 'deck' | 'boards'
+  const [activeWlId, setActiveWlId] = useState('all');  // 'all' | watchlist.id
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState('mover_desc');
 
-  const [focusedCard, setFocusedCard] = useState(null);    // watchlist id
-  const [expandedStock, setExpandedStock] = useState(null); // "wlId:symbol"
+  // Active inspected stock ("wlId:symbol")
+  const [selectedKey, setSelectedKey] = useState(null);
   const [activeTab, setActiveTab] = useState('chart');
 
-  const [ohlcvMap, setOhlcvMap] = useState({});        // { symbol: [...] } — lazy 1Y OHLCV
-  const [ohlcvLoading, setOhlcvLoading] = useState({}); // { symbol: bool }
-
-  // Lazy per-tab data, keyed by `${symbol}:${tab}` (fundamentals / earnings / insiders).
+  // Lazy chart + analytical tab caches
+  const [ohlcvMap, setOhlcvMap] = useState({});
+  const [ohlcvLoading, setOhlcvLoading] = useState({});
   const [tabDataMap, setTabDataMap] = useState({});
   const [tabLoadingMap, setTabLoadingMap] = useState({});
 
-  const TAB_ENDPOINTS = { fundamentals: 'fundamentals', earnings: 'earnings', insiders: 'insider-trades' };
+  // Inline quick-add bar (Deck mode)
+  const [quickSymbol, setQuickSymbol] = useState('');
+  const [quickAdding, setQuickAdding] = useState(false);
+  const [quickError, setQuickError] = useState('');
 
+  // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createError, setCreateError] = useState('');
 
-  const [showRenameModal, setShowRenameModal] = useState(null); // watchlist obj
+  const [showRenameModal, setShowRenameModal] = useState(null);
   const [renameName, setRenameName] = useState('');
   const [renameError, setRenameError] = useState('');
 
-  const [addStockWlId, setAddStockWlId] = useState(null); // watchlist id
+  const [addStockWlId, setAddStockWlId] = useState(null);
   const [addSymbol, setAddSymbol] = useState('');
   const [addError, setAddError] = useState('');
   const [addingStock, setAddingStock] = useState(false);
 
+  const [pendingDeleteWl, setPendingDeleteWl] = useState(null);
+
   const [toastMsg, setToastMsg] = useState('');
   const toastTimer = useRef(null);
-
-  const [pendingDeleteWl, setPendingDeleteWl] = useState(null); // watchlist awaiting delete confirm (#116)
+  const searchInputRef = useRef(null);
 
   function showToast(msg) {
     setToastMsg(msg);
@@ -144,47 +123,16 @@ export default function WatchlistsNew() {
   // Data loading
   // -------------------------------------------------------------------------
 
-  useEffect(() => {
-    fetchWatchlists();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Refetch when the agent mutates watchlists out-of-band (e.g. a confirmed
-  // pending action). Fixes the stale-view half of GH #19.
-  useEffect(() => {
-    const onStateChanged = (e) => {
-      const resources = e?.detail?.resources;
-      if (!Array.isArray(resources) || resources.includes('watchlists')) {
-        fetchWatchlists();
-      }
-    };
-    window.addEventListener(STATE_CHANGED_EVENT, onStateChanged);
-    return () => window.removeEventListener(STATE_CHANGED_EVENT, onStateChanged);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function fetchWatchlists() {
-    setLoading(true);
+  const fetchStocksForWatchlist = useCallback(async (wlId) => {
+    setLoadingMap((m) => ({ ...m, [wlId]: true }));
     try {
-      const res = await fetch(`${API_BASE}/api/watchlists`, { credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        setWatchlists(data);
-        data.forEach(wl => fetchStocksForWatchlist(wl.id));
-      }
-    } catch (e) {
-      console.error('fetchWatchlists', e);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function fetchStocksForWatchlist(wlId) {
-    setLoadingMap(m => ({ ...m, [wlId]: true }));
-    try {
-      const itemsRes = await fetch(`${API_BASE}/api/watchlists/${wlId}/items`, { credentials: 'include' });
+      const itemsRes = await fetch(`${API_BASE}/api/watchlists/${wlId}/items`, {
+        credentials: 'include',
+      });
       if (!itemsRes.ok) return;
       const items = await itemsRes.json();
       const enriched = await Promise.all(
-        items.map(async item => {
+        items.map(async (item) => {
           try {
             const sRes = await fetch(
               `${API_BASE}/api/securities/${item.symbol}?include=quote,ma200,performance`,
@@ -195,140 +143,322 @@ export default function WatchlistsNew() {
               const cp = d.quote?.change_percent ?? 0;
               return { ...item, ...d, spark: generateSparkline(item.symbol, cp) };
             }
-          } catch { /* market data unavailable */ }
+          } catch {
+            /* market data unavailable */
+          }
           return { ...item, spark: generateSparkline(item.symbol, 0) };
         })
       );
-      setStocksMap(m => ({ ...m, [wlId]: enriched }));
+      setStocksMap((m) => ({ ...m, [wlId]: enriched }));
     } finally {
-      setLoadingMap(m => ({ ...m, [wlId]: false }));
+      setLoadingMap((m) => ({ ...m, [wlId]: false }));
     }
-  }
+  }, []);
 
-  // -------------------------------------------------------------------------
-  // Aggregates + sorting
-  // -------------------------------------------------------------------------
-
-  function agg(stocks) {
-    if (!stocks?.length) return { day: 0, above: 0, top: null, bottom: null };
-    let day = 0, above = 0;
-    let top = stocks[0], bottom = stocks[0];
-    stocks.forEach(s => {
-      const cp = s.quote?.change_percent ?? 0;
-      day += cp;
-      if (s.ma_200 && s.quote?.price > s.ma_200) above++;
-      if (cp > (top.quote?.change_percent ?? 0)) top = s;
-      if (cp < (bottom.quote?.change_percent ?? 0)) bottom = s;
-    });
-    return { day: day / stocks.length, above, top, bottom };
-  }
-
-  function sortedWatchlists() {
-    let wls = watchlists.slice();
-    if (show === 'nonempty') {
-      wls = wls.filter(w => (stocksMap[w.id]?.length ?? w.items_count ?? 0) > 0);
-    }
-    if (sort === 'alpha') {
-      wls.sort((a, b) => a.name.localeCompare(b.name));
-    } else if (sort === 'size') {
-      wls.sort((a, b) =>
-        (stocksMap[b.id]?.length ?? b.items_count ?? 0) -
-        (stocksMap[a.id]?.length ?? a.items_count ?? 0)
-      );
-    } else {
-      wls.sort((a, b) => agg(stocksMap[b.id]).day - agg(stocksMap[a.id]).day);
-    }
-    return wls;
-  }
-
-  // -------------------------------------------------------------------------
-  // Actions
-  // -------------------------------------------------------------------------
-
-  function toggleFocus(wlId) {
-    if (focusedCard === wlId && !expandedStock?.startsWith(wlId + ':')) {
-      setFocusedCard(null);
-    } else {
-      setFocusedCard(wlId);
-      setExpandedStock(null);
-    }
-  }
-
-  function toggleStock(wlId, symbol) {
-    const key = `${wlId}:${symbol}`;
-    if (expandedStock === key) {
-      setExpandedStock(null);
-    } else {
-      setExpandedStock(key);
-      setFocusedCard(wlId);
-      setActiveTab('chart');
-      fetchOhlcv(symbol);
-    }
-  }
-
-  // Lazily fetch 1-year OHLCV the first time a stock is expanded; cached by symbol.
-  async function fetchOhlcv(symbol) {
-    if (ohlcvMap[symbol] || ohlcvLoading[symbol]) return;
-    setOhlcvLoading(m => ({ ...m, [symbol]: true }));
+  const fetchWatchlists = useCallback(async () => {
+    setLoading(true);
     try {
-      const res = await fetch(
-        `${API_BASE}/api/securities/${symbol}?include=ohlcv`,
-        { credentials: 'include' }
-      );
+      const res = await fetch(`${API_BASE}/api/watchlists`, { credentials: 'include' });
       if (res.ok) {
-        const d = await res.json();
-        setOhlcvMap(m => ({ ...m, [symbol]: d.ohlcv || [] }));
+        const data = await res.json();
+        setWatchlists(data);
+        data.forEach((wl) => fetchStocksForWatchlist(wl.id));
       }
-    } catch { /* chart data unavailable */ }
-    finally {
-      setOhlcvLoading(m => ({ ...m, [symbol]: false }));
+    } catch (e) {
+      console.error('fetchWatchlists', e);
+    } finally {
+      setLoading(false);
     }
-  }
+  }, [fetchStocksForWatchlist]);
 
-  // Lazily fetch a data tab (fundamentals / earnings / insiders); cached by symbol+tab.
-  async function fetchTabData(symbol, tab) {
-    const endpoint = TAB_ENDPOINTS[tab];
-    if (!endpoint) return;
-    const key = `${symbol}:${tab}`;
-    if (tabDataMap[key] !== undefined || tabLoadingMap[key]) return;
-    setTabLoadingMap(m => ({ ...m, [key]: true }));
+  useEffect(() => {
+    fetchWatchlists();
+  }, [fetchWatchlists]);
+
+  // Refetch when the agent mutates watchlists out-of-band.
+  useEffect(() => {
+    const onStateChanged = (e) => {
+      const resources = e?.detail?.resources;
+      if (!Array.isArray(resources) || resources.includes('watchlists')) {
+        fetchWatchlists();
+      }
+    };
+    window.addEventListener(STATE_CHANGED_EVENT, onStateChanged);
+    return () => window.removeEventListener(STATE_CHANGED_EVENT, onStateChanged);
+  }, [fetchWatchlists]);
+
+  const fetchOhlcv = useCallback(async (symbol) => {
+    if (!symbol) return;
+    setOhlcvLoading((prev) => {
+      if (prev[symbol]) return prev;
+      return { ...prev, [symbol]: true };
+    });
     try {
-      const res = await fetch(
-        `${API_BASE}/api/securities/${symbol}/${endpoint}`,
-        { credentials: 'include' }
-      );
+      const res = await fetch(`${API_BASE}/api/securities/${symbol}?include=ohlcv`, {
+        credentials: 'include',
+      });
       if (res.ok) {
         const d = await res.json();
-        setTabDataMap(m => ({ ...m, [key]: d ?? null }));
-      } else {
-        setTabDataMap(m => ({ ...m, [key]: null }));
+        setOhlcvMap((m) => ({ ...m, [symbol]: d.ohlcv || [] }));
       }
     } catch {
-      setTabDataMap(m => ({ ...m, [key]: null }));
+      /* chart data unavailable */
     } finally {
-      setTabLoadingMap(m => ({ ...m, [key]: false }));
+      setOhlcvLoading((m) => ({ ...m, [symbol]: false }));
+    }
+  }, []);
+
+  const fetchTabData = useCallback(async (symbol, tab) => {
+    const endpoint = TAB_ENDPOINTS[tab];
+    if (!endpoint || !symbol) return;
+    const key = `${symbol}:${tab}`;
+    setTabLoadingMap((prev) => {
+      if (prev[key]) return prev;
+      return { ...prev, [key]: true };
+    });
+    try {
+      const res = await fetch(`${API_BASE}/api/securities/${symbol}/${endpoint}`, {
+        credentials: 'include',
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setTabDataMap((m) => ({ ...m, [key]: d ?? null }));
+      } else {
+        setTabDataMap((m) => ({ ...m, [key]: null }));
+      }
+    } catch {
+      setTabDataMap((m) => ({ ...m, [key]: null }));
+    } finally {
+      setTabLoadingMap((m) => ({ ...m, [key]: false }));
+    }
+  }, []);
+
+  // -------------------------------------------------------------------------
+  // Derived collections (scoped to active watchlist + search + sort)
+  // -------------------------------------------------------------------------
+
+  const wlNameById = useMemo(
+    () => Object.fromEntries(watchlists.map((w) => [w.id, w.name])),
+    [watchlists]
+  );
+
+  // Scoped stocks before search filtering (for MarketPulseStrip telemetry)
+  const scopedStocks = useMemo(() => {
+    if (activeWlId === 'all') {
+      const seen = new Set();
+      const all = [];
+      watchlists.forEach((wl) => {
+        (stocksMap[wl.id] || []).forEach((s) => {
+          // Dedupe by symbol in "All" aggregate so pulse stats aren't double-counted
+          if (!seen.has(s.symbol)) {
+            seen.add(s.symbol);
+            all.push({ ...s, _wlId: wl.id, _wlName: wl.name });
+          }
+        });
+      });
+      return all;
+    }
+    return (stocksMap[activeWlId] || []).map((s) => ({
+      ...s,
+      _wlId: activeWlId,
+      _wlName: wlNameById[activeWlId] || '',
+    }));
+  }, [activeWlId, watchlists, stocksMap, wlNameById]);
+
+  // Visible sorted & filtered stocks for the left ticker tape
+  const visibleStocks = useMemo(() => {
+    let list = scopedStocks;
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (s) =>
+          s.symbol.toLowerCase().includes(q) ||
+          (s.name || '').toLowerCase().includes(q) ||
+          (s._wlName || '').toLowerCase().includes(q)
+      );
+    }
+    const copy = [...list];
+    if (sortBy === 'mover_desc') {
+      copy.sort((a, b) => (b.quote?.change_percent ?? -999) - (a.quote?.change_percent ?? -999));
+    } else if (sortBy === 'mover_asc') {
+      copy.sort((a, b) => (a.quote?.change_percent ?? 999) - (b.quote?.change_percent ?? 999));
+    } else if (sortBy === 'alpha') {
+      copy.sort((a, b) => a.symbol.localeCompare(b.symbol));
+    } else if (sortBy === 'price') {
+      copy.sort((a, b) => (b.quote?.price ?? 0) - (a.quote?.price ?? 0));
+    }
+    return copy;
+  }, [scopedStocks, searchQuery, sortBy]);
+
+  // Resolve currently selected stock object
+  const selectedStock = useMemo(() => {
+    if (!selectedKey) return null;
+    const found = visibleStocks.find((s) => `${s._wlId}:${s.symbol}` === selectedKey);
+    if (found) return found;
+    // Fallback: search across scopedStocks even if filtered
+    return scopedStocks.find((s) => `${s._wlId}:${s.symbol}` === selectedKey) || null;
+  }, [selectedKey, visibleStocks, scopedStocks]);
+
+  // Auto-select the top visible stock whenever nothing valid is selected so
+  // the Inspector is immediately alive!
+  useEffect(() => {
+    if (mode !== 'deck') return;
+    if (visibleStocks.length === 0) return;
+    const valid = visibleStocks.some((s) => `${s._wlId}:${s.symbol}` === selectedKey);
+    if (!valid) {
+      const first = visibleStocks[0];
+      setSelectedKey(`${first._wlId}:${first.symbol}`);
+    }
+  }, [visibleStocks, selectedKey, mode]);
+
+  // Trigger lazy OHLCV & tab fetches whenever selected stock or active tab changes
+  useEffect(() => {
+    if (!selectedStock) return;
+    const sym = selectedStock.symbol;
+    if (activeTab === 'chart' && !ohlcvMap[sym] && !ohlcvLoading[sym]) {
+      fetchOhlcv(sym);
+    } else if (TAB_ENDPOINTS[activeTab]) {
+      const key = `${sym}:${activeTab}`;
+      if (tabDataMap[key] === undefined && !tabLoadingMap[key]) {
+        fetchTabData(sym, activeTab);
+      }
+    }
+  }, [selectedStock, activeTab, ohlcvMap, ohlcvLoading, tabDataMap, tabLoadingMap, fetchOhlcv, fetchTabData]);
+
+  // Keyboard navigation: ↑/↓ glide through stocks, / focuses search, Esc clears search
+  useEffect(() => {
+    if (mode !== 'deck') return;
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable;
+
+      if (e.key === '/' && !isTyping) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+      if (e.key === 'Escape' && document.activeElement === searchInputRef.current) {
+        setSearchQuery('');
+        searchInputRef.current?.blur();
+        return;
+      }
+      if (isTyping || visibleStocks.length === 0) return;
+
+      if (e.key === 'ArrowDown' || e.key === 'j') {
+        e.preventDefault();
+        const idx = visibleStocks.findIndex((s) => `${s._wlId}:${s.symbol}` === selectedKey);
+        const next = visibleStocks[(idx + 1) % visibleStocks.length];
+        setSelectedKey(`${next._wlId}:${next.symbol}`);
+      } else if (e.key === 'ArrowUp' || e.key === 'k') {
+        e.preventDefault();
+        const idx = visibleStocks.findIndex((s) => `${s._wlId}:${s.symbol}` === selectedKey);
+        const prev = visibleStocks[(idx - 1 + visibleStocks.length) % visibleStocks.length];
+        setSelectedKey(`${prev._wlId}:${prev.symbol}`);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode, visibleStocks, selectedKey]);
+
+  // -------------------------------------------------------------------------
+  // Mutations
+  // -------------------------------------------------------------------------
+
+  const addStockToWatchlist = async (wlId, rawSymbol) => {
+    const sym = rawSymbol.trim().toUpperCase();
+    if (!sym || !wlId) return { ok: false, error: 'Enter a ticker symbol' };
+
+    try {
+      const res = await fetch(`${API_BASE}/api/watchlists/${wlId}/items`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ symbol: sym }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { ok: false, error: body.detail || 'Add failed' };
+      }
+
+      const newItem = await res.json();
+      let enriched = { ...newItem, spark: generateSparkline(sym, 0) };
+      try {
+        const sRes = await fetch(
+          `${API_BASE}/api/securities/${sym}?include=quote,ma200,performance`,
+          { credentials: 'include' }
+        );
+        if (sRes.ok) {
+          const d = await sRes.json();
+          const cp = d.quote?.change_percent ?? 0;
+          enriched = { ...newItem, ...d, spark: generateSparkline(sym, cp) };
+        }
+      } catch {
+        /* market data unavailable */
+      }
+
+      setStocksMap((m) => ({
+        ...m,
+        [wlId]: [...(m[wlId] || []), enriched],
+      }));
+      setWatchlists((w) =>
+        w.map((x) => (x.id === wlId ? { ...x, items_count: (x.items_count || 0) + 1 } : x))
+      );
+      setSelectedKey(`${wlId}:${sym}`);
+      showToast(`Added ${sym} to ${wlNameById[wlId] || 'watchlist'}`);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error — could not add stock' };
+    }
+  };
+
+  async function handleQuickAdd(e) {
+    e.preventDefault();
+    setQuickError('');
+    const targetWlId = activeWlId === 'all' ? watchlists[0]?.id : activeWlId;
+    if (!targetWlId) {
+      setShowCreateModal(true);
+      return;
+    }
+    setQuickAdding(true);
+    const result = await addStockToWatchlist(targetWlId, quickSymbol);
+    setQuickAdding(false);
+    if (result.ok) {
+      setQuickSymbol('');
+    } else {
+      setQuickError(result.error);
     }
   }
 
-  // Delete runs only after the shared confirm dialog resolves (#116, finding 22).
-  async function handleDeleteWatchlist(wl) {
+  async function handleModalAddStock(e) {
+    e.preventDefault();
+    setAddError('');
+    setAddingStock(true);
+    const result = await addStockToWatchlist(addStockWlId, addSymbol);
+    setAddingStock(false);
+    if (result.ok) {
+      setAddStockWlId(null);
+      setAddSymbol('');
+    } else {
+      setAddError(result.error);
+    }
+  }
+
+  async function handleRemoveStock(wlId, itemId, symbol) {
     try {
-      const res = await fetch(`${API_BASE}/api/watchlists/${wl.id}`, {
+      const res = await fetch(`${API_BASE}/api/watchlists/${wlId}/items/${itemId}`, {
         method: 'DELETE',
         credentials: 'include',
       });
       if (res.ok) {
-        setWatchlists(w => w.filter(x => x.id !== wl.id));
-        setStocksMap(m => { const n = { ...m }; delete n[wl.id]; return n; });
-        if (focusedCard === wl.id) setFocusedCard(null);
-        if (expandedStock?.startsWith(wl.id + ':')) setExpandedStock(null);
-        showToast(`Deleted "${wl.name}"`);
-      } else {
-        const body = await res.json().catch(() => ({}));
-        showToast(body.detail || 'Delete failed');
+        setStocksMap((m) => ({
+          ...m,
+          [wlId]: (m[wlId] || []).filter((s) => s.id !== itemId),
+        }));
+        if (selectedKey === `${wlId}:${symbol}`) setSelectedKey(null);
+        showToast(`Removed ${symbol}`);
       }
     } catch {
-      showToast('Delete failed — check connection');
+      /* ignore */
     }
   }
 
@@ -344,8 +474,9 @@ export default function WatchlistsNew() {
       });
       if (res.ok) {
         const created = await res.json();
-        setWatchlists(w => [...w, created]);
-        setStocksMap(m => ({ ...m, [created.id]: [] }));
+        setWatchlists((w) => [...w, created]);
+        setStocksMap((m) => ({ ...m, [created.id]: [] }));
+        setActiveWlId(created.id);
         setShowCreateModal(false);
         setCreateName('');
         showToast(`Created "${created.name}"`);
@@ -371,7 +502,7 @@ export default function WatchlistsNew() {
       });
       if (res.ok) {
         const updated = await res.json();
-        setWatchlists(w => w.map(x => x.id === updated.id ? updated : x));
+        setWatchlists((w) => w.map((x) => (x.id === updated.id ? updated : x)));
         setShowRenameModal(null);
         showToast(`Renamed to "${updated.name}"`);
       } else {
@@ -383,396 +514,277 @@ export default function WatchlistsNew() {
     }
   }
 
-  async function handleAddStock(e) {
-    e.preventDefault();
-    if (!addStockWlId) return;
-    setAddError('');
-    setAddingStock(true);
-    const sym = addSymbol.trim().toUpperCase();
+  async function handleDeleteWatchlist(wl) {
     try {
-      const res = await fetch(`${API_BASE}/api/watchlists/${addStockWlId}/items`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ symbol: sym }),
-      });
-      if (res.ok) {
-        const newItem = await res.json();
-        // Fetch quote for the new stock
-        let enriched = { ...newItem, spark: generateSparkline(sym, 0) };
-        try {
-          const sRes = await fetch(
-            `${API_BASE}/api/securities/${sym}?include=quote,ma200,performance`,
-            { credentials: 'include' }
-          );
-          if (sRes.ok) {
-            const d = await sRes.json();
-            const cp = d.quote?.change_percent ?? 0;
-            enriched = { ...newItem, ...d, spark: generateSparkline(sym, cp) };
-          }
-        } catch { /* market data unavailable */ }
-        setStocksMap(m => ({
-          ...m,
-          [addStockWlId]: [...(m[addStockWlId] || []), enriched],
-        }));
-        setWatchlists(w => w.map(x =>
-          x.id === addStockWlId ? { ...x, items_count: (x.items_count || 0) + 1 } : x
-        ));
-        setAddStockWlId(null);
-        setAddSymbol('');
-        showToast(`Added ${sym}`);
-      } else {
-        const body = await res.json().catch(() => ({}));
-        setAddError(body.detail || 'Add failed');
-      }
-    } catch {
-      setAddError('Add failed');
-    } finally {
-      setAddingStock(false);
-    }
-  }
-
-  async function handleRemoveStock(wlId, itemId, symbol) {
-    try {
-      const res = await fetch(`${API_BASE}/api/watchlists/${wlId}/items/${itemId}`, {
+      const res = await fetch(`${API_BASE}/api/watchlists/${wl.id}`, {
         method: 'DELETE',
         credentials: 'include',
       });
       if (res.ok) {
-        setStocksMap(m => ({
-          ...m,
-          [wlId]: (m[wlId] || []).filter(s => s.id !== itemId),
-        }));
-        if (expandedStock === `${wlId}:${symbol}`) setExpandedStock(null);
-        showToast(`Removed ${symbol}`);
+        setWatchlists((w) => w.filter((x) => x.id !== wl.id));
+        setStocksMap((m) => {
+          const n = { ...m };
+          delete n[wl.id];
+          return n;
+        });
+        if (activeWlId === wl.id) setActiveWlId('all');
+        if (selectedKey?.startsWith(`${wl.id}:`)) setSelectedKey(null);
+        showToast(`Deleted "${wl.name}"`);
+      } else {
+        const body = await res.json().catch(() => ({}));
+        showToast(body.detail || 'Delete failed');
       }
-    } catch { /* ignore */ }
+    } catch {
+      showToast('Delete failed — check connection');
+    }
   }
 
   // -------------------------------------------------------------------------
-  // Render helpers
+  // Helper stats per watchlist pill
   // -------------------------------------------------------------------------
 
-  const compact = view === 'compact';
-  const perCard = compact ? 6 : 4;
+  const isAnyRefreshing = Object.values(loadingMap).some(Boolean);
+  const activeWatchlistObj = watchlists.find((w) => w.id === activeWlId) || null;
+  const scopeLabel = activeWatchlistObj ? activeWatchlistObj.name : 'All Watchlists';
 
-  function renderStockZone(wlId, s) {
-    const up = (s.quote?.change ?? 0) >= 0;
-    const aboveMA = s.ma_200 && s.quote?.price > s.ma_200;
-    const perf = s.performance;
+  const nextSort = () => {
+    const idx = SORT_OPTIONS.findIndex((o) => o.key === sortBy);
+    setSortBy(SORT_OPTIONS[(idx + 1) % SORT_OPTIONS.length].key);
+  };
+  const currentSortLabel = SORT_OPTIONS.find((o) => o.key === sortBy)?.label || 'Top Movers';
+
+  // -------------------------------------------------------------------------
+  // Loading skeleton
+  // -------------------------------------------------------------------------
+
+  if (loading) {
     return (
-      <div key={`zone-${s.symbol}`} className="px-3.5 py-3.5 bg-muted/40 border-b border-border">
-        {/* Header */}
-        <div className="flex items-start gap-3 mb-3 flex-wrap">
-          <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-            <span className="font-mono font-bold text-[17px]">
-              {s.symbol}
-            </span>
-            <span className="text-[13px] text-muted-foreground">{s.name}</span>
-            {s.ma_200 && (
-              <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                aboveMA ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'
-              }`}>
-                {aboveMA ? '↑ Above' : '↓ Below'} MA200 {fmtPrice(s.ma_200)}
-              </span>
-            )}
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="font-mono font-bold text-[19px]">
-              {fmtPrice(s.quote?.price)}
-            </span>
-            <span className={`text-xs font-mono ${up ? 'text-success' : 'text-destructive'}`}>
-              {fmtSigned(s.quote?.change)} ({fmtPct(s.quote?.change_percent)})
-            </span>
-          </div>
-          <div className="ml-auto flex gap-1.5 items-center">
-            <button
-              onClick={() => handleRemoveStock(wlId, s.id, s.symbol)}
-              className="h-6 px-2.5 text-[11px] rounded-md border border-border text-muted-foreground hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30 transition-colors"
-            >
-              Remove
-            </button>
-            <button
-              onClick={e => { e.stopPropagation(); toggleStock(wlId, s.symbol); }}
-              className="h-6 px-2.5 text-[11px] rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-            >
-              Close
-            </button>
-          </div>
+      <div className="p-5 space-y-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="surface-card rounded-xl h-[70px] animate-pulse p-3.5">
+              <div className="h-2.5 w-20 bg-muted rounded mb-2.5" />
+              <div className="h-5 w-28 bg-muted rounded" />
+            </div>
+          ))}
         </div>
-
-        {/* Performance tiles */}
-        {perf && (
-          <div className="flex gap-1 flex-wrap mb-3">
-            {[
-              ['1D', perf.one_day_return],
-              ['1W', perf.one_week_return],
-              ['1M', perf.one_month_return],
-              ['3M', perf.three_month_return],
-              ['YTD', perf.ytd_return],
-              ['1Y', perf.one_year_return],
-            ].map(([label, val]) =>
-              val != null ? (
-                <span
-                  key={label}
-                  className={`text-[11px] px-2 py-1.5 rounded flex gap-1.5 items-baseline font-mono ${
-                    val >= 0 ? 'bg-success/15 text-success' : 'bg-destructive/15 text-destructive'
-                  }`}
-                >
-                  <span className="text-[9px] font-sans font-semibold uppercase tracking-wider opacity-60">{label}</span>
-                  {fmtPct(val)}
-                </span>
-              ) : null
-            )}
-          </div>
-        )}
-
-        {/* Panel */}
-        <div className="bg-card border border-border rounded-lg p-3">
-          {/* Tabs */}
-          <div className="flex gap-0.5 mb-2.5">
-            {['chart', 'fundamentals', 'earnings', 'insiders', 'research'].map(t => (
-              <button
-                key={t}
-                onClick={e => {
-                  e.stopPropagation();
-                  setActiveTab(t);
-                  if (t === 'chart') fetchOhlcv(s.symbol);
-                  // research self-fetches inside ResearchPanel
-                  else if (t !== 'research') fetchTabData(s.symbol, t);
-                }}
-                className={`h-[26px] px-3 rounded-md text-[11.5px] font-medium capitalize transition-colors ${
-                  activeTab === t
-                    ? `${selectedClasses} font-semibold`
-                    : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-                }`}
-              >
-                {t.charAt(0).toUpperCase() + t.slice(1)}
-              </button>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-5 surface-card rounded-xl h-[520px] animate-pulse p-4 space-y-3">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="h-11 bg-muted/70 rounded-lg" />
             ))}
           </div>
-
-          {/* Tab body */}
-          {activeTab === 'chart' && (
-            <div>
-              {ohlcvLoading[s.symbol] && !ohlcvMap[s.symbol] ? (
-                <div className="h-[320px] flex items-center justify-center text-[12px] text-muted-foreground animate-pulse">
-                  Loading chart…
-                </div>
-              ) : (
-                <CandlestickChart symbol={s.symbol} ohlcv={ohlcvMap[s.symbol] || []} />
-              )}
-            </div>
-          )}
-          {activeTab === 'research' && <ResearchPanel symbol={s.symbol} />}
-          {activeTab !== 'chart' && activeTab !== 'research' && (() => {
-            const key = `${s.symbol}:${activeTab}`;
-            if (tabLoadingMap[key] && tabDataMap[key] === undefined) {
-              return (
-                <div className="flex items-center justify-center h-32 text-[12px] text-muted-foreground animate-pulse">
-                  Loading {activeTab}…
-                </div>
-              );
-            }
-            const data = tabDataMap[key];
-            if (data == null) {
-              return (
-                <p className="text-[12px] text-muted-foreground italic py-4 text-center">
-                  No {activeTab} data available
-                </p>
-              );
-            }
-            if (activeTab === 'fundamentals') return <Fundamentals data={data} />;
-            if (activeTab === 'earnings') return <Earnings data={data} symbol={s.symbol} />;
-            if (activeTab === 'insiders') return <InsiderTrades data={data} />;
-            return null;
-          })()}
+          <div className="lg:col-span-7 surface-card rounded-xl h-[520px] animate-pulse p-5">
+            <div className="h-7 w-40 bg-muted rounded mb-4" />
+            <div className="h-72 bg-muted/50 rounded-xl" />
+          </div>
         </div>
       </div>
     );
   }
 
-  function renderCard(wl, focused) {
-    const stocks = stocksMap[wl.id] ?? [];
-    const isLoading = loadingMap[wl.id];
-    const a = agg(stocks);
-    const stocksSorted = [...stocks].sort(
-      (a, b) => (b.quote?.change_percent ?? 0) - (a.quote?.change_percent ?? 0)
-    );
-    const limit = focused ? stocksSorted.length : perCard;
-    const shown = stocksSorted.slice(0, limit);
-    const hidden = stocksSorted.length - shown.length;
-    const expSym = expandedStock?.startsWith(wl.id + ':')
-      ? expandedStock.split(':')[1]
-      : null;
-    const expStock = expSym ? stocks.find(s => s.symbol === expSym) : null;
+  // -------------------------------------------------------------------------
+  // Main Render
+  // -------------------------------------------------------------------------
 
-    return (
-      <div
-        key={wl.id}
-        className={`bg-card border rounded-lg overflow-hidden flex flex-col shadow-sm transition-shadow group/card ${
-          focused
-            ? 'border-primary shadow-[0_0_0_3px_hsl(var(--primary)/0.12),0_6px_20px_-6px_rgba(0,0,0,.18)]'
-            : 'border-border hover:shadow-md'
-        }`}
-      >
-        {/* Card head */}
-        <div className={`flex items-start gap-2 border-b border-border ${compact ? 'px-3.5 py-2.5' : 'px-3.5 py-3'}`}>
-          <div className="flex-1 min-w-0">
-            <h3 className="text-sm font-semibold tracking-tight flex items-center gap-2 flex-wrap">
-              {wl.name}
-              {stocks.length > 0 && a.day !== 0 && (
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-                    a.day >= 0 ? 'bg-success/15 text-success' : 'bg-destructive/15 text-destructive'
-                  }`}
-                >
-                  {fmtPct(a.day)}
-                </span>
-              )}
-            </h3>
-            <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap">
-              {stocks.length > 0 ? (
-                <>
-                  {stocks.length} stock{stocks.length !== 1 ? 's' : ''}
-                  <span className="w-1 h-1 rounded-full bg-muted-foreground/40 inline-block" />
-                  {a.above} above MA200
-                </>
-              ) : (
-                isLoading ? 'Loading…' : 'Empty'
-              )}
-              <span className="w-1 h-1 rounded-full bg-muted-foreground/40 inline-block" />
-              {new Date(wl.created_at).toLocaleDateString()}
-            </div>
+  return (
+    <div className="min-h-full text-foreground">
+      <div className="px-5 pt-4 pb-10 space-y-3.5 max-w-[1680px] mx-auto">
+        {/* Top Row: Title + Controls */}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-baseline gap-3">
+            <h1 className="text-[22px] font-bold tracking-[-0.025em] text-foreground">
+              Watchlists
+            </h1>
+            <span className="text-xs font-mono tabular-nums text-muted-foreground">
+              {watchlists.length} list{watchlists.length !== 1 ? 's' : ''} ·{' '}
+              {Object.values(stocksMap).reduce((n, s) => n + s.length, 0)} positions tracked
+            </span>
           </div>
 
-          {/* Aggregate mover */}
-          {stocks.length > 0 && (a.top || a.bottom) && (
-            <div className="flex flex-col items-end gap-0.5 text-right flex-shrink-0">
-              <span className="text-[9px] uppercase tracking-widest text-muted-foreground font-semibold leading-none">
-                {a.day >= 0 ? 'Top' : 'Bottom'}
-              </span>
-              <span
-                className={`text-[11.5px] font-semibold leading-none font-mono ${
-                  a.day >= 0 ? 'text-success' : 'text-destructive'
+          {/* Command Toolbar */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Search input */}
+            {mode === 'deck' && (
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter tickers…"
+                  className="h-8 w-44 sm:w-52 pl-8 pr-7 rounded-lg bg-card border border-border/85 text-xs text-foreground placeholder:text-muted-foreground/75 focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-primary/60 transition-all"
+                />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                ) : (
+                  <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-mono text-[10px] px-1 rounded bg-muted text-muted-foreground border border-border/60">
+                    /
+                  </kbd>
+                )}
+              </div>
+            )}
+
+            {/* Mode Switcher: Deck vs Boards */}
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-secondary/80 border border-border/80">
+              <button
+                type="button"
+                onClick={() => setMode('deck')}
+                className={`h-7 px-2.5 rounded-md text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-all ${
+                  mode === 'deck'
+                    ? `${selectedClasses} font-semibold`
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                {(a.day >= 0 ? a.top : a.bottom)?.symbol}{' '}
-                {fmtPct((a.day >= 0 ? a.top : a.bottom)?.quote?.change_percent)}
-              </span>
+                <Columns2 className="h-3.5 w-3.5" />
+                Deck
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('boards')}
+                className={`h-7 px-2.5 rounded-md text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-all ${
+                  mode === 'boards'
+                    ? `${selectedClasses} font-semibold`
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Boards
+              </button>
             </div>
-          )}
 
-          {/* Action buttons — appear on card hover */}
-          <div className="flex gap-0.5 items-center opacity-0 group-hover/card:opacity-100 transition-opacity ml-0.5">
+            {/* Sort cycle */}
+            {mode === 'deck' && (
+              <button
+                type="button"
+                onClick={nextSort}
+                className="h-8 px-2.5 rounded-lg border border-border/85 bg-card hover:bg-accent text-[11.5px] font-medium text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 transition-colors"
+                title="Cycle ticker sort order"
+              >
+                <ArrowUpDown className="h-3 w-3 text-primary" />
+                {currentSortLabel}
+              </button>
+            )}
+
+            {/* Refresh */}
             <button
-              onClick={e => { e.stopPropagation(); setAddStockWlId(wl.id); }}
-              title="Add stock"
-              className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+              type="button"
+              onClick={() => {
+                watchlists.forEach((wl) => fetchStocksForWatchlist(wl.id));
+                showToast('Refreshing live quotes…');
+              }}
+              className="h-8 px-2.5 rounded-lg border border-border/85 bg-card hover:bg-accent text-[11.5px] font-medium text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 transition-colors"
             >
-              <Plus size={13} />
+              <RefreshCw className={`h-3 w-3 ${isAnyRefreshing ? 'animate-spin text-primary' : ''}`} />
+              Refresh
             </button>
+
+            {/* Primary CTA */}
             <button
-              onClick={e => { e.stopPropagation(); setShowRenameModal(wl); setRenameName(wl.name); }}
-              title="Rename"
-              className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="h-8 px-3 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 active:scale-[0.98] transition-all shadow-sm"
             >
-              <Pencil size={13} />
-            </button>
-            <button
-              onClick={e => { e.stopPropagation(); toggleFocus(wl.id); }}
-              title={focused ? 'Collapse' : 'Expand'}
-              className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-            >
-              {focused ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-            </button>
-            <button
-              onClick={e => { e.stopPropagation(); setPendingDeleteWl(wl); }}
-              title="Delete"
-              className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
-            >
-              <Trash2 size={13} />
+              <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+              New Watchlist
             </button>
           </div>
         </div>
 
-        {/* Stock list */}
-        {stocks.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-8 text-muted-foreground">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"
-              className="w-6 h-6 opacity-25">
-              <path d="M3 3v18h18"/><polyline points="7 14 11 9 14 12 19 6"/>
-            </svg>
-            <span className="text-xs">No stocks yet</span>
-            <button
-              onClick={() => setAddStockWlId(wl.id)}
-              className="h-6 px-3 text-[11px] font-medium rounded-full bg-primary/15 text-primary hover:bg-primary/25 transition-colors"
-            >
-              Add a ticker
-            </button>
-          </div>
-        ) : (
-          <div>
-            {shown.map(s => {
-              const isExpanded = expSym === s.symbol;
-              const up = (s.quote?.change ?? 0) >= 0;
-              const cp = s.quote?.change_percent ?? 0;
-              return (
-                <div key={s.symbol}>
-                  {/* Stock row */}
-                  <div
-                    style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.5fr) 64px minmax(0,1fr) 70px', gap: 10 }}
-                    className={`items-center px-3.5 border-b border-border last:border-0 cursor-pointer transition-colors select-none ${
-                      compact ? 'py-1.5' : 'py-[9px]'
-                    } ${isExpanded ? 'bg-primary/10' : 'hover:bg-accent'}`}
-                    onClick={() => toggleStock(wl.id, s.symbol)}
-                  >
-                    {/* Ticker + Name */}
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-semibold text-[12.5px] font-mono">
-                        {s.symbol}
-                      </span>
-                      {!compact && (
-                        <span className="text-[11px] text-muted-foreground truncate">{s.name}</span>
-                      )}
-                    </div>
-                    {/* Sparkline */}
-                    <div className="flex justify-center">
-                      <Sparkline
-                        points={s.spark}
-                        dir={cp}
-                        w={compact ? 48 : 64}
-                        h={20}
-                      />
-                    </div>
-                    {/* Price + abs change */}
-                    <div className="flex flex-col items-end gap-0.5">
-                      <span className="font-semibold text-[12.5px] font-mono">
-                        {fmtPrice(s.quote?.price)}
-                      </span>
-                      <span
-                        className={`text-[10.5px] font-mono ${up ? 'text-success' : 'text-destructive'}`}
-                      >
-                        {fmtSigned(s.quote?.change)} · {Math.abs(cp).toFixed(2)}%
-                      </span>
-                    </div>
-                    {/* Change chip */}
-                    <span
-                      className={`text-[11px] px-1.5 py-1 rounded-full text-center justify-self-end font-mono ${
-                        cp >= 0 ? 'bg-success/15 text-success' : 'bg-destructive/15 text-destructive'
-                      }`}
-                      style={{ minWidth: 56 }}
-                    >
-                      {fmtPct(cp)}
-                    </span>
-                  </div>
+        {/* Live Telemetry Pulse Strip */}
+        <MarketPulseStrip
+          stocks={scopedStocks}
+          scopeLabel={scopeLabel}
+          onSelectStock={(stock) => {
+            setMode('deck');
+            setSelectedKey(`${stock._wlId}:${stock.symbol}`);
+          }}
+        />
 
-                  {/* Expanded zone — P3 (#114): ease it open (180ms) instead of
-                      snapping the row taller. Heavy chart/tab content stays
-                      unmounted until expanded, so animate the entry only. */}
-                  {isExpanded && expStock && (
-                    <div className="overflow-hidden animate-in fade-in slide-in-from-top-2 duration-[180ms] ease-[cubic-bezier(0.4,0,0.2,1)]">
-                      {renderStockZone(wl.id, expStock)}
+        {/* Watchlist Pill Switcher (Deck mode) */}
+        {mode === 'deck' && watchlists.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {/* "All" pill */}
+            <button
+              type="button"
+              onClick={() => setActiveWlId('all')}
+              className={`shrink-0 h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-2 border transition-all ${
+                activeWlId === 'all'
+                  ? 'bg-primary/15 text-primary border-primary/35 font-semibold'
+                  : 'bg-card/80 text-muted-foreground border-border/75 hover:text-foreground hover:bg-accent/70'
+              }`}
+            >
+              <span>All Tickers</span>
+              <span className="font-mono text-[10.5px] tabular-nums opacity-75">
+                {new Set(Object.values(stocksMap).flat().map((s) => s.symbol)).size}
+              </span>
+            </button>
+
+            {/* Individual Watchlist pills */}
+            {watchlists.map((wl) => {
+              const items = stocksMap[wl.id] || [];
+              const avg = items.length
+                ? items.reduce((sum, s) => sum + (s.quote?.change_percent ?? 0), 0) / items.length
+                : null;
+              const isActive = activeWlId === wl.id;
+              return (
+                <div
+                  key={wl.id}
+                  className={`shrink-0 h-8 rounded-lg border inline-flex items-center transition-all ${
+                    isActive
+                      ? 'bg-primary/15 text-primary border-primary/35'
+                      : 'bg-card/80 text-muted-foreground border-border/75 hover:text-foreground hover:bg-accent/70'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveWlId(wl.id)}
+                    className={`h-full px-3 text-xs inline-flex items-center gap-2 ${
+                      isActive ? 'font-semibold' : 'font-medium'
+                    }`}
+                  >
+                    <span className="whitespace-nowrap">{wl.name}</span>
+                    <span className="font-mono text-[10.5px] tabular-nums opacity-70">
+                      {items.length}
+                    </span>
+                    {avg != null && (
+                      <span
+                        className={`font-mono text-[10.5px] font-semibold tabular-nums ${
+                          avg >= 0 ? 'text-success' : 'text-destructive'
+                        }`}
+                      >
+                        {fmtPct(avg)}
+                      </span>
+                    )}
+                  </button>
+                  {isActive && (
+                    <div className="flex items-center gap-0.5 pr-1.5 pl-0.5 border-l border-primary/25">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowRenameModal(wl);
+                          setRenameName(wl.name);
+                        }}
+                        title="Rename watchlist"
+                        className="h-5 w-5 rounded flex items-center justify-center text-primary/75 hover:text-primary hover:bg-primary/15 transition-colors"
+                      >
+                        <Pencil className="h-2.5 w-2.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingDeleteWl(wl)}
+                        title="Delete watchlist"
+                        className="h-5 w-5 rounded flex items-center justify-center text-primary/75 hover:text-destructive hover:bg-destructive/15 transition-colors"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" />
+                      </button>
                     </div>
                   )}
                 </div>
@@ -781,305 +793,431 @@ export default function WatchlistsNew() {
           </div>
         )}
 
-        {/* Card footer */}
-        {stocks.length > 0 && (
-          <div className="px-3.5 py-2 border-t border-border bg-muted/30 flex items-center gap-2">
-            <span className="text-[11px] text-muted-foreground flex-1">
-              {hidden > 0
-                ? `+${hidden} more`
-                : `All ${stocks.length} stock${stocks.length !== 1 ? 's' : ''} shown`}
-            </span>
-            <button
-              onClick={e => { e.stopPropagation(); toggleFocus(wl.id); }}
-              className="text-[11px] text-muted-foreground hover:text-foreground px-2 py-0.5 rounded hover:bg-accent transition-colors"
-            >
-              {focused ? 'Collapse' : 'Expand'}
-            </button>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // -------------------------------------------------------------------------
-  // New watchlist tile
-  // -------------------------------------------------------------------------
-
-  function NewWatchlistTile() {
-    return (
-      <div
-        onClick={() => setShowCreateModal(true)}
-        className="border-2 border-dashed border-border bg-muted/30 rounded-lg flex flex-col items-center justify-center gap-1.5 px-4 py-8 cursor-pointer text-muted-foreground hover:border-primary hover:text-primary hover:bg-accent transition-all min-h-[120px]"
-      >
-        <Plus size={18} strokeWidth={1.75} />
-        <span className="text-xs font-semibold">New watchlist</span>
-        <span className="text-[11px] text-muted-foreground">Group by sector, theme, or thesis</span>
-      </div>
-    );
-  }
-
-  // -------------------------------------------------------------------------
-  // Main render
-  // -------------------------------------------------------------------------
-
-  if (loading) {
-    return (
-      <div className="p-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[1, 2, 3, 4].map(i => (
-            <div key={i} className="bg-card border border-border rounded-lg p-4 h-48 animate-pulse">
-              <div className="h-4 w-32 bg-muted rounded mb-2" />
-              <div className="h-3 w-20 bg-muted rounded" />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  const sorted = sortedWatchlists();
-  const focusedWls = sorted.filter(w =>
-    focusedCard === w.id || expandedStock?.startsWith(w.id + ':')
-  );
-  const restWls = sorted.filter(w => !focusedWls.includes(w));
-  const hasFocus = focusedWls.length > 0;
-
-  const sortLabels = { mover: 'Day mover ↓', alpha: 'A → Z', size: 'Size ↓' };
-  const nextSort = { mover: 'alpha', alpha: 'size', size: 'mover' };
-
-  return (
-    <div className="min-h-screen bg-background text-foreground">
-      <div className="p-5 pb-16">
-        {/* Page header */}
-        <div className="flex items-end gap-6 mb-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight mb-1">Watchlists</h1>
-            <p className="text-xs text-muted-foreground">
-              {watchlists.length} list{watchlists.length !== 1 ? 's' : ''} ·{' '}
-              {Object.values(stocksMap).reduce((n, s) => n + s.length, 0)} stocks tracked
-            </p>
-          </div>
-        </div>
-
-        {/* Controls */}
-        <div className="flex items-center gap-2 mb-4">
-          {/* Density toggle */}
-          <div className="flex bg-card border border-border rounded-lg p-0.5 gap-0.5">
-            <button
-              onClick={() => setView('boards')}
-              className={`h-7 px-3 rounded-md text-[11.5px] font-medium flex items-center gap-1.5 transition-colors ${
-                view === 'boards'
-                  ? `${selectedClasses} font-semibold`
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <LayoutGrid size={12} />Boards
-            </button>
-            <button
-              onClick={() => setView('compact')}
-              className={`h-7 px-3 rounded-md text-[11.5px] font-medium flex items-center gap-1.5 transition-colors ${
-                view === 'compact'
-                  ? `${selectedClasses} font-semibold`
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <AlignJustify size={12} />Compact
-            </button>
-          </div>
-
-          <div className="flex-1" />
-
-          {/* Refresh */}
-          <button
-            onClick={async () => {
-              // P3 (#114): don't clear the map — that unmounts every row and
-              // flashes an empty table. Refetch in place; fetchStocksForWatchlist
-              // swaps each list's rows only once its fresh data arrives.
-              watchlists.forEach(wl => fetchStocksForWatchlist(wl.id));
-              showToast('Refreshing quotes…');
-            }}
-            className="h-[30px] px-3 border border-border rounded-lg bg-card text-[11.5px] text-muted-foreground flex items-center gap-1.5 hover:text-foreground hover:border-input transition-colors"
-          >
-            <RefreshCw size={11} />Refresh
-          </button>
-
-          {/* Sort cycle */}
-          <button
-            onClick={() => setSort(s => nextSort[s])}
-            className="h-[30px] px-3 border border-border rounded-lg bg-card text-[11.5px] text-muted-foreground flex items-center gap-1.5 hover:text-foreground hover:border-input transition-colors"
-          >
-            Sort: {sortLabels[sort]}
-          </button>
-
-          {/* Show filter */}
-          <button
-            onClick={() => setShow(s => s === 'all' ? 'nonempty' : 'all')}
-            className="h-[30px] px-3 border border-border rounded-lg bg-card text-[11.5px] text-muted-foreground flex items-center gap-1.5 hover:text-foreground hover:border-input transition-colors"
-          >
-            Show: {show === 'all' ? 'All lists' : 'Non-empty'}
-          </button>
-
-          {/* New watchlist button */}
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="h-8 px-3 rounded-md text-[12px] font-medium flex items-center gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm"
-          >
-            <Plus size={14} />New watchlist
-          </button>
-        </div>
-
-        {/* Grid */}
+        {/* Main Workspace: Empty state OR Boards View OR Split-Pane Command Deck */}
         {watchlists.length === 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <NewWatchlistTile />
+          <div className="surface-card rounded-2xl p-12 flex flex-col items-center justify-center text-center max-w-lg mx-auto mt-8">
+            <div className="h-12 w-12 rounded-2xl bg-primary/15 ring-1 ring-inset ring-primary/30 flex items-center justify-center mb-4">
+              <Sparkles className="h-5 w-5 text-primary" />
+            </div>
+            <h2 className="text-lg font-bold tracking-tight">Build your first Watchlist</h2>
+            <p className="text-xs text-muted-foreground mt-1.5 max-w-sm leading-relaxed">
+              Group tickers by theme, sector, or conviction to monitor live price action, MA200 positioning, sparklines, and instant AI briefings.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="mt-5 h-9 px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              Create Watchlist
+            </button>
           </div>
+        ) : mode === 'boards' ? (
+          <WatchlistBoardsView
+            watchlists={watchlists}
+            stocksMap={stocksMap}
+            loadingMap={loadingMap}
+            onInspectStock={(wlId, stock) => {
+              setActiveWlId(wlId);
+              setSelectedKey(`${wlId}:${stock.symbol}`);
+              setMode('deck');
+            }}
+            onOpenWatchlist={(wlId) => {
+              setActiveWlId(wlId);
+              setMode('deck');
+            }}
+            onAddStock={(wlId) => setAddStockWlId(wlId)}
+            onRenameWatchlist={(wl) => {
+              setShowRenameModal(wl);
+              setRenameName(wl.name);
+            }}
+            onDeleteWatchlist={(wl) => setPendingDeleteWl(wl)}
+            onCreateWatchlist={() => setShowCreateModal(true)}
+          />
         ) : (
-          <div className={`grid gap-4 items-start ${hasFocus ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
-            {focusedWls.map(wl => renderCard(wl, true))}
-            {hasFocus ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                {restWls.map(wl => renderCard(wl, false))}
-                <NewWatchlistTile />
+          /* Split-Pane Command Deck */
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* LEFT PANE: Interactive Ticker Tape */}
+            <div className="lg:col-span-5 surface-card rounded-xl overflow-hidden flex flex-col">
+              {/* Inline Quick-Add Ticker Bar */}
+              <form
+                onSubmit={handleQuickAdd}
+                className="px-3.5 py-2.5 border-b border-border/75 bg-surface/55 flex items-center gap-2"
+              >
+                <div className="relative flex-1">
+                  <Plus className="h-3.5 w-3.5 text-primary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={quickSymbol}
+                    onChange={(e) => {
+                      setQuickSymbol(e.target.value.toUpperCase());
+                      if (quickError) setQuickError('');
+                    }}
+                    placeholder={`Quick add ticker to ${activeWatchlistObj ? activeWatchlistObj.name : watchlists[0]?.name || 'watchlist'} (e.g. NVDA)…`}
+                    maxLength={20}
+                    className="w-full h-8 pl-8 pr-8 rounded-lg bg-background/80 border border-border/80 text-xs font-mono uppercase placeholder:normal-case placeholder:font-sans placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-primary/60 transition-all"
+                  />
+                  {quickSymbol && (
+                    <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground/70">
+                      <CornerDownLeft className="h-3 w-3" />
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="submit"
+                  disabled={quickAdding || !quickSymbol.trim()}
+                  className="h-8 px-3 rounded-lg text-[11.5px] font-semibold bg-primary/15 text-primary ring-1 ring-inset ring-primary/30 hover:bg-primary/25 disabled:opacity-40 disabled:pointer-events-none transition-colors shrink-0"
+                >
+                  {quickAdding ? 'Adding…' : 'Add'}
+                </button>
+              </form>
+              {quickError && (
+                <div className="px-3.5 py-1.5 text-[11px] text-destructive bg-destructive/10 border-b border-destructive/20">
+                  {quickError}
+                </div>
+              )}
+
+              {/* Column Header */}
+              <div className="px-3.5 py-2 border-b border-border/70 bg-surface/35 grid grid-cols-[minmax(0,1.45fr)_74px_minmax(0,1fr)_72px] gap-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                <span>Ticker</span>
+                <span className="text-center">Trend</span>
+                <span className="text-right">Price</span>
+                <span className="text-right">Day %</span>
               </div>
-            ) : (
-              <>
-                {restWls.map(wl => renderCard(wl, false))}
-                <NewWatchlistTile />
-              </>
-            )}
+
+              {/* Ticker Rows */}
+              {visibleStocks.length === 0 ? (
+                <div className="py-14 px-6 text-center">
+                  <p className="text-xs font-medium text-foreground">
+                    {searchQuery ? `No tickers match "${searchQuery}"` : 'No tickers in this watchlist yet'}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    {searchQuery
+                      ? 'Press Esc to clear your search filter.'
+                      : 'Type a symbol like AAPL, NVDA, or MSFT in the bar above and press Enter.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-border/45 max-h-[calc(100vh-300px)] min-h-[360px] overflow-y-auto">
+                  {visibleStocks.map((s) => {
+                    const rowKey = `${s._wlId}:${s.symbol}`;
+                    const isSelected = selectedStock && `${selectedStock._wlId}:${selectedStock.symbol}` === rowKey;
+                    const change = s.quote?.change ?? 0;
+                    const cp = s.quote?.change_percent ?? 0;
+                    const up = cp >= 0;
+                    const aboveMA = s.ma_200 && s.quote?.price > s.ma_200;
+
+                    return (
+                      <div
+                        key={rowKey}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedKey(rowKey)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedKey(rowKey);
+                          }
+                        }}
+                        className={`relative px-3.5 py-2.5 grid grid-cols-[minmax(0,1.45fr)_74px_minmax(0,1fr)_72px] items-center gap-2 cursor-pointer select-none transition-colors duration-fast ${
+                          isSelected
+                            ? 'bg-primary/[0.11]'
+                            : 'hover:bg-accent/55'
+                        }`}
+                      >
+                        {/* 2px Left Momentum / Active Edge Bar */}
+                        <span
+                          className={`absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full transition-colors ${
+                            isSelected
+                              ? 'bg-primary'
+                              : up
+                                ? 'bg-success/55'
+                                : 'bg-destructive/55'
+                          }`}
+                        />
+
+                        {/* Ticker + Name + MA200 Dot */}
+                        <div className="min-w-0 pl-1">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`font-mono text-[13px] font-bold tracking-tight ${
+                                isSelected ? 'text-primary' : 'text-foreground'
+                              }`}
+                            >
+                              {s.symbol}
+                            </span>
+                            {s.ma_200 && (
+                              <span
+                                title={
+                                  aboveMA
+                                    ? `Above 200-day MA (${fmtPrice(s.ma_200)})`
+                                    : `Below 200-day MA (${fmtPrice(s.ma_200)})`
+                                }
+                                className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                                  aboveMA ? 'bg-success' : 'bg-warning'
+                                }`}
+                              />
+                            )}
+                            {activeWlId === 'all' && s._wlName && (
+                              <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-secondary/90 text-muted-foreground truncate max-w-[82px]">
+                                {s._wlName}
+                              </span>
+                            )}
+                          </div>
+                          {s.name && (
+                            <div className="text-[11px] text-muted-foreground truncate mt-0.5">
+                              {s.name}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Smooth Gradient Sparkline */}
+                        <div className="flex justify-center">
+                          <Sparkline points={s.spark} dir={cp} w={70} h={24} />
+                        </div>
+
+                        {/* Price + Signed Dollar Delta */}
+                        <div className="text-right">
+                          <div className="font-mono text-[12.5px] font-semibold tabular-nums text-foreground">
+                            {fmtPrice(s.quote?.price)}
+                          </div>
+                          <div
+                            className={`font-mono text-[10.5px] tabular-nums ${
+                              up ? 'text-success/90' : 'text-destructive/90'
+                            }`}
+                          >
+                            {fmtSigned(change)}
+                          </div>
+                        </div>
+
+                        {/* Vibrant % Pill */}
+                        <div className="flex justify-end">
+                          <span
+                            className={`min-w-[64px] text-center px-2 py-1 rounded-md font-mono text-[11px] font-semibold tabular-nums ${
+                              up
+                                ? 'bg-success/15 text-success ring-1 ring-inset ring-success/20'
+                                : 'bg-destructive/15 text-destructive ring-1 ring-inset ring-destructive/20'
+                            }`}
+                          >
+                            {fmtPct(cp)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Subtle Keyboard Legend Footer */}
+              <div className="px-3.5 py-2 border-t border-border/70 bg-surface/40 flex items-center justify-between text-[10.5px] text-muted-foreground">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="font-mono text-[9.5px] px-1 py-0.5 rounded bg-muted border border-border/70">↑↓</kbd>
+                    <span>Step</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="font-mono text-[9.5px] px-1 py-0.5 rounded bg-muted border border-border/70">/</kbd>
+                    <span>Filter</span>
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-2 font-mono text-[10px]">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-success" />
+                    &gt;MA200
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+                    &lt;MA200
+                  </span>
+                </span>
+              </div>
+            </div>
+
+            {/* RIGHT PANE: Sticky Live Stock Inspector */}
+            <div className="lg:col-span-7 lg:sticky lg:top-4">
+              <StockInspector
+                stock={selectedStock}
+                watchlistName={selectedStock?._wlName}
+                activeTab={activeTab}
+                onTabChange={(tab) => setActiveTab(tab)}
+                ohlcv={selectedStock ? ohlcvMap[selectedStock.symbol] : null}
+                ohlcvLoading={selectedStock ? Boolean(ohlcvLoading[selectedStock.symbol]) : false}
+                tabData={
+                  selectedStock && TAB_ENDPOINTS[activeTab]
+                    ? tabDataMap[`${selectedStock.symbol}:${activeTab}`]
+                    : undefined
+                }
+                tabLoading={
+                  selectedStock && TAB_ENDPOINTS[activeTab]
+                    ? Boolean(tabLoadingMap[`${selectedStock.symbol}:${activeTab}`])
+                    : false
+                }
+                onRemoveStock={handleRemoveStock}
+              />
+            </div>
           </div>
         )}
       </div>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Create modal                                                         */}
-      {/* ------------------------------------------------------------------ */}
-      <Dialog open={showCreateModal} onOpenChange={open => {
-        setShowCreateModal(open);
-        if (!open) { setCreateName(''); setCreateError(''); }
-      }}>
+      {/* Create Watchlist Modal */}
+      <Dialog
+        open={showCreateModal}
+        onOpenChange={(open) => {
+          setShowCreateModal(open);
+          if (!open) {
+            setCreateName('');
+            setCreateError('');
+          }
+        }}
+      >
         <DialogContent>
           <form onSubmit={handleCreate}>
             <DialogHeader>
               <DialogTitle>Create Watchlist</DialogTitle>
-              <DialogDescription>Create a new watchlist to organize your favorite stocks.</DialogDescription>
+              <DialogDescription>
+                Organize tickers by thesis, sector, or catalyst timeline.
+              </DialogDescription>
             </DialogHeader>
             <div className="py-4">
-              <label className="text-[11px] font-semibold tracking-wide uppercase block mb-1.5 text-muted-foreground">
+              <label className="text-[10.5px] font-semibold tracking-[0.08em] uppercase block mb-1.5 text-muted-foreground">
                 Watchlist Name
               </label>
               <Input
                 value={createName}
-                onChange={e => setCreateName(e.target.value)}
-                placeholder="e.g., Tech Stocks"
+                onChange={(e) => setCreateName(e.target.value)}
+                placeholder="e.g., AI Infrastructure, High Conviction"
                 required
                 maxLength={50}
                 autoFocus
               />
-              {createError && (
-                <p className="text-xs text-destructive mt-1.5">{createError}</p>
-              )}
+              {createError && <p className="text-xs text-destructive mt-1.5">{createError}</p>}
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline"
-                onClick={() => { setShowCreateModal(false); setCreateName(''); setCreateError(''); }}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowCreateModal(false);
+                  setCreateName('');
+                  setCreateError('');
+                }}
+              >
                 Cancel
               </Button>
-              <Button type="submit">Create</Button>
+              <Button type="submit">Create Watchlist</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Rename modal                                                         */}
-      {/* ------------------------------------------------------------------ */}
-      <Dialog open={!!showRenameModal} onOpenChange={open => {
-        if (!open) { setShowRenameModal(null); setRenameName(''); setRenameError(''); }
-      }}>
+      {/* Rename Watchlist Modal */}
+      <Dialog
+        open={!!showRenameModal}
+        onOpenChange={(open) => {
+          if (!open) {
+            setShowRenameModal(null);
+            setRenameName('');
+            setRenameError('');
+          }
+        }}
+      >
         <DialogContent>
           <form onSubmit={handleRename}>
             <DialogHeader>
               <DialogTitle>Rename Watchlist</DialogTitle>
-              <DialogDescription>Enter a new name for &quot;{showRenameModal?.name}&quot;.</DialogDescription>
+              <DialogDescription>
+                Enter a new name for &quot;{showRenameModal?.name}&quot;.
+              </DialogDescription>
             </DialogHeader>
             <div className="py-4">
-              <label className="text-[11px] font-semibold tracking-wide uppercase block mb-1.5 text-muted-foreground">
+              <label className="text-[10.5px] font-semibold tracking-[0.08em] uppercase block mb-1.5 text-muted-foreground">
                 New Name
               </label>
               <Input
                 value={renameName}
-                onChange={e => setRenameName(e.target.value)}
+                onChange={(e) => setRenameName(e.target.value)}
                 required
                 maxLength={50}
                 autoFocus
               />
-              {renameError && (
-                <p className="text-xs text-destructive mt-1.5">{renameError}</p>
-              )}
+              {renameError && <p className="text-xs text-destructive mt-1.5">{renameError}</p>}
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline"
-                onClick={() => { setShowRenameModal(null); setRenameName(''); setRenameError(''); }}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowRenameModal(null);
+                  setRenameName('');
+                  setRenameError('');
+                }}
+              >
                 Cancel
               </Button>
-              <Button type="submit">Rename</Button>
+              <Button type="submit">Save Name</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Add stock modal                                                       */}
-      {/* ------------------------------------------------------------------ */}
-      <Dialog open={!!addStockWlId} onOpenChange={open => {
-        if (!open) { setAddStockWlId(null); setAddSymbol(''); setAddError(''); }
-      }}>
+      {/* Add Stock Modal (for Boards view) */}
+      <Dialog
+        open={!!addStockWlId}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAddStockWlId(null);
+            setAddSymbol('');
+            setAddError('');
+          }
+        }}
+      >
         <DialogContent>
-          <form onSubmit={handleAddStock}>
+          <form onSubmit={handleModalAddStock}>
             <DialogHeader>
-              <DialogTitle>Add Stock</DialogTitle>
+              <DialogTitle>Add Ticker</DialogTitle>
               <DialogDescription>
-                Enter a valid stock ticker to add to{' '}
-                <strong>{watchlists.find(w => w.id === addStockWlId)?.name}</strong>.
+                Add a symbol to{' '}
+                <strong>{watchlists.find((w) => w.id === addStockWlId)?.name}</strong>.
               </DialogDescription>
             </DialogHeader>
             <div className="py-4">
-              <label className="text-[11px] font-semibold tracking-wide uppercase block mb-1.5 text-muted-foreground">
+              <label className="text-[10.5px] font-semibold tracking-[0.08em] uppercase block mb-1.5 text-muted-foreground">
                 Ticker Symbol
               </label>
               <Input
                 value={addSymbol}
-                onChange={e => setAddSymbol(e.target.value)}
-                placeholder="e.g., AAPL, MSFT"
+                onChange={(e) => setAddSymbol(e.target.value)}
+                placeholder="e.g., AAPL, NVDA, MSFT"
                 required
                 maxLength={20}
                 autoFocus
-                className="font-mono"
-                style={{ textTransform: 'uppercase' }}
+                className="font-mono uppercase"
               />
-              {addError && (
-                <p className="text-xs text-destructive mt-1.5">{addError}</p>
-              )}
+              {addError && <p className="text-xs text-destructive mt-1.5">{addError}</p>}
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline"
-                onClick={() => { setAddStockWlId(null); setAddSymbol(''); setAddError(''); }}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setAddStockWlId(null);
+                  setAddSymbol('');
+                  setAddError('');
+                }}
+              >
                 Cancel
               </Button>
               <Button type="submit" disabled={addingStock}>
-                {addingStock ? 'Adding…' : 'Add'}
+                {addingStock ? 'Adding…' : 'Add Ticker'}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Toast                                                                */}
-      {/* ------------------------------------------------------------------ */}
+      {/* Floating Toast */}
       {toastMsg && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-foreground text-background text-[12.5px] font-medium px-4 py-2.5 rounded-lg shadow-xl z-50 pointer-events-none whitespace-nowrap">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-popover text-foreground border border-primary/30 text-xs font-medium px-4 py-2 rounded-xl shadow-2xl z-50 pointer-events-none whitespace-nowrap animate-in fade-in slide-in-from-bottom-2 duration-150">
           {toastMsg}
         </div>
       )}
@@ -1088,7 +1226,11 @@ export default function WatchlistsNew() {
         open={pendingDeleteWl !== null}
         onOpenChange={(o) => !o && setPendingDeleteWl(null)}
         title="Delete watchlist?"
-        description={pendingDeleteWl ? `"${pendingDeleteWl.name}" and its tickers will be removed. This can't be undone.` : ''}
+        description={
+          pendingDeleteWl
+            ? `"${pendingDeleteWl.name}" and its tickers will be removed. This can't be undone.`
+            : ''
+        }
         onConfirm={() => handleDeleteWatchlist(pendingDeleteWl)}
       />
     </div>

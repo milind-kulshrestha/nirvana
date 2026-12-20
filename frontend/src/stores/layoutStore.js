@@ -7,13 +7,11 @@ const useLayoutStore = create((set) => ({
   collapseSidebar: () => set({ sidebarCollapsed: true }),
   expandSidebar: () => set({ sidebarCollapsed: false }),
 
-  // Right rail
-  rightRailOpen: false,
-  rightRailTab: 'steps', // 'steps' | 'sources' | 'skills'
-  toggleRightRail: () => set((s) => ({ rightRailOpen: !s.rightRailOpen })),
-  openRightRail: (tab) => set({ rightRailOpen: true, ...(tab ? { rightRailTab: tab } : {}) }),
-  closeRightRail: () => set({ rightRailOpen: false }),
-  setRightRailTab: (tab) => set({ rightRailTab: tab }),
+  // Persistent Agent drawer (Cmd+J) accessible from any non-Desk page
+  agentDrawerOpen: false,
+  toggleAgentDrawer: () => set((s) => ({ agentDrawerOpen: !s.agentDrawerOpen })),
+  openAgentDrawer: () => set({ agentDrawerOpen: true }),
+  closeAgentDrawer: () => set({ agentDrawerOpen: false }),
 
   // Command palette (Cmd+K)
   commandPaletteOpen: false,

@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState, useId } from 'react';
+import { RefreshCw, Gauge as GaugeIcon, Zap, Globe2, Newspaper, ArrowUpRight, Sparkles } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { API_BASE } from '../config';
 import { fmtCurrency, fmtNumber, fmtPct } from '../lib/format';
 import { formatRelativeTime } from '../components/layout/sidebarUtils';
+import useChatStore from '../stores/chatStore';
+import useLayoutStore from '../stores/layoutStore';
 
-const POLL_MS = 60 * 60 * 1000; // hourly, plus mount + manual refresh
+const POLL_MS = 60 * 60 * 1000;
 
 const TILE_LABELS = {
   '^GSPC': 'S&P 500',
@@ -18,8 +20,6 @@ const TILE_LABELS = {
   'BTC-USD': 'Bitcoin',
 };
 
-// ^TNX is already yield percent (same value market_internals uses); other ^
-// symbols are index points; the rest are dollar prices.
 function fmtTilePrice(symbol, price) {
   if (symbol === '^TNX') return fmtPct(price);
   if (symbol.startsWith('^')) return fmtNumber(price);
@@ -29,36 +29,59 @@ function fmtTilePrice(symbol, price) {
 const changeClass = (n) =>
   n > 0 ? 'text-success' : n < 0 ? 'text-destructive' : 'text-muted-foreground';
 
-function Section({ title, testId, children, className = '' }) {
+function Section({ title, icon: Icon, badge, testId, children, className = '' }) {
   return (
-    <section data-testid={testId} className={`rounded-lg border border-border bg-card p-4 ${className}`}>
-      <h2 className="text-sm font-semibold text-foreground mb-3">{title}</h2>
-      {children}
+    <section data-testid={testId} className={`surface-card rounded-xl overflow-hidden flex flex-col ${className}`}>
+      <div className="px-4 py-3 border-b border-border/75 bg-surface/40 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {Icon && <Icon className="h-3.5 w-3.5 text-primary" />}
+          <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-foreground">
+            {title}
+          </h2>
+        </div>
+        {badge}
+      </div>
+      <div className="p-4 flex-1">{children}</div>
     </section>
   );
 }
 
-const Muted = ({ children }) => <p className="text-sm text-muted-foreground">{children}</p>;
+const Muted = ({ children }) => <p className="text-xs text-muted-foreground">{children}</p>;
 
 function SectionError({ error }) {
-  return <p className="text-sm text-destructive">Couldn&apos;t load: {error}</p>;
+  return (
+    <p className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2">
+      Couldn&apos;t load: {error}
+    </p>
+  );
 }
 
 function StaleMarker() {
   return (
-    <span className="ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase bg-warning/10 text-warning">
+    <span className="ml-1.5 rounded-md px-1.5 py-0.5 text-[9.5px] font-mono font-semibold uppercase bg-warning/15 text-warning ring-1 ring-inset ring-warning/25">
       stale
     </span>
   );
 }
 
-// Semicircle gauge. Colors are Tailwind token classes, so the browser resolves
-// them from the theme's CSS vars at render time (light/dark both work).
 function Gauge({ score }) {
+  const gradId = useId();
   const pct = score == null ? 0 : Math.max(0, Math.min(100, score));
-  const arc = 'M 10 60 A 50 50 0 0 1 110 60';
+  const arc = 'M 14 72 A 56 56 0 0 1 126 72';
   return (
-    <svg viewBox="0 0 120 68" className="w-40 h-auto" role="img" aria-label={`Regime score ${score ?? 'unavailable'}`}>
+    <svg
+      viewBox="0 0 140 82"
+      className="w-44 h-auto overflow-visible"
+      role="img"
+      aria-label={`Regime score ${score ?? 'unavailable'}`}
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="hsl(var(--destructive))" />
+          <stop offset="50%" stopColor="hsl(var(--primary))" />
+          <stop offset="100%" stopColor="hsl(var(--success))" />
+        </linearGradient>
+      </defs>
       <path d={arc} fill="none" strokeWidth="10" strokeLinecap="round" className="stroke-muted" />
       <path
         d={arc}
@@ -67,40 +90,97 @@ function Gauge({ score }) {
         strokeLinecap="round"
         pathLength="100"
         strokeDasharray={`${pct} 100`}
-        className="stroke-primary"
+        stroke={`url(#${gradId})`}
       />
-      <text x="60" y="58" textAnchor="middle" className="fill-foreground text-[22px] font-semibold tabular-nums">
+      <text
+        x="70"
+        y="66"
+        textAnchor="middle"
+        className="fill-foreground text-[26px] font-bold font-mono tabular-nums"
+      >
         {score ?? '—'}
+      </text>
+      <text x="14" y="81" textAnchor="middle" className="fill-muted-foreground text-[8px] font-mono">
+        0
+      </text>
+      <text x="126" y="81" textAnchor="middle" className="fill-muted-foreground text-[8px] font-mono">
+        100
       </text>
     </svg>
   );
 }
 
 function RegimeSection({ regime, error }) {
+  const regimeTone =
+    regime?.score >= 60
+      ? 'bg-success/15 text-success ring-success/25'
+      : regime?.score <= 40
+        ? 'bg-destructive/15 text-destructive ring-destructive/25'
+        : 'bg-primary/15 text-primary ring-primary/25';
+
   return (
-    <Section title="Regime" testId="radar-regime">
+    <Section
+      title="Market Regime"
+      icon={GaugeIcon}
+      testId="radar-regime"
+      badge={
+        regime?.regime ? (
+          <span
+            className={`px-2 py-0.5 rounded-md text-[10.5px] font-mono font-semibold uppercase ring-1 ring-inset ${regimeTone}`}
+          >
+            {regime.regime}
+          </span>
+        ) : null
+      }
+    >
       {error ? (
         <SectionError error={error} />
       ) : !regime ? (
         <Muted>No regime data yet.</Muted>
       ) : (
-        <div className="flex flex-wrap items-center gap-6">
-          <div className="flex flex-col items-center">
+        <div className="flex flex-col sm:flex-row items-center gap-6">
+          <div className="flex flex-col items-center shrink-0">
             <Gauge score={regime.score} />
-            <span className="text-sm font-medium text-foreground capitalize">{regime.regime}</span>
+            <span className="text-xs font-semibold text-foreground capitalize mt-1">
+              {regime.regime}
+            </span>
           </div>
-          <ul className="flex-1 min-w-[14rem] divide-y divide-border">
-            {regime.components.map((c) => (
-              <li key={c.key} data-testid="regime-component" className="flex items-center justify-between py-1.5 text-sm">
-                <span className="text-foreground">
-                  {c.label}
-                  {c.stale && <StaleMarker />}
-                </span>
-                <span className={`tabular-nums ${changeClass(c.contribution)}`}>
-                  {c.contribution == null ? '—' : `${c.contribution > 0 ? '+' : ''}${c.contribution}`}
-                </span>
-              </li>
-            ))}
+          <ul className="flex-1 w-full min-w-[14rem] divide-y divide-border/55">
+            {regime.components.map((c) => {
+              const barPct = c.contribution != null ? Math.min(100, Math.abs(c.contribution) * 6) : 0;
+              const pos = (c.contribution ?? 0) >= 0;
+              return (
+                <li
+                  key={c.key}
+                  data-testid="regime-component"
+                  className="flex items-center justify-between gap-3 py-2 text-xs"
+                >
+                  <span className="text-foreground font-medium truncate">
+                    {c.label}
+                    {c.stale && <StaleMarker />}
+                  </span>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="hidden sm:block w-16 h-1.5 rounded-full bg-muted overflow-hidden">
+                      {c.contribution != null && (
+                        <div
+                          className={`h-full rounded-full ${pos ? 'bg-success' : 'bg-destructive'}`}
+                          style={{ width: `${barPct}%` }}
+                        />
+                      )}
+                    </div>
+                    <span
+                      className={`font-mono font-semibold tabular-nums min-w-[34px] text-right ${changeClass(
+                        c.contribution
+                      )}`}
+                    >
+                      {c.contribution == null
+                        ? '—'
+                        : `${c.contribution > 0 ? '+' : ''}${c.contribution}`}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -110,31 +190,61 @@ function RegimeSection({ regime, error }) {
 
 function TilesSection({ tiles, error }) {
   return (
-    <Section title="Markets" testId="radar-tiles">
+    <Section title="Global Macro Pulse" icon={Globe2} testId="radar-tiles">
       {error ? (
         <SectionError error={error} />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-          {tiles.map((t) => (
-            <div key={t.symbol} className="rounded-md bg-muted/40 p-3">
-              <div className="text-xs text-muted-foreground">
-                {TILE_LABELS[t.symbol] || t.symbol}
-                {t.stale && <StaleMarker />}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          {tiles.map((t) => {
+            const up = (t.change_percent ?? 0) > 0;
+            const down = (t.change_percent ?? 0) < 0;
+            return (
+              <div
+                key={t.symbol}
+                className="relative rounded-xl bg-surface/75 border border-border/75 p-3 overflow-hidden transition-colors hover:border-border"
+              >
+                <div
+                  className={`absolute top-0 left-0 right-0 h-[2px] ${
+                    t.error
+                      ? 'bg-muted-foreground/30'
+                      : up
+                        ? 'bg-success/80'
+                        : down
+                          ? 'bg-destructive/80'
+                          : 'bg-muted-foreground/40'
+                  }`}
+                />
+                <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground flex items-center flex-wrap">
+                  <span>{TILE_LABELS[t.symbol] || t.symbol}</span>
+                  {t.stale && <StaleMarker />}
+                </div>
+                {t.error ? (
+                  <div className="text-xs text-muted-foreground mt-2 font-mono" title={t.error}>
+                    Unavailable
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-[16px] font-bold font-mono text-foreground tabular-nums tracking-tight mt-1.5">
+                      {fmtTilePrice(t.symbol, t.price)}
+                    </div>
+                    <div className="mt-1">
+                      <span
+                        className={`inline-block px-1.5 py-0.5 rounded-md font-mono text-[11px] font-semibold tabular-nums ${
+                          up
+                            ? 'bg-success/15 text-success'
+                            : down
+                              ? 'bg-destructive/15 text-destructive'
+                              : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        {fmtPct(t.change_percent, { signed: true })}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
-              {t.error ? (
-                <div className="text-sm text-muted-foreground mt-1" title={t.error}>Unavailable</div>
-              ) : (
-                <>
-                  <div className="text-base font-semibold text-foreground tabular-nums mt-1">
-                    {fmtTilePrice(t.symbol, t.price)}
-                  </div>
-                  <div className={`text-xs tabular-nums ${changeClass(t.change_percent)}`}>
-                    {fmtPct(t.change_percent, { signed: true })}
-                  </div>
-                </>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </Section>
@@ -143,23 +253,56 @@ function TilesSection({ tiles, error }) {
 
 function NewsSection({ items, error }) {
   return (
-    <Section title="News on your holdings" testId="radar-news">
+    <Section
+      title="News on your holdings"
+      icon={Newspaper}
+      testId="radar-news"
+      badge={
+        items.length > 0 ? (
+          <span className="text-[10.5px] font-mono tabular-nums text-muted-foreground">
+            {items.length} headline{items.length !== 1 ? 's' : ''}
+          </span>
+        ) : null
+      }
+    >
       {error ? (
         <SectionError error={error} />
       ) : items.length === 0 ? (
         <Muted>No headlines on your holdings in the last 36h</Muted>
       ) : (
-        <ul className="divide-y divide-border">
+        <ul className="divide-y divide-border/55">
           {items.map((n) => (
-            <li key={n.id} className="py-2">
-              <a href={n.link} target="_blank" rel="noreferrer" className="text-sm text-foreground hover:text-primary">
-                {n.title}
-              </a>
-              <div className="text-xs text-muted-foreground mt-0.5">
-                {n.symbols.join(', ')} · {n.source} · Tier {n.tier} ·{' '}
-                <time dateTime={n.published_at} title={new Date(n.published_at).toLocaleString()}>
+            <li key={n.id} className="py-2.5 first:pt-0 last:pb-0 group">
+              <div className="flex items-start justify-between gap-3">
+                <a
+                  href={n.link}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[13px] font-medium text-foreground group-hover:text-primary transition-colors leading-snug inline-flex items-center gap-1"
+                >
+                  <span>{n.title}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 text-primary" />
+                </a>
+                <time
+                  dateTime={n.published_at}
+                  title={new Date(n.published_at).toLocaleString()}
+                  className="text-[11px] font-mono tabular-nums text-muted-foreground shrink-0"
+                >
                   {formatRelativeTime(n.published_at)}
                 </time>
+              </div>
+              <div className="flex items-center gap-2 mt-1.5 flex-wrap text-[11px] text-muted-foreground">
+                {(n.symbols || []).map((sym) => (
+                  <span
+                    key={sym}
+                    className="font-mono font-semibold text-[10.5px] px-1.5 py-0.5 rounded bg-primary/10 text-primary ring-1 ring-inset ring-primary/20"
+                  >
+                    {sym}
+                  </span>
+                ))}
+                <span>{n.source}</span>
+                <span className="opacity-40">·</span>
+                <span className="font-mono text-[10.5px]">Tier {n.tier}</span>
               </div>
             </li>
           ))}
@@ -171,24 +314,65 @@ function NewsSection({ items, error }) {
 
 function ConvergenceSection({ clusters, error }) {
   return (
-    <Section title="Converging signals" testId="radar-convergence">
+    <Section
+      title="Converging signals"
+      icon={Zap}
+      testId="radar-convergence"
+      badge={
+        clusters.length > 0 ? (
+          <span className="text-[10.5px] font-mono tabular-nums text-primary">
+            {clusters.length} active
+          </span>
+        ) : null
+      }
+    >
       {error ? (
         <SectionError error={error} />
       ) : clusters.length === 0 ? (
         <Muted>No converging signals</Muted>
       ) : (
-        <ul className="divide-y divide-border">
-          {clusters.map((c) => (
-            <li key={c.subject} className="flex items-center justify-between py-2 text-sm">
-              <div className="min-w-0">
-                <div className="font-medium text-foreground">{c.subject}</div>
-                <div className="text-xs text-muted-foreground truncate">
-                  {c.signal_count} signals · {(c.signal_types || []).join(', ')}
+        <ul className="space-y-2">
+          {clusters.map((c) => {
+            const pct = Math.max(0, Math.min(100, Number(c.convergence_score) || 0));
+            return (
+              <li
+                key={c.subject}
+                className="rounded-xl bg-surface/70 border border-border/75 px-3.5 py-2.5 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-[13px] text-foreground">
+                      {c.subject}
+                    </span>
+                    <span className="text-[10.5px] font-mono text-muted-foreground">
+                      {c.signal_count} signals
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                    {(c.signal_types || []).map((t) => (
+                      <span
+                        key={t}
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-secondary/90 text-muted-foreground border border-border/60"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              <span className="tabular-nums text-foreground">{c.convergence_score}</span>
-            </li>
-          ))}
+                <div className="flex flex-col items-end gap-1 shrink-0">
+                  <span className="font-mono text-sm font-bold tabular-nums text-primary">
+                    {c.convergence_score}
+                  </span>
+                  <div className="w-16 h-1.5 rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-primary to-success"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </Section>
@@ -221,31 +405,70 @@ export default function MarketRadar() {
   }, [refresh]);
 
   const errors = snap?.errors || {};
+  const openAgentDrawer = useLayoutStore((s) => s.openAgentDrawer);
+  const sendMessage = useChatStore((s) => s.sendMessage);
 
   return (
-    <div className="flex flex-col h-screen bg-background">
+    <div className="flex flex-col min-h-full">
       <div className="flex-1 overflow-auto">
-        <div className="max-w-7xl mx-auto px-6 py-6">
+        <div className="max-w-[1600px] mx-auto px-5 py-5 space-y-4">
           <PageHeader
             title="Market Radar"
-            subtitle={snap ? `Updated ${new Date(snap.as_of).toLocaleTimeString()}` : undefined}
+            subtitle={
+              snap
+                ? `Live macro telemetry · Updated ${new Date(snap.as_of).toLocaleTimeString()}`
+                : 'Real-time market regime, macro pulse, converging signals, and holdings news'
+            }
             actions={
-              <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
-                Refresh
-              </Button>
+              <>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    openAgentDrawer();
+                    sendMessage(
+                      'Interpret the current market regime, macro backdrop, and converging signals on Market Radar in the context of my portfolio and watchlists.',
+                    );
+                  }}
+                  className="h-8"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Interpret with AI
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={refresh}
+                  disabled={loading}
+                  className="h-8 bg-card border-border/85 hover:bg-accent"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-primary' : ''}`}
+                    strokeWidth={1.75}
+                  />
+                  Refresh
+                </Button>
+              </>
             }
           />
           {fetchError && !snap && <SectionError error={fetchError} />}
-          {!snap && !fetchError && <Muted>Loading…</Muted>}
+          {!snap && !fetchError && (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="lg:col-span-2 surface-card rounded-xl h-32 animate-pulse" />
+              <div className="surface-card rounded-xl h-56 animate-pulse" />
+              <div className="surface-card rounded-xl h-56 animate-pulse" />
+            </div>
+          )}
           {snap && (
-            // Keep the previous view mounted and dimmed while refetching.
-            <div className={`grid gap-4 lg:grid-cols-2 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-              <RegimeSection regime={snap.regime} error={errors.regime} />
-              <ConvergenceSection clusters={snap.convergence || []} error={errors.convergence} />
+            <div
+              className={`grid gap-4 lg:grid-cols-2 transition-opacity ${
+                loading ? 'opacity-65' : ''
+              }`}
+            >
               <div className="lg:col-span-2">
                 <TilesSection tiles={snap.tiles || []} error={errors.tiles} />
               </div>
+              <RegimeSection regime={snap.regime} error={errors.regime} />
+              <ConvergenceSection clusters={snap.convergence || []} error={errors.convergence} />
               <div className="lg:col-span-2">
                 <NewsSection items={snap.holdings_news || []} error={errors.holdings_news} />
               </div>

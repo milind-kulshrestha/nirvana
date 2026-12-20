@@ -3,106 +3,98 @@
 @tailwind utilities;
 
 @layer base {
+  /* Porcelain — Crisp Modern Light Mode */
   :root {
-    /* Background & Surface */
-    --background: 0 0% 98%;         /* #fafafa — neutral-50 */
-    --foreground: 0 0% 8.6%;        /* #161616 — neutral-900 */
+    --background: 220 20% 97.5%;      /* #f7f8fa — cool alabaster canvas */
+    --surface-1: 220 18% 94.5%;       /* #eef0f4 — sidebar, chrome, recessed panes */
+    --foreground: 222 32% 10%;        /* #111622 — crisp deep ink */
 
-    /* Card & Popover */
-    --card: 0 0% 100%;              /* #ffffff */
-    --card-foreground: 0 0% 8.6%;   /* #161616 */
+    --card: 0 0% 100%;                /* #ffffff — elevated pure surface */
+    --card-foreground: 222 32% 10%;
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 8.6%;
+    --popover-foreground: 222 32% 10%;
 
-    /* Primary — Bloomberg Amber #f59e0b (dark ink on top, white vibrates) */
+    /* Primary — Refined Amber Gold (#f59e0b) */
     --primary: 38 92% 50%;
-    --primary-foreground: 26 80% 8%;
+    --primary-foreground: 26 85% 8%;
 
-    /* Secondary — neutral-200 */
-    --secondary: 0 0% 91%;          /* #e8e8e8 */
-    --secondary-foreground: 0 0% 8.6%;
+    --secondary: 220 16% 91.5%;
+    --secondary-foreground: 222 32% 12%;
 
-    /* Muted — neutral-100 */
-    --muted: 0 0% 96.1%;            /* #f5f5f5 */
-    --muted-foreground: 0 0% 47.8%; /* #7a7a7a — neutral-500 */
+    --muted: 220 16% 93.5%;
+    --muted-foreground: 218 13% 44%;
 
-    /* Accent */
-    --accent: 0 0% 96.1%;
-    --accent-foreground: 0 0% 8.6%;
+    --accent: 220 18% 92%;
+    --accent-foreground: 222 32% 10%;
 
-    /* Destructive — System Red #ff3b30 */
-    --destructive: 4 100% 59%;
-    --destructive-foreground: 0 0% 100%;
-
-    /* Borders & Inputs */
-    --border: 0 0% 91%;             /* #e8e8e8 — neutral-200 */
-    --input: 0 0% 85%;              /* #d9d9d9 — neutral-300 */
-    --ring: 38 92% 50%;             /* matches primary amber */
-
-    /* Semantic colors */
-    --success: 142 71% 45%;         /* #34c759 */
+    /* Semantic Market Signals */
+    --success: 158 76% 36%;           /* Deep readable Emerald */
     --success-foreground: 0 0% 100%;
-    --warning: 32 100% 50%;         /* #ff9500 */
+    --destructive: 351 82% 52%;       /* Crisp Rose-Coral */
+    --destructive-foreground: 0 0% 100%;
+    --warning: 32 95% 48%;
     --warning-foreground: 0 0% 100%;
 
-    /* Chart palette */
-    --chart-1: 38 92% 50%;          /* amber — primary */
-    --chart-2: 142 71% 45%;         /* green — success */
-    --chart-3: 4 100% 59%;          /* red — destructive */
-    --chart-4: 32 100% 50%;         /* orange — warning */
-    --chart-5: 0 0% 55.7%;          /* gray — neutral */
+    /* Hairline Borders & Controls */
+    --border: 220 16% 88.5%;
+    --input: 220 15% 82%;
+    --ring: 38 92% 50%;
+    --specular: 0 0% 100%;
 
-    --radius: 0.5rem;               /* 8px */
+    /* Chart Palette */
+    --chart-1: 38 92% 50%;
+    --chart-2: 158 76% 36%;
+    --chart-3: 351 82% 52%;
+    --chart-4: 32 95% 48%;
+    --chart-5: 218 14% 52%;
+
+    --radius: 0.625rem;               /* 10px */
   }
 
+  /* Obsidian Terminal — Default Dark-First Cockpit */
   .dark {
-    /* Background & Surface — softer than pure black */
-    --background: 0 0% 4%;          /* #0a0a0a */
-    --foreground: 0 0% 96.1%;       /* #f5f5f5 */
+    --background: 222 30% 4.5%;       /* #080a0f — deep obsidian canvas */
+    --surface-1: 222 26% 7.2%;        /* #0d1119 — sidebar, top bar, recessed panes */
+    --foreground: 210 25% 96%;        /* #f2f5f9 — soft luminous ink */
 
-    /* Card — elevated surface */
-    --card: 0 0% 10%;               /* #1a1a1a */
-    --card-foreground: 0 0% 96.1%;
-    --popover: 0 0% 10%;
-    --popover-foreground: 0 0% 96.1%;
+    --card: 222 24% 9.5%;             /* #121722 — elevated obsidian card */
+    --card-foreground: 210 25% 96%;
+    --popover: 222 24% 11.5%;         /* #161c2a — floating menus & dialogs */
+    --popover-foreground: 210 25% 96%;
 
-    /* Primary — amber, lifted for dark contrast */
+    /* Primary — Luminous Amber Gold */
     --primary: 38 92% 55%;
-    --primary-foreground: 26 80% 8%;
+    --primary-foreground: 26 85% 8%;
 
-    /* Secondary */
-    --secondary: 0 0% 15%;          /* #262626 */
-    --secondary-foreground: 0 0% 96.1%;
+    --secondary: 222 20% 14%;         /* #1c2230 — segmented tracks & chips */
+    --secondary-foreground: 210 22% 94%;
 
-    /* Muted */
-    --muted: 0 0% 15%;
-    --muted-foreground: 0 0% 65%;   /* #a6a6a6 */
+    --muted: 222 18% 12.5%;
+    --muted-foreground: 215 16% 58%;  /* #8492a6 */
 
-    /* Accent */
-    --accent: 0 0% 15%;
-    --accent-foreground: 0 0% 96.1%;
+    --accent: 222 20% 15.5%;          /* #1f2636 — hover & lift */
+    --accent-foreground: 210 25% 96%;
 
-    /* Destructive */
-    --destructive: 4 100% 59%;
+    /* Semantic Market Signals — Luminous on Obsidian */
+    --success: 158 72% 48%;           /* #22d395 — Electric Emerald */
+    --success-foreground: 160 80% 6%;
+    --destructive: 351 89% 62%;       /* #f44e6a — Crisp Coral */
     --destructive-foreground: 0 0% 100%;
+    --warning: 32 95% 56%;            /* #fb9b24 — Warm Amber-Orange */
+    --warning-foreground: 26 85% 8%;
 
-    /* Borders — more visible on dark */
-    --border: 0 0% 23%;             /* #3a3a3a */
-    --input: 0 0% 23%;
+    /* Hairline Structural Borders */
+    --border: 220 18% 15.5%;          /* #202736 */
+    --input: 220 18% 20%;             /* #2a3244 */
     --ring: 38 92% 55%;
+    --specular: 210 40% 98%;
 
-    /* Semantic */
-    --success: 142 71% 45%;
-    --success-foreground: 0 0% 100%;
-    --warning: 32 100% 50%;
-    --warning-foreground: 0 0% 100%;
-
-    /* Chart — brighter on dark */
+    /* Chart Palette */
     --chart-1: 38 92% 55%;
-    --chart-2: 142 71% 50%;
-    --chart-3: 4 100% 64%;
-    --chart-4: 32 100% 55%;
-    --chart-5: 0 0% 60%;
+    --chart-2: 158 72% 50%;
+    --chart-3: 351 89% 64%;
+    --chart-4: 32 95% 56%;
+    --chart-5: 215 16% 58%;
   }
 }
 
@@ -110,11 +102,65 @@
   * {
     @apply border-border;
   }
+
   body {
     @apply bg-background text-foreground;
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "San Francisco", "Helvetica Neue", sans-serif;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Sleek terminal scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.45);
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .surface-card {
+    background-color: hsl(var(--card));
+    border: 1px solid hsl(var(--border) / 0.85);
+    box-shadow:
+      inset 0 1px 0 0 hsl(var(--specular) / 0.055),
+      0 1px 2px 0 rgba(0, 0, 0, 0.14);
+  }
+
+  .glass-bar {
+    background-color: hsl(var(--surface-1) / 0.82);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+
+  .obsidian-grid-bg {
+    background-image: radial-gradient(
+      circle at 15% 0%,
+      hsl(var(--primary) / 0.055) 0%,
+      transparent 42%
+    );
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
   }
 }

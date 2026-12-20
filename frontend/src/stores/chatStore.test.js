@@ -937,3 +937,21 @@ describe('chatStore turn errors are always visible (C190)', () => {
     expect(msg.action).toBe('settings');
   });
 });
+
+describe('chatStore verifier_retry clears unverified draft', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k]);
+    vi.resetModules();
+  });
+
+  it('clears draft tokens before repaired tokens stream in', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    const apply = useChatStore.getState()._applyStreamEvent;
+    apply({ type: 'token', content: 'AAPL is $200.00.' });
+    apply({ type: 'verifier_retry', checks_failed: ['provenance'] });
+    apply({ type: 'token', content: 'AAPL trades at $187.25.' });
+    apply({ type: 'done', content: 'AAPL trades at $187.25.' });
+    const msg = useChatStore.getState().messages.at(-1);
+    expect(msg.content).toBe('AAPL trades at $187.25.');
+  });
+});

@@ -141,9 +141,9 @@ export default function ViewsLayout() {
   return (
     <div className="flex h-full">
       {/* Left nav rail */}
-      <aside className="flex w-52 shrink-0 flex-col border-r border-border/70 bg-background">
-        <div className="px-4 pt-4 pb-2">
-          <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+      <aside className="flex w-56 shrink-0 flex-col border-r border-border/80 bg-surface/60">
+        <div className="px-4 pt-4 pb-2.5 border-b border-border/60">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
             Views
           </span>
         </div>
@@ -159,7 +159,7 @@ export default function ViewsLayout() {
             role="tablist"
             aria-label="Views"
             aria-orientation="vertical"
-            className="flex-1 space-y-0.5 overflow-y-auto px-2 py-1"
+            className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2"
           >
             {sorted.map((v, idx) => (
               <ViewNavItem

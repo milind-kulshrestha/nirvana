@@ -1,5 +1,3 @@
-// The one canonical "selected/active" treatment across the app (#112).
-// Tint + accent text, no border. Radius and font-weight come from each
-// component's own shape — keep them out of this token so a pill stays a pill
-// and a tab stays a tab. Apply alongside the component's base classes.
-export const selectedClasses = 'bg-primary/10 text-primary';
+// The canonical "selected/active" treatment across Nirvana (Obsidian Terminal).
+// Subtle amber tint + amber ink + crisp inset hairline ring (no outer border).
+export const selectedClasses = 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/25';

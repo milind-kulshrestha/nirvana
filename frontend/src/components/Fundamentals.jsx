@@ -27,9 +27,13 @@ function formatEmployees(value) {
 
 function MetricCard({ label, value }) {
   return (
-    <div className="bg-muted/50 rounded-lg px-3 py-2.5">
-      <div className="text-xs text-muted-foreground mb-0.5">{label}</div>
-      <div className="text-sm font-mono text-foreground font-medium">{value}</div>
+    <div className="rounded-xl bg-surface/75 border border-border/75 px-3.5 py-2.5 transition-colors hover:border-border">
+      <div className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted-foreground mb-1">
+        {label}
+      </div>
+      <div className="text-[13.5px] font-mono tabular-nums text-foreground font-semibold">
+        {value}
+      </div>
     </div>
   );
 }
@@ -37,40 +41,42 @@ function MetricCard({ label, value }) {
 export default function Fundamentals({ data }) {
   if (!data) {
     return (
-      <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
+      <div className="flex items-center justify-center py-12 text-xs text-muted-foreground">
         No fundamentals data available
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      {/* Company header */}
-      <div className="bg-card rounded-lg p-4">
+    <div className="space-y-3.5">
+      {/* Company profile */}
+      <div className="rounded-xl bg-surface/65 border border-border/75 p-4">
         {data.description && (
-          <p className="text-sm text-muted-foreground leading-relaxed line-clamp-3 mb-3">
+          <p className="text-[13px] text-muted-foreground leading-relaxed line-clamp-3 mb-3">
             {data.description}
           </p>
         )}
-        <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
+        <div className="flex items-center gap-2 text-[11px] text-muted-foreground flex-wrap">
           {data.sector && (
-            <span className="bg-muted/50 rounded px-2 py-0.5 font-medium">{data.sector}</span>
+            <span className="bg-secondary/90 border border-border/70 text-foreground rounded-md px-2 py-0.5 font-medium">
+              {data.sector}
+            </span>
           )}
           {data.industry && (
-            <span className="bg-muted/50 rounded px-2 py-0.5">{data.industry}</span>
+            <span className="bg-secondary/70 border border-border/60 rounded-md px-2 py-0.5">
+              {data.industry}
+            </span>
           )}
           {data.employees && (
-            <span>{formatEmployees(data.employees)} employees</span>
+            <span className="font-mono tabular-nums">{formatEmployees(data.employees)} employees</span>
           )}
-          {data.ceo && (
-            <span>CEO: {data.ceo}</span>
-          )}
+          {data.ceo && <span>CEO: {data.ceo}</span>}
           {data.website && (
             <a
               href={data.website}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-primary hover:underline"
+              className="text-primary hover:underline font-medium"
             >
               {data.website.replace(/^https?:\/\/(www\.)?/, '')}
             </a>
@@ -79,12 +85,12 @@ export default function Fundamentals({ data }) {
       </div>
 
       {/* Metrics grid */}
-      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
         <MetricCard label="Market Cap" value={formatLargeNumber(data.market_cap)} />
         <MetricCard label="Enterprise Value" value={formatLargeNumber(data.enterprise_value)} />
         <MetricCard label="P/E Ratio" value={formatRatio(data.pe_ratio)} />
-        <MetricCard label="EV/EBITDA" value={formatRatio(data.ev_to_ebitda)} />
-        <MetricCard label="EV/Sales" value={formatRatio(data.ev_to_sales)} />
+        <MetricCard label="EV / EBITDA" value={formatRatio(data.ev_to_ebitda)} />
+        <MetricCard label="EV / Sales" value={formatRatio(data.ev_to_sales)} />
         <MetricCard label="ROE" value={formatPercent(data.roe)} />
         <MetricCard label="ROA" value={formatPercent(data.roa)} />
         <MetricCard label="ROIC" value={formatPercent(data.roic)} />

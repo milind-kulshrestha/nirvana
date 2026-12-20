@@ -214,11 +214,12 @@ export default function WorkflowsDashboard() {
   );
 
   return (
-    <div className="flex flex-col h-screen bg-background">
+    <div className="flex flex-col min-h-full">
       <div className="flex-1 overflow-auto">
-        <div className="max-w-7xl mx-auto px-6 py-6">
+        <div className="max-w-[1600px] mx-auto px-5 py-5 space-y-6">
           <PageHeader
             title="Workflows"
+            subtitle="Scheduled agentic views and background data pipelines"
             actions={
               <>
                 <Button
@@ -226,12 +227,13 @@ export default function WorkflowsDashboard() {
                   size="sm"
                   onClick={() => { fetchWorkflows(); fetchSystemJobs(); }}
                   disabled={loading}
+                  className="h-8 bg-card border-border/85 hover:bg-accent"
                 >
-                  <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-primary' : ''}`} strokeWidth={1.75} />
                   Refresh
                 </Button>
-                <Button size="sm" onClick={() => setCreating(true)}>
-                  <Plus className="h-4 w-4" strokeWidth={1.75} />
+                <Button size="sm" onClick={() => setCreating(true)} className="h-8">
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
                   New workflow
                 </Button>
               </>
@@ -239,10 +241,12 @@ export default function WorkflowsDashboard() {
           />
 
           {rows.length === 0 && !loading && (
-            <div className="text-center text-muted-foreground py-16">
-              <CalendarClock className="h-8 w-8 mx-auto mb-3 opacity-40" strokeWidth={1.5} />
-              <p className="text-sm">No scheduled workflows yet.</p>
-              <p className="text-sm mt-1">
+            <div className="surface-card rounded-2xl text-center text-muted-foreground py-16 px-6 max-w-lg mx-auto">
+              <div className="h-12 w-12 rounded-2xl bg-primary/15 ring-1 ring-inset ring-primary/30 flex items-center justify-center mx-auto mb-4">
+                <CalendarClock className="h-5 w-5 text-primary" strokeWidth={1.75} />
+              </div>
+              <p className="text-sm font-semibold text-foreground">No scheduled workflows yet.</p>
+              <p className="text-xs mt-1.5 leading-relaxed">
                 Ask the agent in chat — e.g. “every Monday 6am, refresh my semis view” — and it
                 writes the workflow for you.
               </p>
@@ -250,51 +254,49 @@ export default function WorkflowsDashboard() {
           )}
 
           {rows.length > 0 && (
-            <div className="mb-8">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+            <div>
+              <h2 className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground mb-2.5">
                 View Workflows
               </h2>
-            <div className="overflow-hidden rounded-lg border border-border">
-              <table className="w-full text-sm">
+            <div className="surface-card rounded-xl overflow-hidden">
+              <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Name</th>
-                    <th className="px-4 py-2 font-medium">Target</th>
-                    <th className="px-4 py-2 font-medium">Schedule</th>
-                    <th className="px-4 py-2 font-medium">Last run</th>
-                    <th className="px-4 py-2 font-medium">Next run</th>
-                    <th className="px-4 py-2 font-medium">Status</th>
-                    <th className="px-4 py-2 font-medium text-right">Actions</th>
+                  <tr className="border-b border-border/80 bg-surface/50 text-left text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                    <th className="px-4 py-2.5 font-semibold">Name</th>
+                    <th className="px-4 py-2.5 font-semibold">Target</th>
+                    <th className="px-4 py-2.5 font-semibold">Schedule</th>
+                    <th className="px-4 py-2.5 font-semibold">Last run</th>
+                    <th className="px-4 py-2.5 font-semibold">Next run</th>
+                    <th className="px-4 py-2.5 font-semibold">Status</th>
+                    <th className="px-4 py-2.5 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-border/45">
                   {rows.map((v) => {
                     const wf = v.workflow || {};
                     const run = runs[v.slug];
                     const runInfo = run && RUN_STATUS[run.status];
-                    // Live run started this session wins; else the persisted
-                    // last_run stamp (survives restarts / scheduled runs).
                     const lastRunAt = run?.lastRunAt || v.last_run?.completed_at;
                     return (
-                      <tr key={v.slug} className="border-b border-border last:border-0">
-                        <td className="px-4 py-3 font-medium text-foreground">{v.name || v.title}</td>
+                      <tr key={v.slug} className="hover:bg-accent/55 transition-colors">
+                        <td className="px-4 py-3 text-[13px] font-semibold text-foreground">{v.name || v.title}</td>
                         <td className="px-4 py-3">
-                          <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                          <span className="inline-flex items-center rounded-md bg-primary/15 ring-1 ring-inset ring-primary/25 px-2 py-0.5 text-[10.5px] font-mono font-semibold text-primary">
                             {TARGET_LABEL.view}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-muted-foreground">
                           {humanizeSchedule(wf.schedule) || 'manual'}
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                        <td className="px-4 py-3 font-mono tabular-nums text-[11px] text-muted-foreground">
                           {lastRunAt ? new Date(lastRunAt).toLocaleString() : '—'}
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                        <td className="px-4 py-3 font-mono tabular-nums text-[11px] text-muted-foreground">
                           {nextScheduleRun(wf.schedule)?.toLocaleString() ?? '—'}
                         </td>
                         <td className="px-4 py-3">
                           {runInfo ? (
-                            <span className={`text-xs font-medium ${runInfo.cls}`}>
+                            <span className={`text-xs font-mono font-semibold ${runInfo.cls}`}>
                               {runInfo.label}
                             </span>
                           ) : (
@@ -307,14 +309,16 @@ export default function WorkflowsDashboard() {
                             size="sm"
                             onClick={() => runNow(v.slug)}
                             disabled={run?.status === 'started'}
+                            className="h-7 text-xs"
                           >
-                            <Play className="h-4 w-4" strokeWidth={1.75} />
+                            <Play className="h-3.5 w-3.5 text-primary" strokeWidth={1.75} />
                             Run now
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
                             onClick={() => navigate(`/workflows/${v.slug}`)}
+                            className="h-7 text-xs"
                           >
                             Edit
                           </Button>
@@ -322,9 +326,9 @@ export default function WorkflowsDashboard() {
                             variant="ghost"
                             size="sm"
                             onClick={() => setDeleteTarget(v.slug)}
-                            className="text-muted-foreground hover:text-destructive"
+                            className="h-7 text-muted-foreground hover:text-destructive"
                           >
-                            <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                           </Button>
                         </td>
                       </tr>
@@ -338,39 +342,39 @@ export default function WorkflowsDashboard() {
 
           {systemJobs.length > 0 && (
             <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+              <h2 className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground mb-2.5">
                 System Jobs
               </h2>
-              <div className="overflow-hidden rounded-lg border border-border">
-                <table className="w-full text-sm">
+              <div className="surface-card rounded-xl overflow-hidden">
+                <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                      <th className="px-4 py-2 font-medium">Name</th>
-                      <th className="px-4 py-2 font-medium">Type</th>
-                      <th className="px-4 py-2 font-medium">Schedule</th>
-                      <th className="px-4 py-2 font-medium">Next run</th>
-                      <th className="px-4 py-2 font-medium text-right">Actions</th>
+                    <tr className="border-b border-border/80 bg-surface/50 text-left text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                      <th className="px-4 py-2.5 font-semibold">Name</th>
+                      <th className="px-4 py-2.5 font-semibold">Type</th>
+                      <th className="px-4 py-2.5 font-semibold">Schedule</th>
+                      <th className="px-4 py-2.5 font-semibold">Next run</th>
+                      <th className="px-4 py-2.5 font-semibold text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-border/45">
                     {systemJobs.map((job) => {
                       const badge = JOB_TYPE_BADGE[job.type] || JOB_TYPE_BADGE.non_agentic;
                       const schedule =
                         humanizeCronTrigger(job.cron_fields) || (
-                          <code className="text-xs">{job.trigger}</code>
+                          <code className="text-xs font-mono">{job.trigger}</code>
                         );
                       return (
-                        <tr key={job.id} className="border-b border-border last:border-0">
-                          <td className="px-4 py-3 font-medium text-foreground">{job.name}</td>
+                        <tr key={job.id} className="hover:bg-accent/55 transition-colors">
+                          <td className="px-4 py-3 text-[13px] font-semibold text-foreground">{job.name}</td>
                           <td className="px-4 py-3">
                             <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${badge.cls}`}
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10.5px] font-mono font-semibold ${badge.cls}`}
                             >
                               {badge.label}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-muted-foreground">{schedule}</td>
-                          <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                          <td className="px-4 py-3 font-mono tabular-nums text-[11px] text-muted-foreground">
                             {job.next_run_time
                               ? new Date(job.next_run_time).toLocaleString()
                               : '—'}
@@ -382,8 +386,9 @@ export default function WorkflowsDashboard() {
                                 size="sm"
                                 onClick={runBriefingNow}
                                 disabled={runningBriefing}
+                                className="h-7 text-xs"
                               >
-                                <Play className="h-4 w-4" strokeWidth={1.75} />
+                                <Play className="h-3.5 w-3.5 text-primary" strokeWidth={1.75} />
                                 Run now
                               </Button>
                             )}
@@ -391,9 +396,9 @@ export default function WorkflowsDashboard() {
                               variant="ghost"
                               size="sm"
                               onClick={() => setDeleteJobTarget(job.id)}
-                              className="text-muted-foreground hover:text-destructive"
+                              className="h-7 text-muted-foreground hover:text-destructive"
                             >
-                              <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                             </Button>
                           </td>
                         </tr>

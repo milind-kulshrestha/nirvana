@@ -1,99 +1,401 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import useChatStore from '../../stores/chatStore';
-import { Bot, TrendingUp, Search, PieChart, Clock, ArrowRight, Command } from 'lucide-react';
+import useInboxStore from '../../stores/inboxStore';
+import {
+  Sparkles,
+  TrendingUp,
+  Search,
+  PieChart,
+  Clock,
+  ArrowRight,
+  Radar,
+  Bell,
+  FileText,
+  CalendarDays,
+  Check,
+  X,
+  Bot,
+  ShieldAlert,
+  Activity,
+} from 'lucide-react';
 
 const QUICK_PROMPTS = [
-  { label: 'Scan my watchlist for opportunities', icon: TrendingUp, desc: 'Find movers and setups' },
-  { label: 'Summarize ETF trends today', icon: PieChart, desc: 'Sector rotation check' },
-  { label: 'Deep-dive AAPL valuation', icon: Search, desc: 'Fundamental analysis' },
+  {
+    label: 'Scan my watchlist for opportunities',
+    icon: TrendingUp,
+    tag: 'Watchlists',
+    desc: 'Surface momentum breakouts, MA200 setups, and outliers',
+  },
+  {
+    label: 'Review my portfolio risks and catalysts',
+    icon: PieChart,
+    tag: 'Portfolio',
+    desc: 'Check concentration, live P&L, and upcoming earnings',
+  },
+  {
+    label: 'Deep-dive AAPL valuation',
+    icon: Search,
+    tag: 'Fundamentals',
+    desc: 'Multiples, cash flow, margins, insider trades, and earnings',
+  },
+  {
+    label: 'Brief me on market regime and risks',
+    icon: Radar,
+    tag: 'Market Radar',
+    desc: 'VIX, yields, converging signals, and holdings headlines',
+  },
 ];
 
+const KIND_META = {
+  alert_investigation: {
+    label: 'Investigation',
+    cls: 'bg-primary/15 text-primary ring-1 ring-inset ring-primary/30',
+  },
+  alert_triggered: {
+    label: 'Alert',
+    cls: 'bg-warning/15 text-warning ring-1 ring-inset ring-warning/30',
+  },
+  briefing_ready: {
+    label: 'Briefing',
+    cls: 'bg-success/15 text-success ring-1 ring-inset ring-success/30',
+  },
+  workflow_completed: {
+    label: 'Report',
+    cls: 'bg-secondary text-foreground/85',
+  },
+  outcome_review: {
+    label: 'Outcomes',
+    cls: 'bg-primary/12 text-primary',
+  },
+};
+
 export default function WelcomeState() {
+  const navigate = useNavigate();
   const { sendMessage, conversations, loadConversations, selectConversation } = useChatStore();
-  const [recentLoaded, setRecentLoaded] = useState(false);
+  const pulse = useInboxStore((s) => s.pulse);
+  const fetchPulse = useInboxStore((s) => s.fetchPulse);
+  const markStatus = useInboxStore((s) => s.markStatus);
+  const markAllRead = useInboxStore((s) => s.markAllRead);
 
   useEffect(() => {
-    if (!recentLoaded) {
-      loadConversations();
-      setRecentLoaded(true);
-    }
-  }, [recentLoaded, loadConversations]);
+    loadConversations();
+    fetchPulse();
+  }, [loadConversations, fetchPulse]);
 
   const recentConvs = conversations.slice(0, 3);
   const hasRecent = recentConvs.length > 0;
+  const inbox = pulse?.inbox || [];
+  const upcomingEvents = pulse?.upcoming_events || [];
+  const unreadCount = pulse?.unread_count || 0;
+  const pendingCount = pulse?.pending_actions_count || 0;
+  const armedCount = pulse?.armed_alerts_count || 0;
+  const briefing = pulse?.latest_briefing;
+  const regime = pulse?.regime;
+
+  const handleOpenInboxItem = (item) => {
+    if (item.status === 'unread') markStatus(item.id, 'read');
+    if (item.conversation_id) {
+      selectConversation(item.conversation_id);
+      return;
+    }
+    if (item.view_slug) {
+      navigate(`/views/${item.view_slug}`);
+      return;
+    }
+    if (item.symbol) {
+      sendMessage(`Investigate ${item.symbol}: ${item.summary || item.title}`);
+    }
+  };
 
   return (
-    <div className="flex-1 flex items-center justify-center px-6">
-      <div className="w-full max-w-xl">
+    <div className="flex-1 flex items-start justify-center px-6 py-7 overflow-y-auto">
+      <div className="w-full max-w-3xl space-y-6">
         {/* Hero */}
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-primary/10 mb-5">
-            <Bot className="h-8 w-8 text-primary" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-primary/15 ring-1 ring-inset ring-primary/30 shadow-[0_0_24px_-6px_hsl(var(--primary)/0.45)] shrink-0">
+              <Sparkles className="h-5 w-5 text-primary" />
+            </div>
+            <div>
+              <h2 className="text-xl sm:text-[22px] font-bold tracking-[-0.025em] text-foreground">
+                Companion Desk
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Autonomous monitoring, scheduled reports, and live portfolio intelligence — press{' '}
+                <kbd className="font-mono text-[10px] bg-card px-1.5 py-0.5 rounded border border-border/80 mx-0.5 text-foreground">
+                  ⌘K
+                </kbd>{' '}
+                to jump anywhere.
+              </p>
+            </div>
           </div>
-          <h2 className="text-2xl font-bold tracking-tight text-foreground mb-2">
-            Your AI Research Analyst
-          </h2>
-          <p className="text-sm text-muted-foreground leading-relaxed max-w-md mx-auto">
-            Ask about your stocks, scan watchlists, analyze ETFs, or dive deep into any company.
-            Press <kbd className="text-[10px] bg-muted px-1.5 py-0.5 rounded border border-border mx-0.5">⌘K</kbd> anytime for quick actions.
-          </p>
+
+          {/* Live Telemetry Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {briefing && (
+              <button
+                type="button"
+                onClick={() => navigate(`/views/${briefing.view_slug || 'daily-briefing'}`)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-card border border-border/80 hover:border-primary/40 text-xs transition-colors"
+              >
+                <FileText className="h-3.5 w-3.5 text-success" />
+                <span className="font-medium text-foreground">Briefing</span>
+                <span className="font-mono text-[10.5px] text-muted-foreground">
+                  {briefing.run_date}
+                </span>
+              </button>
+            )}
+            {regime && (
+              <button
+                type="button"
+                onClick={() => navigate('/radar')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-card border border-border/80 hover:border-primary/40 text-xs transition-colors"
+              >
+                <Activity className="h-3.5 w-3.5 text-primary" />
+                <span className="capitalize font-medium text-foreground">{regime.regime}</span>
+                {regime.score != null && (
+                  <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                    {regime.score}/100
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/alerts')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-card border border-border/80 hover:border-primary/40 text-xs transition-colors"
+            >
+              <Bell className="h-3.5 w-3.5 text-primary" />
+              <span className="font-mono tabular-nums text-foreground font-semibold">{armedCount}</span>
+              <span className="text-muted-foreground">armed</span>
+            </button>
+            {pendingCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-warning/15 border border-warning/30 text-warning text-xs font-medium">
+                <ShieldAlert className="h-3.5 w-3.5" />
+                <span className="font-mono tabular-nums font-semibold">{pendingCount}</span>
+                <span>pending approval</span>
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-6">
-          {/* Quick Prompts */}
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60 mb-2 px-1">
-              Quick Start
+        {/* Companion Inbox (Proactive Outputs) */}
+        {inbox.length > 0 && (
+          <section data-testid="companion-inbox" className="surface-card rounded-xl overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-border/70 bg-surface-1/60 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bot className="h-3.5 w-3.5 text-primary" />
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-foreground">
+                  Companion Inbox
+                </span>
+                {unreadCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground font-mono text-[10px] font-bold tabular-nums">
+                    {unreadCount} new
+                  </span>
+                )}
+              </div>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllRead}
+                  className="text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Mark all read
+                </button>
+              )}
             </div>
-            <div className="space-y-1.5">
-              {QUICK_PROMPTS.map((prompt) => {
-                const Icon = prompt.icon;
+            <div className="divide-y divide-border/50">
+              {inbox.map((item) => {
+                const badge = KIND_META[item.kind] || KIND_META.workflow_completed;
+                const isUnread = item.status === 'unread';
                 return (
-                  <button
-                    key={prompt.label}
-                    onClick={() => sendMessage(prompt.label)}
-                    className="flex items-center gap-3 w-full text-left px-4 py-3 rounded-xl bg-muted/40 hover:bg-muted border border-transparent hover:border-border text-foreground transition-all duration-fast group"
+                  <div
+                    key={item.id}
+                    className={`px-4 py-3 flex items-start justify-between gap-3 transition-colors ${
+                      isUnread ? 'bg-primary/[0.04]' : 'hover:bg-accent/40'
+                    }`}
                   >
-                    <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0 group-hover:bg-primary/15 transition-colors">
-                      <Icon className="h-4 w-4 text-primary" />
+                    <button
+                      type="button"
+                      onClick={() => handleOpenInboxItem(item)}
+                      className="flex-1 min-w-0 text-left group"
+                    >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {isUnread && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                        )}
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold uppercase tracking-wide ${badge.cls}`}
+                        >
+                          {badge.label}
+                        </span>
+                        {item.symbol && (
+                          <span className="font-mono text-[11px] font-bold text-foreground">
+                            {item.symbol}
+                          </span>
+                        )}
+                        <span className="text-[12.5px] font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                          {item.title}
+                        </span>
+                        <span className="text-[10.5px] font-mono tabular-nums text-muted-foreground ml-auto">
+                          {formatRelativeTime(item.created_at)}
+                        </span>
+                      </div>
+                      {item.summary && (
+                        <p className="text-xs text-muted-foreground mt-1 line-clamp-2 leading-relaxed">
+                          {item.summary}
+                        </p>
+                      )}
+                    </button>
+                    <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                      {item.kind === 'alert_triggered' && !item.conversation_id && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markStatus(item.id, 'read');
+                            sendMessage(`Investigate why ${item.symbol} triggered: ${item.summary || item.title}`);
+                          }}
+                          className="px-2 py-1 rounded-md bg-primary/15 text-primary hover:bg-primary/25 text-[11px] font-medium transition-colors"
+                        >
+                          Investigate
+                        </button>
+                      )}
+                      {isUnread && (
+                        <button
+                          type="button"
+                          onClick={() => markStatus(item.id, 'read')}
+                          title="Mark read"
+                          className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => markStatus(item.id, 'dismissed')}
+                        title="Dismiss"
+                        className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium">{prompt.label}</div>
-                      <div className="text-[11px] text-muted-foreground">{prompt.desc}</div>
-                    </div>
-                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/30 group-hover:text-muted-foreground transition-colors shrink-0" />
-                  </button>
+                  </div>
                 );
               })}
             </div>
-          </div>
+          </section>
+        )}
 
-          {/* Recent Analyses */}
-          {hasRecent && (
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60 mb-2 px-1">
-                Recent
-              </div>
-              <div className="space-y-1">
-                {recentConvs.map((conv) => (
-                  <button
-                    key={conv.id}
-                    onClick={() => selectConversation(conv.id)}
-                    className="flex items-center gap-3 w-full text-left px-4 py-2.5 rounded-xl hover:bg-muted/50 text-foreground transition-colors duration-fast group"
-                  >
-                    <Clock className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
-                    <span className="flex-1 text-sm truncate">
-                      {conv.title || 'Untitled analysis'}
-                    </span>
-                    <span className="text-[10px] text-muted-foreground/40 shrink-0">
-                      {formatRelativeTime(conv.updated_at || conv.created_at)}
-                    </span>
-                  </button>
-                ))}
-              </div>
+        {/* Upcoming 7-Day Catalysts */}
+        {upcomingEvents.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between mb-2 px-1">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground/75 flex items-center gap-1.5">
+                <CalendarDays className="h-3 w-3 text-primary" />
+                Upcoming Catalysts (7d)
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate('/calendar')}
+                className="text-[11px] text-muted-foreground hover:text-primary transition-colors"
+              >
+                Full calendar →
+              </button>
             </div>
-          )}
+            <div className="flex flex-wrap gap-2">
+              {upcomingEvents.map((ev) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() =>
+                    sendMessage(
+                      ev.ticker
+                        ? `Prepare a concise ${ev.event_type} preview for ${ev.ticker} ahead of ${ev.event_date}.`
+                        : `What should I watch for ${ev.title} on ${ev.event_date} given my portfolio?`,
+                    )
+                  }
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg surface-card hover:border-primary/40 hover:bg-accent/50 text-xs transition-all"
+                >
+                  <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                    {ev.event_date.slice(5)}
+                  </span>
+                  {ev.ticker && (
+                    <span className="font-mono font-bold text-primary">{ev.ticker}</span>
+                  )}
+                  <span className="text-foreground truncate max-w-[180px]">{ev.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Quick Start Grid */}
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground/75 mb-2.5 px-1">
+            Quick Launch
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {QUICK_PROMPTS.map((prompt) => {
+              const Icon = prompt.icon;
+              return (
+                <button
+                  key={prompt.label}
+                  type="button"
+                  onClick={() => sendMessage(prompt.label)}
+                  className="surface-card rounded-xl p-3.5 text-left hover:border-primary/40 hover:bg-accent/50 transition-all duration-fast group flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-primary/15 ring-1 ring-inset ring-primary/25 flex items-center justify-center shrink-0">
+                        <Icon className="h-3.5 w-3.5 text-primary" />
+                      </div>
+                      <span className="text-[10px] font-mono uppercase tracking-[0.07em] text-muted-foreground">
+                        {prompt.tag}
+                      </span>
+                    </div>
+                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0" />
+                  </div>
+                  <div>
+                    <div className="text-[13px] font-semibold text-foreground leading-snug">
+                      {prompt.label}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                      {prompt.desc}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
+
+        {/* Recent Threads */}
+        {hasRecent && (
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground/75 mb-2 px-1">
+              Recent Threads
+            </div>
+            <div className="surface-card rounded-xl divide-y divide-border/50 overflow-hidden">
+              {recentConvs.map((conv) => (
+                <button
+                  key={conv.id}
+                  type="button"
+                  onClick={() => selectConversation(conv.id)}
+                  className="flex items-center gap-3 w-full text-left px-4 py-2.5 hover:bg-accent/60 text-foreground transition-colors duration-fast group"
+                >
+                  <Clock className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-primary transition-colors shrink-0" />
+                  <span className="flex-1 text-[13px] font-medium truncate">
+                    {conv.title || 'Untitled analysis'}
+                  </span>
+                  <span className="text-[10.5px] font-mono tabular-nums text-muted-foreground shrink-0">
+                    {formatRelativeTime(conv.updated_at || conv.created_at)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import useAIContextStore from '../../stores/aiContextStore';
 import { API_BASE } from '../../config';
-import { Plus, BarChart3, PieChart, X } from 'lucide-react';
+import { Plus, BarChart3, Briefcase, X } from 'lucide-react';
 
 export default function ContextChipPicker() {
   const [open, setOpen] = useState(false);
@@ -101,29 +101,29 @@ export default function ContextChipPicker() {
                 })
               )}
 
-              {/* ETF placeholder */}
+              {/* Portfolio context */}
               <div className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60">
-                ETF Slices
+                Portfolio
               </div>
               <button
                 onClick={() => {
                   attachContext({
-                    id: 'etf-portfolio',
-                    type: 'etf',
-                    label: 'ETF Portfolio',
-                    data: { source: 'etf-snapshot' },
+                    id: 'portfolio-holdings',
+                    type: 'portfolio',
+                    label: 'My Portfolio',
+                    data: { source: 'portfolio-positions' },
                   });
                 }}
-                disabled={isAttached('etf-portfolio')}
+                disabled={isAttached('portfolio-holdings')}
                 className={`flex items-center gap-2 w-full px-3 py-2 text-xs text-left transition-colors duration-fast ${
-                  isAttached('etf-portfolio')
+                  isAttached('portfolio-holdings')
                     ? 'text-muted-foreground/50 cursor-default'
                     : 'text-foreground hover:bg-muted'
                 }`}
               >
-                <PieChart className="h-3.5 w-3.5 text-success/60 shrink-0" />
-                <span className="flex-1">Full ETF Portfolio</span>
-                {isAttached('etf-portfolio') && <span className="text-[10px] text-muted-foreground/40">Added</span>}
+                <Briefcase className="h-3.5 w-3.5 text-success/60 shrink-0" />
+                <span className="flex-1">All Portfolio Holdings</span>
+                {isAttached('portfolio-holdings') && <span className="text-[10px] text-muted-foreground/40">Added</span>}
               </button>
             </div>
           </div>

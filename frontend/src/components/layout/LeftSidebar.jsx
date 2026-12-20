@@ -439,6 +439,13 @@ function UserPopover({ collapsed }) {
           ${collapsed ? 'left-full ml-2 bottom-0 w-44' : 'left-2 right-2'}
         `}>
           <button
+            onClick={() => { setOpen(false); navigate('/logs'); }}
+            className="flex items-center gap-2 px-3 py-2 w-full text-left text-sm text-foreground hover:bg-muted"
+          >
+            <FileText className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+            Agent Logs
+          </button>
+          <button
             onClick={() => { setOpen(false); navigate('/settings'); }}
             className="flex items-center gap-2 px-3 py-2 w-full text-left text-sm text-foreground hover:bg-muted"
           >
@@ -491,14 +498,18 @@ export default function LeftSidebar() {
   const filesSkills = useFilesStore((s) => s.skills);
   const filesInstructions = useFilesStore((s) => s['custom-instructions']);
   const filesMcpServers = useFilesStore((s) => s['mcp-servers']);
+  const filesResearch = useFilesStore((s) => s.research);
+  const filesViews = useFilesStore((s) => s.views);
   const allFiles = useMemo(
     () => ({
       agents: filesAgents,
       skills: filesSkills,
       'custom-instructions': filesInstructions,
       'mcp-servers': filesMcpServers,
+      research: filesResearch,
+      views: filesViews,
     }),
-    [filesAgents, filesSkills, filesInstructions, filesMcpServers],
+    [filesAgents, filesSkills, filesInstructions, filesMcpServers, filesResearch, filesViews],
   );
 
   const pinnedThreadIds = usePinsStore((s) => s.threadIds);
@@ -675,19 +686,24 @@ export default function LeftSidebar() {
   return (
     <aside
       className={`
-        flex flex-col h-full bg-card border-r border-border shrink-0 transition-all duration-normal
+        flex flex-col h-full bg-surface/95 border-r border-border/80 shrink-0 transition-all duration-normal
         ${sidebarCollapsed ? 'w-16' : 'w-64'}
       `}
     >
       {/* Header: logo + collapse */}
-      <div className={`flex items-center h-14 border-b border-border shrink-0 ${sidebarCollapsed ? 'justify-center px-2' : 'px-4'}`}>
+      <div className={`flex items-center h-12 border-b border-border/80 shrink-0 ${sidebarCollapsed ? 'justify-center px-2' : 'px-4'}`}>
         {!sidebarCollapsed && (
-          <span className="flex-1 text-base font-bold tracking-tight text-foreground">
-            Nirvana
-          </span>
+          <div className="flex-1 flex items-center gap-2 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-primary shadow-[0_0_8px_hsl(var(--primary)/0.8)] shrink-0" />
+            <span className="text-[15px] font-bold tracking-[-0.02em] text-foreground truncate">
+              Nirvana
+            </span>
+          </div>
         )}
         {sidebarCollapsed && (
-          <span className="text-base font-bold text-primary">N</span>
+          <span className="h-7 w-7 rounded-lg bg-primary/15 text-primary ring-1 ring-inset ring-primary/30 flex items-center justify-center font-mono text-sm font-bold">
+            N
+          </span>
         )}
         {!sidebarCollapsed && (
           <button

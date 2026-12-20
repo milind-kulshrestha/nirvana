@@ -41,7 +41,7 @@ describe('MutationResult', () => {
 
   it('does not offer undo before the mutation is confirmed', () => {
     const html = render({
-      tool: 'add_etf_symbol',
+      tool: 'watchlist',
       status: 'done',
       mutation_status: 'pending_confirmation',
       output: JSON.stringify({ status: 'pending_confirmation' }),
@@ -79,10 +79,10 @@ describe('MutationResult', () => {
 
   it('requests the destructive agent tool through a new user turn', async () => {
     const { container, root } = await mount({
-      tool: 'remove_etf_symbol',
+      tool: 'watchlist',
       status: 'done',
       mutation_status: 'executed',
-      output: JSON.stringify({ symbol: 'QQQ', status: 'removed' }),
+      output: JSON.stringify({ message: 'Removed QQQ from Tech' }),
     });
 
     const button = [...container.querySelectorAll('button')].find(

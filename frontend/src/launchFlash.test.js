@@ -2,32 +2,26 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 
-// P0 (#111): the app must never show a black frame at launch. The native Tauri
-// window and the pre-JS document must both paint #fafafa (the --background
-// token, hsl(0 0% 98%)) before the webview/React mounts. These guards fail if
-// either anti-flash setup is removed. ponytail: file-content asserts, not a
-// browser — the real 60fps check is manual, this stops silent regressions.
-const APP_BG = '#fafafa';
+// Launch flash prevention: the native Tauri window and pre-JS document both
+// paint the Obsidian Terminal default background (#080a0f) before React mounts.
+const APP_BG = '#080a0f';
 
-// Paths are relative to the frontend root (this file lives in src/).
 const read = (p) => readFileSync(fileURLToPath(new URL('../' + p, import.meta.url)), 'utf8');
 
 describe('launch flash prevention (#111)', () => {
-  it('native Tauri window declares an #fafafa background so it never opens black', () => {
+  it('native Tauri window declares the Obsidian Terminal background so it never flashes', () => {
     const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
     const win = conf.app.windows[0];
     expect(win.backgroundColor).toBe(APP_BG);
   });
 
-  it('index.html inlines the background before the JS bundle loads', () => {
+  it('index.html inlines the Obsidian background before the JS bundle loads', () => {
     const html = read('index.html');
-    // A <style> in <head> painting html/body/#root, so the bg exists pre-JS.
-    expect(html).toMatch(/<style>[^<]*#root[^<]*background:\s*#fafafa/i);
+    expect(html).toMatch(/<style>[^<]*#root[^<]*background:\s*#080a0f/i);
   });
 
-  it('the inline background matches the --background design token', () => {
-    // Guard against the inline value drifting from the token it mirrors.
+  it('the inline background aligns with the dark --background design token', () => {
     const css = read('src/index.css');
-    expect(css).toMatch(/--background:\s*0 0% 98%/); // hsl -> #fafafa
+    expect(css).toMatch(/--background:\s*222 30% 4\.5%/);
   });
 });

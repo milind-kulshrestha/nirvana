@@ -59,9 +59,39 @@ const updateMutationToolCall = (messages, event, updates, linkAction = false) =>
   return messages;
 };
 
+const safeStorage = {
+  getItem: (key) => {
+    try {
+      return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
+        ? localStorage.getItem(key)
+        : null;
+    } catch {
+      return null;
+    }
+  },
+  setItem: (key, value) => {
+    try {
+      if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+        localStorage.setItem(key, value);
+      }
+    } catch {
+      // ignore
+    }
+  },
+  removeItem: (key) => {
+    try {
+      if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // ignore
+    }
+  },
+};
+
 const readJSONArray = (key) => {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = safeStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -72,9 +102,9 @@ const readJSONArray = (key) => {
 
 const writeJSONArray = (key, value) => {
   if (Array.isArray(value) && value.length > 0) {
-    localStorage.setItem(key, JSON.stringify(value));
+    safeStorage.setItem(key, JSON.stringify(value));
   } else {
-    localStorage.removeItem(key);
+    safeStorage.removeItem(key);
   }
 };
 
@@ -149,14 +179,14 @@ const useChatStore = create((set, get) => ({
   pendingActions: [],
   tokenUsage: null,
   error: null,
-  selectedModel: localStorage.getItem('nirvana_selected_model') || 'anthropic/claude-sonnet-4-6',
-  selectedAgent: localStorage.getItem('nirvana_selected_agent') || null,
+  selectedModel: safeStorage.getItem('nirvana_selected_model') || 'anthropic/claude-sonnet-4-6',
+  selectedAgent: safeStorage.getItem('nirvana_selected_agent') || null,
   selectedSkills: readJSONArray('nirvana_selected_skills'),
   selectedInstructions: readJSONArray('nirvana_selected_instructions'),
 
   // Model selection
   setSelectedModel: (model) => {
-    localStorage.setItem('nirvana_selected_model', model);
+    safeStorage.setItem('nirvana_selected_model', model);
     set({ selectedModel: model });
   },
 
@@ -165,8 +195,8 @@ const useChatStore = create((set, get) => ({
   // selectedInstructions with the agent's `default_*` lists (agent-suggests-
   // defaults — see plan §"Live Composition Model"). null clears both.
   setSelectedAgent: (slug, agentRecord = null) => {
-    if (slug) localStorage.setItem('nirvana_selected_agent', slug);
-    else localStorage.removeItem('nirvana_selected_agent');
+    if (slug) safeStorage.setItem('nirvana_selected_agent', slug);
+    else safeStorage.removeItem('nirvana_selected_agent');
 
     const updates = { selectedAgent: slug };
     if (slug && agentRecord) {
@@ -445,6 +475,7 @@ const useChatStore = create((set, get) => ({
       event.type === 'tool_call' ||
       event.type === 'tool_result' ||
       event.type === 'notice' ||
+      event.type === 'verifier_retry' ||
       event.type === 'subagent_step' ||
       event.type === 'incomplete' ||
       event.type === 'malformed' ||
@@ -668,6 +699,19 @@ const useChatStore = create((set, get) => ({
         // activeStream/isStreaming happens in _endStream once the body closes.
         set({ streamingMessageId: null });
         break;
+
+      case 'verifier_retry': {
+        // The harness withheld a draft that failed numeric verification and is
+        // running a 1-shot in-turn repair; clear the draft text so the final
+        // verified answer doesn't duplicate it.
+        const id = get()._ensureStreamingMessage();
+        set((s) => ({
+          messages: s.messages.map((m) =>
+            m.id === id ? { ...m, content: '' } : m
+          ),
+        }));
+        break;
+      }
 
       case 'verifier_disclosure': {
         // Attach disclosure to the last assistant message so canvasStore can

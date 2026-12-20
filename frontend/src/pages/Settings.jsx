@@ -1,12 +1,8 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { Key, Shield, Eye, Sliders, Palette, Info } from 'lucide-react';
+import PageHeader from '../components/PageHeader';
+import { selectedClasses } from '../lib/selectedState';
 
-/**
- * Settings layout — sub-nav on the left, active sub-page in <Outlet />.
- *
- * Nested routes live in App.jsx under `/settings/*`. The root `/settings`
- * redirects to `/settings/api-keys` (see App.jsx index route).
- */
 const SECTIONS = [
   { to: 'api-keys', label: 'API Keys', icon: Key },
   { to: 'permissions', label: 'Permissions', icon: Shield },
@@ -18,33 +14,36 @@ const SECTIONS = [
 
 export default function Settings() {
   return (
-    <div className="min-h-screen bg-background">
-      <div className="max-w-5xl mx-auto px-4 py-8">
-        <h1 className="text-2xl font-semibold tracking-tight mb-6">Settings</h1>
+    <div className="min-h-full">
+      <div className="max-w-5xl mx-auto px-5 py-6">
+        <PageHeader
+          title="Settings"
+          subtitle="Configure providers, permissions, appearance, and workspace defaults"
+        />
 
-        <div className="grid grid-cols-[200px_1fr] gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-[210px_1fr] gap-6">
           {/* Sub-nav */}
-          <nav className="space-y-0.5">
+          <nav className="surface-card rounded-xl p-1.5 space-y-0.5 self-start">
             {SECTIONS.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
                 to={to}
                 className={({ isActive }) => `
-                  flex items-center gap-2 px-3 py-1.5 rounded-md text-sm transition-colors duration-fast
+                  flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-all duration-fast
                   ${isActive
-                    ? 'bg-primary/10 text-primary font-medium'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                    ? `${selectedClasses} font-semibold`
+                    : 'text-muted-foreground hover:text-foreground hover:bg-accent/70'
                   }
                 `}
               >
-                <Icon className="h-4 w-4" strokeWidth={1.75} />
+                <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 {label}
               </NavLink>
             ))}
           </nav>
 
           {/* Active sub-page */}
-          <main>
+          <main className="min-w-0">
             <Outlet />
           </main>
         </div>

@@ -30,28 +30,42 @@ const applyDensity = (density) => {
   document.documentElement.dataset.density = density;
 };
 
-const initialMode = (() => {
-  if (typeof localStorage === 'undefined') return 'system';
-  return localStorage.getItem(THEME_KEY) || 'system';
-})();
+const safeGet = (key, fallback) => {
+  try {
+    if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') {
+      return fallback;
+    }
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+};
 
-const initialDensity = (() => {
-  if (typeof localStorage === 'undefined') return 'comfortable';
-  return localStorage.getItem(DENSITY_KEY) || 'comfortable';
-})();
+const safeSet = (key, value) => {
+  try {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+      localStorage.setItem(key, value);
+    }
+  } catch {
+    /* ignore storage errors in restricted environments */
+  }
+};
+
+const initialMode = safeGet(THEME_KEY, 'dark');
+const initialDensity = safeGet(DENSITY_KEY, 'comfortable');
 
 const useThemeStore = create((set, get) => ({
   mode: initialMode,
   density: initialDensity,
 
   setMode: (mode) => {
-    localStorage.setItem(THEME_KEY, mode);
+    safeSet(THEME_KEY, mode);
     applyTheme(mode);
     set({ mode });
   },
 
   setDensity: (density) => {
-    localStorage.setItem(DENSITY_KEY, density);
+    safeSet(DENSITY_KEY, density);
     applyDensity(density);
     set({ density });
   },

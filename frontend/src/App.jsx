@@ -12,7 +12,6 @@ import Workspace from './pages/Workspace';
 // Lazy — each becomes its own chunk, loaded only when the route is visited
 const AgentHub = lazy(() => import('./pages/AgentHub'));
 const WatchlistsNew = lazy(() => import('./pages/WatchlistsNew'));
-const WatchlistDetail = lazy(() => import('./pages/WatchlistDetail'));
 const Settings = lazy(() => import('./pages/Settings'));
 const ApiKeysPage = lazy(() => import('./components/settings/ApiKeysPage'));
 const PermissionsPage = lazy(() => import('./components/settings/PermissionsPage'));
@@ -20,12 +19,9 @@ const PrivacyPage = lazy(() => import('./components/settings/PrivacyPage'));
 const DefaultsPage = lazy(() => import('./components/settings/DefaultsPage'));
 const AppearancePage = lazy(() => import('./components/settings/AppearancePage'));
 const AboutPage = lazy(() => import('./components/settings/AboutPage'));
-const Discover = lazy(() => import('./pages/Discover'));
-const ETFDashboard = lazy(() => import('./pages/ETFDashboard'));
 const CalendarDashboard = lazy(() => import('./pages/CalendarDashboard'));
 const AlertsDashboard = lazy(() => import('./pages/AlertsDashboard'));
 const MarketRadar = lazy(() => import('./pages/MarketRadar'));
-const PredictionMarkets = lazy(() => import('./pages/PredictionMarkets'));
 const WorkflowsDashboard = lazy(() => import('./pages/WorkflowsDashboard'));
 const WorkflowConfig = lazy(() => import('./pages/WorkflowConfig'));
 const Portfolio = lazy(() => import('./pages/Portfolio'));
@@ -122,13 +118,9 @@ function App() {
         >
           <Route index element={<AgentHub />} />
           <Route path="watchlists" element={<WatchlistsNew />} />
-          <Route path="watchlists/:id" element={<WatchlistDetail />} />
-          <Route path="discover" element={<Discover />} />
-          <Route path="etf" element={<ETFDashboard />} />
           <Route path="calendar" element={<CalendarDashboard />} />
           <Route path="radar" element={<MarketRadar />} />
           <Route path="alerts" element={<AlertsDashboard />} />
-          <Route path="predictions" element={<PredictionMarkets />} />
           <Route path="workflows" element={<WorkflowsDashboard />} />
           <Route path="workflows/:slug" element={<WorkflowConfig />} />
           <Route path="portfolio" element={<Portfolio />} />

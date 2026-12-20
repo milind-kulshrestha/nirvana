@@ -1,7 +1,6 @@
 const MUTATION_TOOLS = new Set([
   'watchlist',
-  'add_etf_symbol',
-  'remove_etf_symbol',
+  'alerts',
   'undo_last_action',
 ]);
 
