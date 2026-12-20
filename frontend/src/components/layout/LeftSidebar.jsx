@@ -9,6 +9,7 @@ import ConfirmDialog from '../workspace/ConfirmDialog';
 import {
   Plus,
   Search as SearchIcon,
+  Pin,
   MessageSquare,
   FileText,
   ChevronDown,

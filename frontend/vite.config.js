@@ -15,23 +15,11 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined
-          if (id.includes('recharts') || id.includes('d3-') || id.includes('victory-vendor')) {
-            return 'vendor-recharts'
-          }
           if (id.includes('lightweight-charts')) {
             return 'vendor-lightweight-charts'
           }
-          if (id.includes('react-markdown') || id.includes('remark-') || id.includes('unified') || id.includes('mdast') || id.includes('micromark') || id.includes('hast')) {
-            return 'vendor-markdown'
-          }
-          if (id.includes('@radix-ui')) {
-            return 'vendor-radix'
-          }
-          if (id.includes('lucide-react')) {
-            return 'vendor-icons'
-          }
-          if (id.includes('react-dom') || id.includes('react-router') || id.includes('/react/')) {
-            return 'vendor-react'
+          if (id.includes('recharts') || id.includes('d3-') || id.includes('victory-vendor')) {
+            return 'vendor-recharts'
           }
           return undefined
         },
