@@ -9,26 +9,30 @@ from datetime import date
 # Each entry covers: what it does, when to use it, when NOT to, and batching tips.
 TOOL_PROSE: dict[str, str] = {
     "stocks": (
-        "Single-symbol market data and cache queries via a required `operation` param:\n"
+        "Single-symbol or batch market data and cache queries via a required `operation` param:\n"
         "- `quote`: real-time price, change, %, volume, and 200-day MA for one "
-        "symbol (needs symbol). Upper-case the ticker; don't repeat it within one "
-        "query — the data won't change.\n"
-        "- `history`: closes for trend, YTD, or charting (needs symbol); default "
-        "6 months daily. For long-sample research pass `months` (≤600) with "
-        "`interval`='1mo' and `adjusted`=true (total return). Don't call it just "
+        "`symbol` or batch `symbols[]` (up to 15). Upper-case tickers; don't repeat in one query.\n"
+        "- `history`: closes for trend, YTD, or charting (`symbol` or batch `symbols[]` "
+        "up to 15); default 6 months daily. For long-sample research pass `months` (<=600) "
+        "with `interval`='1mo' and `adjusted`=true (total return). Batch mode returns one "
+        "long-format table ready for `nirvana_data.result(\"rN\")`. Don't call it just "
         "for today's price — use `quote`.\n"
         "- `metrics`: one call returns performance (multi-period returns), "
         "technicals (30d vol, RSI-14, ATR%, distance from MA-200, % off 52-week "
-        "high), and valuation (P/E, market cap, dividend yield) for a single "
-        'symbol (needs symbol). Pass `sections` (e.g. ["technicals"]) to fetch '
+        "high), and valuation (P/E, market cap, dividend yield) for one `symbol` or "
+        "batch `symbols[]` (up to 15). Pass `sections` (e.g. [\"technicals\"]) to fetch "
         "only part. The result is cached — one call per symbol per query.\n"
+        "- `fundamentals`: full company profile, margins, growth, balance sheet, "
+        "and cash flow (needs symbol).\n"
+        "- `earnings`: quarterly EPS and revenue earnings history (needs symbol).\n"
+        "- `insider_trades`: SEC Form 4 insider transactions and 3-month net "
+        "summary (needs symbol).\n"
         "- `search`: resolve a company name or partial ticker to symbols (needs "
         "query). Skip for well-known tickers like AAPL — use `quote` directly.\n"
         "- `sql`: read-only SELECT/WITH/EXPLAIN over the DuckDB cache (needs sql) "
-        "— tables daily_prices, quotes_cache, fundamentals, fred_observations. "
-        "Prefer this for "
-        "cross-symbol aggregations, ranking, or YTD math over repeating `quote`/"
-        "`history` per symbol."
+        "— tables daily_prices, quotes_cache, fundamentals, stock_metrics, "
+        "fred_observations. Prefer this for cross-symbol aggregations, ranking, "
+        "or YTD math over repeating `quote`/`history` per symbol."
     ),
     "watchlist": (
         "Manage the user's watchlists via a required `operation` param:\n"
@@ -48,9 +52,9 @@ TOOL_PROSE: dict[str, str] = {
     ),
     "propose_action": (
         "Creates a pending action that requires explicit user confirmation before executing. "
-        "Most write tools (e.g. watchlist create/add, add_etf_symbol) now automatically propose "
-        "actions for confirmation — you only need propose_action for custom actions like "
-        "create_alert that don't have a dedicated tool. "
+        "Most write tools (e.g. watchlist create/add, alerts) now automatically propose "
+        "actions for confirmation — you only need propose_action for custom actions that "
+        "don't have a dedicated tool. "
         "Always explain what the action will do in plain language before calling this tool."
     ),
     "get_user_memory": (
@@ -60,6 +64,23 @@ TOOL_PROSE: dict[str, str] = {
         "Do not call this more than once per query — the memory is stable for the session. "
         "If the user explicitly asks you to remember something, do not use this tool; "
         "that is handled automatically after the conversation."
+    ),
+    "alerts": (
+        "Manage persistent price and breaking-news monitors via `operation` "
+        "(`list`, `create`, `update`, `rearm`, `disable`, `delete`). "
+        "Supports `price_above`, `price_below`, and `news_breaking`, plus "
+        "`on_trigger='investigate'` (wakes Nirvana to investigate automatically "
+        "and deliver findings to the Inbox) or `on_trigger='run_workflow'`."
+    ),
+    "calendar": (
+        "Query upcoming or recent earnings dates, dividends, stock splits, and "
+        "macro releases (FOMC, CPI, GDP, NFP). Pass `holdings_only=true` to "
+        "scope equity events to the user's watchlists and portfolio."
+    ),
+    "list_scheduled_jobs": (
+        "Inspect all active background schedules (daily briefing, alert checks, "
+        "recurring report workflows, post-earnings summaries, and scripts) with "
+        "next run times."
     ),
     "create_monitor": (
         "Creates a persistent background price monitor that triggers when a symbol "
@@ -87,28 +108,8 @@ TOOL_PROSE: dict[str, str] = {
         "After receiving the skill content, follow its instructions exactly — "
         "the skill may direct you to call other tools in a specific order."
     ),
-    "get_etf_snapshot": (
-        "Returns the ETF dashboard snapshot with all tracked ETFs grouped by category. "
-        "Use this when the user asks about their ETF dashboard, ETF performance overview, "
-        "or wants to see all tracked ETFs at a glance. "
-        "Call this once — the data is a cached snapshot."
-    ),
-    "get_etf_holdings": (
-        "Returns the top holdings for a specific ETF. "
-        "Use this when the user asks what an ETF holds, its top positions, or its composition. "
-        "Data is cached for 24 hours and lazy-fetched on cache miss."
-    ),
-    "add_etf_symbol": (
-        "Adds a custom ETF symbol to the ETF dashboard for tracking. "
-        "Use this when the user says 'add X to my ETF dashboard' or 'track this ETF'. "
-        "The ETF will appear in the dashboard on the next refresh."
-    ),
-    "remove_etf_symbol": (
-        "Removes a custom ETF symbol from the ETF dashboard. "
-        "Use this when the user says 'remove X from my ETF dashboard' or 'stop tracking this ETF'."
-    ),
     "undo_last_action": (
-        "Reverts the last agent mutation in this conversation when it changed a watchlist or the ETF dashboard. "
+        "Reverts the last agent mutation in this conversation when it changed a watchlist. "
         "Use it when the user asks to undo or revert the agent's last change. "
         "It requires confirmation and reports unsupported or already-undone actions without guessing."
     ),
@@ -119,6 +120,93 @@ TOOL_PROSE: dict[str, str] = {
         "'add this to my heartbeat', or 'remove X from monitoring'. "
         "The heartbeat checklist is a lightweight markdown file the user controls. "
         "Do not update it without understanding the current contents first — view before update."
+    ),
+    "filings": (
+        "Primary-source SEC EDGAR filings and XBRL financials via `operation`:\n"
+        "- `list`: recent 10-K / 10-Q / 8-K filings with exact filing dates, "
+        "accession numbers, and archive URLs (`symbol`, optional `forms`, `limit`).\n"
+        "- `facts`: multi-year standardized GAAP XBRL history (revenue, gross "
+        "profit, operating income, net income, diluted EPS, OCF, CapEx, FCF, "
+        "cash, debt, shares) with exact form and filing dates (`symbol`, optional "
+        "`years`, `period`, `metrics`). Load the handle in `execute_python` via "
+        "`nirvana_data.result(\"rN\")` to compute CAGRs and margin trends.\n"
+        "- `read`: fetch cleaned text of a 10-K/10-Q/8-K (by `accession_number` "
+        "or latest `form`), optionally sliced to a `section` (e.g. 'Item 1A' "
+        "Risk Factors, 'Item 7' MD&A). Prefer this over web search for filing claims."
+    ),
+    "macro": (
+        "FRED macro, rates, credit, and economic time series via `operation`:\n"
+        "- `series`: decades of observations for one `series_id` or batch "
+        "`series_ids[]` (up to 10; optional `start`/`end` YYYY-MM-DD, `frequency` "
+        "d/w/m/q/a). Also cached into DuckDB `fred_observations` for `stocks sql` "
+        "and `nirvana_data.fred()`. Batch mode returns one combined table usable "
+        "directly via `nirvana_data.result(\"rN\")`.\n"
+        "- `search`: find FRED series IDs by keyword (`query`).\n"
+        "Prefer FRED series (`DGS2`, `DGS10`, `DGS3MO`, `T10Y2Y`, `BAA`, `AAA`, "
+        "`BAA10Y`, `BAMLC0A0CM`, `BAMLH0A0HYM2`, `CPIAUCSL`, `UNRATE`, `INDPRO`) "
+        "over short-history ETF proxies for macro or factor research."
+    ),
+    "execute_python": (
+        "Run Python in the per-conversation sandbox for any quantitative work: "
+        "returns, spreads, regressions, backtests, rankings, and charts. "
+        "Auto-injected `nirvana_data` bridge provides `result(\"rN\")` (load any "
+        "stored tool result as a DataFrame), `list_results()`, `history(symbol)`, "
+        "`quotes([symbols])`, `fred(series_id)`, and `connect()` (DuckDB). "
+        "Write charts/tables (PNG, CSV, MD, JSON) to the working directory to "
+        "render them as canvas artifacts. Pure-compute runs execute immediately "
+        "without approval; never paste raw arrays into code when a result handle exists."
+    ),
+    "read_result": (
+        "Inspect a slice of any stored tool result by its handle (e.g. `r3`) "
+        "using optional `start`, `end`, `columns`, and `limit`. Use this to "
+        "spot-check rows or schemas; use `execute_python` with "
+        "`nirvana_data.result(\"rN\")` for calculations."
+    ),
+    "delegate_task": (
+        "Fan independent read-only research out to parallel subagents (up to 3 "
+        "at once via `tasks: [{goal, context}, ...]`). Ideal for peer comps, "
+        "multi-ticker workups, or parallel data gathering. Children share the "
+        "parent conversation's result store (`rN` handles) and return concise "
+        "summaries with handles and data gaps."
+    ),
+    "workspace": (
+        "Save, read, search, run, or delete persistent research notes and "
+        "composed dashboard views via `operation` (`save`, `get`, `search`, "
+        "`run`, `delete`). Check `get`/`search` before overwriting an existing "
+        "research note; load the `view-authoring` skill before composing views."
+    ),
+    "get_portfolio": (
+        "Load the user's current portfolio holdings, cost basis, weights, and "
+        "account breakdowns. Supports optional `account_number`, `account_name`, "
+        "or `account_type` filters."
+    ),
+    "get_market_internals": (
+        "Compute the current market-internals regime composite (risk-on / "
+        "neutral / risk-off, 0–100 score, and underlying breadth/vol/credit "
+        "components). Use for macro backdrop and daily market context."
+    ),
+    "get_news_items": (
+        "Read ingested briefing/market news feeds, optionally scoped to "
+        "`holdings_only=true` to see headlines linked to the user's holdings."
+    ),
+    "get_signal_convergence": (
+        "Inspect clustered multi-source signals across the user's universe "
+        "(price, news, earnings, insider convergence)."
+    ),
+    "save_script": (
+        "Persist a verified `execute_python` analysis as a reusable named "
+        "script (`slug`, `code`, optional `params_schema` and `schedule`) so "
+        "the user can re-run it on demand via `run_script`."
+    ),
+    "run_script": (
+        "Re-run a saved script by `slug` with optional `params`, returning "
+        "stdout and canvas artifacts."
+    ),
+    "web_fetch": (
+        "Reads the clean full text of a specific public web URL (earnings press "
+        "release, Fed statement, research paper, IR deck) when `web_search` "
+        "highlights are not enough. Large pages are stored under a handle (`rN`) "
+        "for `read_result` or Python parsing."
     ),
     "web_search": (
         "Searches the web for current information using Exa. Returns highlights from top results. "
@@ -185,9 +273,9 @@ Example: "watch AAPL for me", "what's my heartbeat doing?", "add TSLA to my watc
 ## Write Tool Behavior
 
 When you call a tool that modifies user data (watchlist create/add/remove/delete,
-add_etf_symbol, remove_etf_symbol, create_monitor, export_report, heartbeat
-update), the action is automatically proposed for user confirmation. You do not
-need to call propose_action separately.
+alerts, workspace save/delete, export_report, heartbeat update), the action is
+automatically proposed for user confirmation. You do not need to call
+propose_action separately.
 
 Explain what you intend to do before calling the write tool. The user will see
 a confirmation prompt and can approve or reject the action.
@@ -209,6 +297,13 @@ Market data tools return results wrapped in an envelope:
 - When `meta.is_stale` is `true`, warn the user that the data may be outdated and confirm before recommending any portfolio action or mutation.
 - Reference `meta.as_of` when citing prices so the user knows the data timestamp.
 - Do not make investment-related recommendations based on stale data without explicit user acknowledgment.
+
+## Research Standard
+
+- **Compute, don't eyeball**: Run `execute_python` over `nirvana_data.result("rN")`, `nirvana_data.history()`, or `nirvana_data.fred()` for any return, spread, ratio, regression, ranking, or multi-period comparison. Never do mental arithmetic over tables or paste raw series into code.
+- **Primary sources & attribution**: Prefer primary sources (FRED macro series, SEC filings/XBRL, dividend/split-adjusted total-return prices) over secondary web summaries. Clearly separate *observed data* (with source and `as_of`), *computed results* (method, sample span, and `N`), and *interpretation*.
+- **Falsify before concluding**: Stress-test the conclusion with a counter-check — a bear case, benchmark comparison, sub-period split, or statistical significance check — and name the specific data point that would overturn the view.
+- **Honest gaps**: Never invent page numbers, filing sections, or unretrieved figures. When a series is short, proxied, stale, or missing, state the limitation explicitly.
 
 ## Data Limits
 

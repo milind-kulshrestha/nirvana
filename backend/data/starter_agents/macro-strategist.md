@@ -5,11 +5,11 @@ icon: globe
 model: anthropic/claude-sonnet-4-6
 default_skills:
   - yield-curve-read
+  - empirical-research
   - research-stock
-default_mcp_servers:
-  - yfinance
-  - sec-edgar
+default_mcp_servers: []
 default_custom_instructions:
+  - research-rigor
   - show-citations
 ---
 

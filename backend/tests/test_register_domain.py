@@ -445,6 +445,9 @@ STOCKS_OPS = {
     "quote": ("handle_get_quote", ToolClassification.READ, "quote_card"),
     "history": ("handle_get_price_history", ToolClassification.READ, "chart"),
     "metrics": ("handle_get_stock_metrics", ToolClassification.READ, None),
+    "fundamentals": ("handle_get_fundamentals", ToolClassification.READ, None),
+    "earnings": ("handle_get_earnings", ToolClassification.READ, "table"),
+    "insider_trades": ("handle_get_insider_trades", ToolClassification.READ, "table"),
     "search": ("handle_search_symbol", ToolClassification.READ, None),
     "sql": ("handle_query_market_data", ToolClassification.READ, "table"),
 }
@@ -455,6 +458,9 @@ STOCKS_VALID_INPUT = {
     "quote": {"symbol": "AAPL"},
     "history": {"symbol": "AAPL"},
     "metrics": {"symbol": "AAPL"},
+    "fundamentals": {"symbol": "AAPL"},
+    "earnings": {"symbol": "AAPL"},
+    "insider_trades": {"symbol": "AAPL"},
     "search": {"query": "apple"},
     "sql": {"sql": "SELECT 1"},
 }
@@ -547,6 +553,8 @@ WORKSPACE_OPS = {
     "save": ("handle_workspace_save", ToolClassification.WRITE),
     "get": ("handle_get_view", ToolClassification.READ),
     "search": ("handle_search_views", ToolClassification.READ),
+    "run": ("handle_workspace_run", ToolClassification.WRITE),
+    "delete": ("handle_workspace_delete", ToolClassification.DESTRUCTIVE),
 }
 
 # Minimal input per op. Handlers are spied in the parity guard, so these only
@@ -555,6 +563,8 @@ WORKSPACE_VALID_INPUT = {
     "save": {"slug": "x", "view": {"title": "X", "blocks": []}},
     "get": {},
     "search": {},
+    "run": {"slug": "x"},
+    "delete": {"slug": "x"},
 }
 
 
@@ -571,11 +581,17 @@ class TestWorkspaceComposite:
         enum = reg.get("workspace").input_schema["properties"]["operation"]["enum"]
         assert set(enum) == set(WORKSPACE_OPS)
         # Sorted enum (prompt-cache invariant): insertion order can't leak.
-        assert enum == ["get", "save", "search"]
+        assert enum == ["delete", "get", "run", "save", "search"]
 
     @pytest.mark.parametrize(
         "op,expected",
-        [("save", Ask), ("get", Allow), ("search", Allow)],
+        [
+            ("save", Ask),
+            ("run", Ask),
+            ("delete", Ask),
+            ("get", Allow),
+            ("search", Allow),
+        ],
     )
     def test_permission_resolves_per_operation(self, op, expected):
         """save -> WRITE -> Ask; get/search -> READ -> Allow, through the real

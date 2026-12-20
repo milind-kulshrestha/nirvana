@@ -15,10 +15,12 @@ first draft.
 
 ### 2. Pull the data
 
-- `get_earnings(symbol)` — quarterly revenue / net income / EPS trajectory.
-- `get_fundamentals(symbol)` — margins, valuation, balance-sheet ratios.
+- `stocks(operation="earnings", symbol)` — quarterly revenue / net income / EPS trajectory.
+- `filings(operation="facts", symbol, years=3)` — primary-source SEC XBRL GAAP trajectory (revenue, operating income, FCF, shares).
+- `filings(operation="list", symbol, forms=["10-Q", "10-K", "8-K"], limit=4)` — check latest filing; call `filings(operation="read", symbol, form="10-Q", section="Item 2")` when MD&A detail matters.
+- `stocks(operation="fundamentals", symbol)` — margins, valuation, balance-sheet ratios.
 - `stocks(operation="quote", symbol)` — current price for context vs. the post-earnings move.
-- `web_search` for the earnings call: management commentary and Q&A takeaways.
+- `web_search` (and `web_fetch` on primary releases/transcripts) for management commentary and Q&A takeaways.
 
 ### 3. Compose the document
 

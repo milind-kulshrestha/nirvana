@@ -4,17 +4,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routes import auth, watchlists, securities, chat, skills, files, memory, logs
+from app.routes import auth, watchlists, securities, chat, files, memory, logs
 from app.routes import settings as settings_routes
-from app.routes import etf as etf_routes
 from app.routes import portfolio as portfolio_routes
 from app.routes import bindings as bindings_routes
 from app.routes import calendar as calendar_routes
 from app.routes import alerts as alert_routes
+from app.routes import inbox as inbox_routes
 from app.routes import artifacts as artifact_routes
 from app.routes import briefing as briefing_routes
 from app.routes import radar as radar_routes
-from app.routes import prediction_markets as prediction_market_routes
 from app.routes import scheduler as scheduler_routes
 from app.routes import diagnostics as diagnostics_routes
 
@@ -42,24 +41,18 @@ app.include_router(auth.router, prefix="/api/auth", tags=["Authentication"])
 app.include_router(watchlists.router, prefix="/api/watchlists", tags=["Watchlists"])
 app.include_router(securities.router, prefix="/api/securities", tags=["Securities"])
 app.include_router(chat.router, prefix="/api/chat", tags=["Chat"])
-app.include_router(skills.router, prefix="/api/skills", tags=["Skills"])
 app.include_router(files.router, prefix="/api/files", tags=["Files"])
 app.include_router(bindings_routes.router, prefix="/api/bindings", tags=["Bindings"])
 app.include_router(memory.router, prefix="/api/memory", tags=["Memory"])
 app.include_router(settings_routes.router, prefix="/api/settings", tags=["Settings"])
-app.include_router(etf_routes.router, prefix="/api/etf", tags=["ETF"])
 app.include_router(portfolio_routes.router, prefix="/api/portfolio", tags=["Portfolio"])
 app.include_router(logs.router, prefix="/api/logs", tags=["Logs"])
 app.include_router(calendar_routes.router, prefix="/api/calendar", tags=["Calendar"])
 app.include_router(alert_routes.router, prefix="/api/alerts", tags=["Alerts"])
+app.include_router(inbox_routes.router, prefix="/api/inbox", tags=["Inbox"])
 app.include_router(artifact_routes.router, prefix="/api/artifacts", tags=["Artifacts"])
 app.include_router(briefing_routes.router, prefix="/api/briefing", tags=["Briefing"])
 app.include_router(radar_routes.router, prefix="/api/radar", tags=["Radar"])
-app.include_router(
-    prediction_market_routes.router,
-    prefix="/api/prediction-markets",
-    tags=["Prediction Markets"],
-)
 app.include_router(scheduler_routes.router, prefix="/api/scheduler", tags=["Scheduler"])
 app.include_router(
     diagnostics_routes.router, prefix="/api/diagnostics", tags=["Diagnostics"]

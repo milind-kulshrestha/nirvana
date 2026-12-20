@@ -4,17 +4,20 @@ Each handler is a standalone async function registered into a ToolRegistry
 via build_builtin_registry().
 """
 
+import asyncio
+import ipaddress
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic import BaseModel
 
 from app.lib.agent.result_models import BUILTIN_RESULT_MODELS, UntypedToolResult
 from app.lib.agent.state_patch import PatchOp, StatePatch
-from app.lib.agent.undo import etf_snapshot, watchlist_snapshot
+from app.lib.agent.undo import watchlist_snapshot
 from app.lib.agent.tool_protocol import (
     Tool,
     ToolHandler,
@@ -28,7 +31,7 @@ from app.models.watchlist import Watchlist
 from app.models.watchlist_item import WatchlistItem
 from app.models.pending_action import PendingAction
 from app.models.memory_fact import MemoryFact
-from app.lib import market_data, prediction_markets
+from app.lib import market_data
 from app.lib.portfolio_match import resolve_accounts
 from app.config import settings
 
@@ -63,51 +66,387 @@ _FUNDAMENTALS_TTL_SECONDS = 86400  # 24 hours
 # ---------------------------------------------------------------------------
 
 
+_MAX_BATCH_SYMBOLS = 15
+_MAX_BATCH_SERIES = 10
+_BATCH_CONCURRENCY = 5
+
+
+def _normalize_batch_ids(
+    single: str | None, batch: list[str] | None, *, cap: int
+) -> tuple[bool, list[str]]:
+    """Return ``(is_batch, normalized_upper_list)`` with order-preserving dedup."""
+    if isinstance(batch, list) and batch:
+        seen: set[str] = set()
+        out: list[str] = []
+        for raw in batch:
+            s = str(raw or "").strip().upper()
+            if s and s not in seen:
+                seen.add(s)
+                out.append(s)
+        return True, out[:cap]
+    if isinstance(single, str) and single.strip():
+        return False, [single.strip().upper()]
+    return False, []
+
+
+async def _run_batch(items: list[str], fn):
+    sem = asyncio.Semaphore(_BATCH_CONCURRENCY)
+
+    async def _one(item: str):
+        async with sem:
+            return item, await asyncio.to_thread(fn, item)
+
+    return await asyncio.gather(*(_one(i) for i in items))
+
+
 async def handle_get_quote(input: dict, ctx: ToolContext) -> ToolResult:
-    """Get real-time quote with 200-day moving average."""
-    symbol = input["symbol"].upper()
-    quote_env = market_data.get_quote(symbol)
-    if quote_env["data"] is None:
-        return ToolResult(error=quote_env["meta"].get("error") or "Quote unavailable")
-    ma_env = market_data.get_ma_200(symbol)
-    data = {**quote_env["data"], "symbol": symbol, "ma_200": ma_env["data"]}
-    # Composite envelope: data is the combined dict; meta inherits the
-    # quote's provenance (the cardinal field).
-    return ToolResult(output={"data": data, "meta": quote_env["meta"]})
-
-
-async def handle_search_prediction_markets(input: dict, ctx: ToolContext) -> ToolResult:
-    """Search Polymarket/Kalshi prediction markets."""
-    env = prediction_markets.get_markets(
-        platform=input.get("platform"),
-        status=input.get("status", "active"),
-        query=input.get("query"),
-        limit=input.get("limit", 20),
+    """Get real-time quote(s) with 200-day moving average (single or batch)."""
+    is_batch, symbols = _normalize_batch_ids(
+        input.get("symbol"), input.get("symbols"), cap=_MAX_BATCH_SYMBOLS
     )
+    if not symbols:
+        return ToolResult(error="stocks operation 'quote' requires symbol or symbols.")
+
+    if not is_batch:
+        symbol = symbols[0]
+        quote_env = market_data.get_quote(symbol)
+        if quote_env["data"] is None:
+            return ToolResult(
+                error=quote_env["meta"].get("error") or "Quote unavailable"
+            )
+        ma_env = market_data.get_ma_200(symbol)
+        data = {**quote_env["data"], "symbol": symbol, "ma_200": ma_env["data"]}
+        return ToolResult(output={"data": data, "meta": quote_env["meta"]})
+
+    def _fetch_one(sym: str):
+        q = market_data.get_quote(sym)
+        if q["data"] is None:
+            return q, None
+        return q, market_data.get_ma_200(sym)
+
+    pairs = await _run_batch(symbols, _fetch_one)
+    rows: list[dict] = []
+    errors: dict[str, str] = {}
+    meta = None
+    for sym, (q_env, ma_env) in pairs:
+        if q_env["data"] is None:
+            errors[sym] = q_env["meta"].get("error") or "Quote unavailable"
+            continue
+        if meta is None:
+            meta = dict(q_env["meta"])
+        rows.append(
+            {
+                **q_env["data"],
+                "symbol": sym,
+                "ma_200": ma_env["data"] if ma_env else None,
+            }
+        )
+    if not rows:
+        return ToolResult(error=f"Quotes unavailable: {errors}")
+    meta["symbol"] = ",".join(symbols)
+    return ToolResult(
+        output={
+            "data": {
+                "symbols": symbols,
+                "rows": rows,
+                "count": len(rows),
+                "errors": errors,
+            },
+            "meta": meta,
+        }
+    )
+
+
+async def handle_get_fundamentals(input: dict, ctx: ToolContext) -> ToolResult:
+    """Fetch company fundamentals (profile, valuation, margins, balance sheet)."""
+    symbol = input["symbol"].upper()
+    env = market_data.get_fundamentals(symbol)
     if env["data"] is None:
         return ToolResult(
-            error=env["meta"].get("error") or "Prediction markets unavailable"
+            error=env["meta"].get("error") or f"Fundamentals unavailable for {symbol}"
         )
     return ToolResult(output=env)
 
 
-async def handle_get_prediction_market(input: dict, ctx: ToolContext) -> ToolResult:
-    """Full detail for one prediction market."""
-    env = prediction_markets.get_market(input["platform"], input["market_id"])
+async def handle_get_earnings(input: dict, ctx: ToolContext) -> ToolResult:
+    """Fetch quarterly earnings history (EPS/revenue actuals)."""
+    symbol = input["symbol"].upper()
+    env = market_data.get_earnings(symbol)
     if env["data"] is None:
-        return ToolResult(error=env["meta"].get("error") or "Market unavailable")
+        return ToolResult(
+            error=env["meta"].get("error") or f"Earnings unavailable for {symbol}"
+        )
     return ToolResult(output=env)
 
 
-async def handle_scan_prediction_arbitrage(input: dict, ctx: ToolContext) -> ToolResult:
-    """Cross-platform arbitrage scan (Polymarket vs Kalshi)."""
-    from app.lib import prediction_arbitrage
+async def handle_get_insider_trades(input: dict, ctx: ToolContext) -> ToolResult:
+    """Fetch SEC Form 4 insider transactions and 3-month summary."""
+    symbol = input["symbol"].upper()
+    env = market_data.get_insider_trading(symbol)
+    if env["data"] is None:
+        return ToolResult(
+            error=env["meta"].get("error")
+            or f"Insider trading data unavailable for {symbol}"
+        )
+    return ToolResult(output=env)
 
-    result = prediction_arbitrage.run_arbitrage_scan(
-        min_profit_pct=input.get("min_profit_pct", 0.5),
-        min_liquidity_usd=input.get("min_liquidity_usd", 100.0),
+
+async def handle_calendar(input: dict, ctx: ToolContext) -> ToolResult:
+    """Query upcoming/recent calendar events (earnings, dividends, macro)."""
+    from datetime import date, timedelta
+
+    from app.models.calendar_event import CalendarEvent
+    from app.models.portfolio_position import PortfolioPosition
+
+    days_ahead = max(0, min(int(input.get("days_ahead", 14)), 90))
+    days_back = max(0, min(int(input.get("days_back", 0)), 30))
+    today = date.today()
+    start_date = today - timedelta(days=days_back)
+    end_date = today + timedelta(days=days_ahead)
+
+    q = ctx.db.query(CalendarEvent).filter(
+        CalendarEvent.event_date >= start_date,
+        CalendarEvent.event_date <= end_date,
     )
-    return ToolResult(output=result)
+    if input.get("event_type"):
+        q = q.filter(CalendarEvent.event_type == input["event_type"])
+    if input.get("symbol"):
+        q = q.filter(CalendarEvent.ticker == input["symbol"].upper())
+
+    rows = q.order_by(CalendarEvent.event_date.asc(), CalendarEvent.id.asc()).all()
+
+    if input.get("holdings_only"):
+        wl_syms = {
+            r[0].upper()
+            for r in ctx.db.query(WatchlistItem.symbol)
+            .join(Watchlist, WatchlistItem.watchlist_id == Watchlist.id)
+            .filter(Watchlist.user_id == ctx.user_id)
+            .distinct()
+            .all()
+            if r[0]
+        }
+        try:
+            pf_syms = {
+                r[0].upper()
+                for r in ctx.db.query(PortfolioPosition.symbol).distinct().all()
+                if r[0] and "*" not in r[0] and " " not in r[0]
+            }
+        except Exception:
+            pf_syms = set()
+        universe = wl_syms | pf_syms
+        rows = [r for r in rows if r.ticker is None or r.ticker.upper() in universe]
+
+    events = [
+        {
+            "id": r.id,
+            "event_date": r.event_date.isoformat(),
+            "event_type": r.event_type,
+            "title": r.title,
+            "ticker": r.ticker,
+            "importance": r.importance,
+            "source": r.source,
+            "details": r.meta_json,
+        }
+        for r in rows[:100]
+    ]
+    return ToolResult(
+        output={
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+            "count": len(events),
+            "events": events,
+        }
+    )
+
+
+def _serialize_alert_for_tool(alert) -> dict:
+    return {
+        "id": alert.id,
+        "symbol": alert.symbol,
+        "condition_type": alert.condition_type,
+        "params": alert.params or {},
+        "repeat": bool(alert.repeat),
+        "status": alert.status,
+        "message": alert.message,
+        "on_trigger": alert.on_trigger or "notify",
+        "on_trigger_prompt": alert.on_trigger_prompt,
+        "on_trigger_view_slug": alert.on_trigger_view_slug,
+        "last_triggered_at": (
+            alert.last_triggered_at.isoformat() if alert.last_triggered_at else None
+        ),
+        "created_at": alert.created_at.isoformat() if alert.created_at else None,
+    }
+
+
+async def handle_alerts_list(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.alerts.service import list_alerts
+
+    rows = list_alerts(ctx.db, user_id=ctx.user_id)
+    if input.get("symbol"):
+        sym = input["symbol"].upper()
+        rows = [r for r in rows if r.symbol.upper() == sym]
+    if input.get("status"):
+        rows = [r for r in rows if r.status == input["status"]]
+    return ToolResult(
+        output={
+            "count": len(rows),
+            "alerts": [_serialize_alert_for_tool(r) for r in rows],
+        }
+    )
+
+
+async def handle_alerts_create(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.alerts.registry import UnknownConditionError
+    from app.lib.alerts.service import create_alert
+
+    params = dict(input.get("params") or {})
+    if "threshold" in input and "threshold" not in params:
+        params["threshold"] = input["threshold"]
+    try:
+        alert = create_alert(
+            ctx.db,
+            user_id=ctx.user_id,
+            symbol=input["symbol"],
+            condition_type=input["condition_type"],
+            params=params,
+            repeat=bool(input.get("repeat", False)),
+            message=input.get("message"),
+            on_trigger=input.get("on_trigger", "notify"),
+            on_trigger_prompt=input.get("on_trigger_prompt"),
+            on_trigger_view_slug=input.get("on_trigger_view_slug"),
+        )
+    except (UnknownConditionError, ValueError) as exc:
+        return ToolResult(error=str(exc))
+    return ToolResult(output=_serialize_alert_for_tool(alert))
+
+
+async def handle_alerts_update(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.alerts.registry import UnknownConditionError
+    from app.lib.alerts.service import AlertNotFoundError, update_alert
+
+    kwargs: dict = {}
+    if "params" in input:
+        kwargs["params"] = input["params"]
+    elif "threshold" in input:
+        kwargs["params"] = {"threshold": input["threshold"]}
+    if "message" in input:
+        kwargs["message"] = input["message"]
+    if "repeat" in input:
+        kwargs["repeat"] = input["repeat"]
+    if "on_trigger" in input:
+        kwargs["on_trigger"] = input["on_trigger"]
+    if "on_trigger_prompt" in input:
+        kwargs["on_trigger_prompt"] = input["on_trigger_prompt"]
+    if "on_trigger_view_slug" in input:
+        kwargs["on_trigger_view_slug"] = input["on_trigger_view_slug"]
+    try:
+        alert = update_alert(
+            ctx.db, user_id=ctx.user_id, alert_id=int(input["alert_id"]), **kwargs
+        )
+    except (AlertNotFoundError, UnknownConditionError, ValueError) as exc:
+        return ToolResult(error=str(exc))
+    return ToolResult(output=_serialize_alert_for_tool(alert))
+
+
+async def handle_alerts_rearm(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.alerts.service import AlertNotFoundError, update_alert
+
+    try:
+        alert = update_alert(
+            ctx.db, user_id=ctx.user_id, alert_id=int(input["alert_id"]), rearm=True
+        )
+    except AlertNotFoundError:
+        return ToolResult(error=f"Alert {input['alert_id']} not found")
+    return ToolResult(output=_serialize_alert_for_tool(alert))
+
+
+async def handle_alerts_disable(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.alerts.service import AlertNotFoundError, update_alert
+
+    try:
+        alert = update_alert(
+            ctx.db, user_id=ctx.user_id, alert_id=int(input["alert_id"]), disable=True
+        )
+    except AlertNotFoundError:
+        return ToolResult(error=f"Alert {input['alert_id']} not found")
+    return ToolResult(output=_serialize_alert_for_tool(alert))
+
+
+async def handle_alerts_delete(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.alerts.service import AlertNotFoundError, delete_alert
+
+    alert_id = int(input["alert_id"])
+    try:
+        delete_alert(ctx.db, user_id=ctx.user_id, alert_id=alert_id)
+    except AlertNotFoundError:
+        return ToolResult(error=f"Alert {alert_id} not found")
+    return ToolResult(output={"alert_id": alert_id, "status": "deleted"})
+
+
+async def handle_workspace_delete(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.files import views as views_lib
+    from app.lib.files.base import SlugError
+
+    slug = (input.get("slug") or "").strip()
+    if not slug:
+        return ToolResult(error="workspace delete requires 'slug'")
+    try:
+        deleted = views_lib.delete_view(slug)
+    except SlugError as exc:
+        return ToolResult(error=str(exc))
+    if not deleted:
+        return ToolResult(error=f"View '{slug}' not found")
+    return ToolResult(output={"slug": slug, "status": "deleted"})
+
+
+async def handle_workspace_run(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib import views_runner
+
+    slug = (input.get("slug") or "").strip()
+    if not slug:
+        return ToolResult(error="workspace run requires 'slug'")
+    try:
+        run = views_runner.start_view_run(slug)
+    except (views_runner.NoWorkflowError, views_runner.RunInProgressError) as exc:
+        return ToolResult(error=str(exc))
+    return ToolResult(
+        output={"slug": slug, "run_id": run.run_id, "status": run.status}
+    )
+
+
+async def handle_delete_script(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.agent import scripts as scripts_mod
+
+    slug = (input.get("slug") or "").strip()
+    if not slug:
+        return ToolResult(error="delete_script requires 'slug'")
+    try:
+        deleted = scripts_mod.delete_script(slug)
+    except ValueError as exc:
+        return ToolResult(error=str(exc))
+    if not deleted:
+        return ToolResult(error=f"Script '{slug}' not found")
+    return ToolResult(output={"slug": slug, "status": "deleted"})
+
+
+async def handle_list_scheduled_jobs(input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.scheduler import scheduler
+    from app.routes.scheduler import _classify
+
+    jobs = []
+    for job in scheduler.get_jobs():
+        nrt = getattr(job, "next_run_time", None)
+        jobs.append(
+            {
+                "id": job.id,
+                "name": job.name or job.id,
+                "type": _classify(job.id),
+                "next_run_time": nrt.isoformat() if nrt else None,
+                "trigger": str(job.trigger),
+            }
+        )
+    jobs.sort(key=lambda j: (j["type"] != "agentic", j["next_run_time"] or ""))
+    return ToolResult(output={"count": len(jobs), "jobs": jobs})
 
 
 async def handle_get_watchlists(input: dict, ctx: ToolContext) -> ToolResult:
@@ -169,8 +508,16 @@ _MAX_HISTORY_MONTHS = 600
 
 
 async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
-    """Price history: 6 months daily by default; up to 50y weekly/monthly (#313)."""
-    symbol = input["symbol"].upper()
+    """Price history: 6 months daily by default; up to 50y weekly/monthly (#313).
+    Supports single ``symbol`` or batch ``symbols[]`` (up to 15).
+    """
+    is_batch, symbols = _normalize_batch_ids(
+        input.get("symbol"), input.get("symbols"), cap=_MAX_BATCH_SYMBOLS
+    )
+    if not symbols:
+        return ToolResult(
+            error="stocks operation 'history' requires symbol or symbols."
+        )
     months = max(1, min(int(input.get("months") or 6), _MAX_HISTORY_MONTHS))
     interval = input.get("interval") or "1d"
     adjusted = bool(input.get("adjusted", False))
@@ -181,22 +528,60 @@ async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
                 "Use interval='1mo' (or '1wk') for longer spans."
             )
         )
-    env = market_data.get_history(
-        symbol, months=months, interval=interval, adjusted=adjusted
+    if not is_batch:
+        symbol = symbols[0]
+        env = market_data.get_history(
+            symbol, months=months, interval=interval, adjusted=adjusted
+        )
+        if env["data"] is None:
+            return ToolResult(
+                error=env["meta"].get("error") or "History unavailable"
+            )
+        rows = env["data"]
+        return ToolResult(
+            output={
+                "data": {
+                    "symbol": symbol,
+                    "interval": interval,
+                    "adjusted": adjusted,
+                    "data": rows,
+                    "count": len(rows),
+                },
+                "meta": env["meta"],
+            }
+        )
+
+    pairs = await _run_batch(
+        symbols,
+        lambda sym: market_data.get_history(
+            sym, months=months, interval=interval, adjusted=adjusted
+        ),
     )
-    if env["data"] is None:
-        return ToolResult(error=env["meta"].get("error") or "History unavailable")
-    rows = env["data"]
+    rows: list[dict] = []
+    errors: dict[str, str] = {}
+    meta = None
+    for sym, env in pairs:
+        if env["data"] is None:
+            errors[sym] = env["meta"].get("error") or "History unavailable"
+            continue
+        if meta is None:
+            meta = dict(env["meta"])
+        for row in env["data"]:
+            rows.append({"symbol": sym, **row})
+    if not rows:
+        return ToolResult(error=f"History unavailable: {errors}")
+    meta["symbol"] = ",".join(symbols)
     return ToolResult(
         output={
             "data": {
-                "symbol": symbol,
+                "symbols": symbols,
                 "interval": interval,
                 "adjusted": adjusted,
-                "data": rows,
+                "rows": rows,
                 "count": len(rows),
+                "errors": errors,
             },
-            "meta": env["meta"],
+            "meta": meta,
         }
     )
 
@@ -208,14 +593,56 @@ def _envelope_result(env: dict) -> ToolResult:
 
 
 async def handle_macro_series(input: dict, ctx: ToolContext) -> ToolResult:
-    """FRED observations for one series (#313)."""
-    return _envelope_result(
-        market_data.get_fred_series(
-            input["series_id"],
-            start=input.get("start"),
-            end=input.get("end"),
-            frequency=input.get("frequency"),
+    """FRED observations for one series or a batch of series_ids (#313)."""
+    is_batch, sids = _normalize_batch_ids(
+        input.get("series_id"), input.get("series_ids"), cap=_MAX_BATCH_SERIES
+    )
+    if not sids:
+        return ToolResult(
+            error="macro operation 'series' requires series_id or series_ids."
         )
+    start = input.get("start")
+    end = input.get("end")
+    frequency = input.get("frequency")
+    if not is_batch:
+        return _envelope_result(
+            market_data.get_fred_series(
+                sids[0], start=start, end=end, frequency=frequency
+            )
+        )
+
+    pairs = await _run_batch(
+        sids,
+        lambda sid: market_data.get_fred_series(
+            sid, start=start, end=end, frequency=frequency
+        ),
+    )
+    rows: list[dict] = []
+    errors: dict[str, str] = {}
+    meta = None
+    for sid, env in pairs:
+        if env["data"] is None:
+            errors[sid] = env["meta"].get("error") or "FRED series unavailable"
+            continue
+        if meta is None:
+            meta = dict(env["meta"])
+        for obs in env["data"].get("observations") or []:
+            rows.append({"series_id": sid, **obs})
+    if not rows:
+        # Preserve clear missing-key error message if all failed for missing key
+        first_err = next(iter(errors.values()), "FRED series unavailable")
+        return ToolResult(error=first_err)
+    meta["symbol"] = ",".join(sids)
+    return ToolResult(
+        output={
+            "data": {
+                "series_ids": sids,
+                "rows": rows,
+                "count": len(rows),
+                "errors": errors,
+            },
+            "meta": meta,
+        }
     )
 
 
@@ -224,22 +651,48 @@ async def handle_macro_search(input: dict, ctx: ToolContext) -> ToolResult:
     return _envelope_result(market_data.search_fred(input["query"]))
 
 
-async def handle_get_stock_metrics(input: dict, ctx: ToolContext) -> ToolResult:
-    """Composite per-stock metrics: {performance, technicals, valuation}.
+async def handle_filings_list(input: dict, ctx: ToolContext) -> ToolResult:
+    """List recent SEC EDGAR filings (10-K, 10-Q, 8-K, etc.) for one symbol."""
+    return _envelope_result(
+        market_data.get_sec_filings(
+            input["symbol"],
+            forms=input.get("forms"),
+            limit=int(input.get("limit") or 10),
+        )
+    )
 
-    Reuses cached get_performance / get_technicals / get_fundamentals. Meta
-    inherits the performance envelope's provenance (the cardinal section).
-    Optional ``sections`` trims the payload to the named blocks.
-    """
-    symbol = input["symbol"].upper()
-    sections = input.get("sections")
 
+async def handle_filings_facts(input: dict, ctx: ToolContext) -> ToolResult:
+    """Fetch multi-year standardized GAAP financials from SEC XBRL companyfacts."""
+    return _envelope_result(
+        market_data.get_sec_xbrl_facts(
+            input["symbol"],
+            metrics=input.get("metrics"),
+            years=int(input.get("years") or 5),
+            period=input.get("period") or "both",
+        )
+    )
+
+
+async def handle_filings_read(input: dict, ctx: ToolContext) -> ToolResult:
+    """Fetch and clean text (or a named Item section) from a specific SEC filing."""
+    return _envelope_result(
+        market_data.read_sec_filing(
+            input["symbol"],
+            accession_number=input.get("accession_number"),
+            form=input.get("form") or "10-K",
+            section=input.get("section"),
+            max_chars=int(input.get("max_chars") or 40_000),
+        )
+    )
+
+
+def _single_stock_metrics(symbol: str, sections: list[str] | None) -> tuple[dict | None, dict]:
     perf_env = market_data.get_performance(symbol)
     if perf_env["data"] is None:
-        return ToolResult(error=perf_env["meta"].get("error") or "Metrics unavailable")
+        return None, perf_env["meta"]
 
     tech_env = market_data.get_technicals(symbol)
-
     valuation = None
     fund_env = market_data.get_fundamentals(symbol)
     if fund_env["data"] is not None:
@@ -258,8 +711,56 @@ async def handle_get_stock_metrics(input: dict, ctx: ToolContext) -> ToolResult:
     }
     if sections:
         data = {k: v for k, v in data.items() if k == "symbol" or k in sections}
+    return data, perf_env["meta"]
 
-    return ToolResult(output={"data": data, "meta": perf_env["meta"]})
+
+async def handle_get_stock_metrics(input: dict, ctx: ToolContext) -> ToolResult:
+    """Composite per-stock metrics: {performance, technicals, valuation}.
+
+    Supports single ``symbol`` or batch ``symbols[]`` (up to 15).
+    """
+    is_batch, symbols = _normalize_batch_ids(
+        input.get("symbol"), input.get("symbols"), cap=_MAX_BATCH_SYMBOLS
+    )
+    if not symbols:
+        return ToolResult(
+            error="stocks operation 'metrics' requires symbol or symbols."
+        )
+    sections = input.get("sections")
+
+    if not is_batch:
+        data, meta = _single_stock_metrics(symbols[0], sections)
+        if data is None:
+            return ToolResult(error=meta.get("error") or "Metrics unavailable")
+        return ToolResult(output={"data": data, "meta": meta})
+
+    pairs = await _run_batch(
+        symbols, lambda sym: _single_stock_metrics(sym, sections)
+    )
+    rows: list[dict] = []
+    errors: dict[str, str] = {}
+    meta = None
+    for sym, (data, m) in pairs:
+        if data is None:
+            errors[sym] = m.get("error") or "Metrics unavailable"
+            continue
+        if meta is None:
+            meta = dict(m)
+        rows.append(data)
+    if not rows:
+        return ToolResult(error=f"Metrics unavailable: {errors}")
+    meta["symbol"] = ",".join(symbols)
+    return ToolResult(
+        output={
+            "data": {
+                "symbols": symbols,
+                "rows": rows,
+                "count": len(rows),
+                "errors": errors,
+            },
+            "meta": meta,
+        }
+    )
 
 
 async def handle_search_symbol(input: dict, ctx: ToolContext) -> ToolResult:
@@ -889,112 +1390,6 @@ async def handle_watchlist_performance(input: dict, ctx: ToolContext) -> ToolRes
     )
 
 
-async def handle_get_etf_snapshot(input: dict, ctx: ToolContext) -> ToolResult:
-    """Return cached ETF snapshot."""
-    try:
-        from app.lib.market_cache import get_etf_snapshot
-
-        snapshot = get_etf_snapshot()
-        if snapshot is None:
-            return ToolResult(
-                output={
-                    "groups": {},
-                    "built_at": None,
-                    "message": "No ETF snapshot available yet",
-                }
-            )
-        return ToolResult(
-            output=wrap_market_result(
-                data=snapshot,
-                symbol="etf_dashboard",
-                source="cache",
-                ttl_seconds=_QUOTE_TTL_SECONDS,
-            )
-        )
-    except Exception as e:
-        return ToolResult(error=str(e))
-
-
-async def handle_get_etf_holdings(input: dict, ctx: ToolContext) -> ToolResult:
-    """Return ETF top holdings (cached 24h, lazy-fetched on miss)."""
-    symbol = input.get("symbol", "").upper()
-    if not symbol:
-        return ToolResult(error="symbol is required")
-    try:
-        from app.lib.market_cache import get_etf_holdings, save_etf_holdings
-        from app.lib.etf_engine import fetch_etf_holdings_sync
-        import asyncio
-
-        cached = get_etf_holdings(symbol)
-        if cached is not None:
-            return ToolResult(
-                output=wrap_market_result(
-                    data=cached,
-                    symbol=symbol,
-                    source="cache",
-                    ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
-                )
-            )
-
-        data = await asyncio.to_thread(fetch_etf_holdings_sync, symbol)
-        if data:
-            save_etf_holdings(symbol, data)
-        return ToolResult(
-            output=wrap_market_result(
-                data=data or {"message": f"No holdings data for {symbol}"},
-                symbol=symbol,
-                source="yfinance",
-                ttl_seconds=_FUNDAMENTALS_TTL_SECONDS,
-            )
-        )
-    except Exception as e:
-        return ToolResult(error=str(e))
-
-
-async def handle_add_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
-    """Add a custom ETF symbol to the dashboard."""
-    from app.models.etf_custom_symbol import EtfCustomSymbol
-
-    symbol = input.get("symbol", "").upper()
-    if not symbol:
-        return ToolResult(error="symbol is required")
-    existing = ctx.db.query(EtfCustomSymbol).filter_by(symbol=symbol).first()
-    if existing:
-        return ToolResult(output={"message": f"{symbol} already on ETF dashboard"})
-    before = etf_snapshot(symbol, False)
-    ctx.db.add(EtfCustomSymbol(symbol=symbol))
-    ctx.db.commit()
-    patch = StatePatch(
-        op=PatchOp.ADD,
-        entity="etf_custom_symbol",
-        before=before,
-        payload=etf_snapshot(symbol, True),
-    )
-    return ToolResult(output={"symbol": symbol, "status": "added"}, state_patch=patch)
-
-
-async def handle_remove_etf_symbol(input: dict, ctx: ToolContext) -> ToolResult:
-    """Remove a custom ETF symbol from the dashboard."""
-    from app.models.etf_custom_symbol import EtfCustomSymbol
-
-    symbol = input.get("symbol", "").upper()
-    if not symbol:
-        return ToolResult(error="symbol is required")
-    row = ctx.db.query(EtfCustomSymbol).filter_by(symbol=symbol).first()
-    if not row:
-        return ToolResult(error=f"{symbol} not found on ETF dashboard")
-    before = etf_snapshot(symbol, True)
-    ctx.db.delete(row)
-    ctx.db.commit()
-    patch = StatePatch(
-        op=PatchOp.REMOVE,
-        entity="etf_custom_symbol",
-        before=before,
-        payload=etf_snapshot(symbol, False),
-    )
-    return ToolResult(output={"symbol": symbol, "status": "removed"}, state_patch=patch)
-
-
 async def handle_undo_last_action(input: dict, ctx: ToolContext) -> ToolResult:
     from app.lib.agent.undo import UndoError, undo_last_action
 
@@ -1333,6 +1728,89 @@ async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
     except Exception as e:
         logger.error(f"Exa search failed: {e}")
         return ToolResult(error=f"Web search failed: {e}")
+
+
+def _validate_public_url(url: str) -> str | None:
+    """Return an error string if *url* is not a safe public http(s) URL."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        return "web_fetch only supports http:// and https:// URLs."
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
+        return "web_fetch cannot fetch localhost or local network addresses."
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            return "web_fetch cannot fetch private or loopback IP addresses."
+    except ValueError:
+        pass
+    return None
+
+
+async def handle_web_fetch(input: dict, ctx: ToolContext) -> ToolResult:
+    """Fetch clean full text from a public web URL (Exa contents -> HTTP fallback)."""
+    import httpx
+
+    from app.lib.providers.sec_edgar import _html_to_text
+
+    url = str(input.get("url") or "").strip()
+    if not url:
+        return ToolResult(error="web_fetch requires a 'url'.")
+    err = _validate_public_url(url)
+    if err:
+        return ToolResult(error=err)
+
+    max_chars = max(1000, min(int(input.get("max_chars") or 30_000), 60_000))
+
+    # Prefer Exa get_contents when configured (clean extraction on JS/IR sites).
+    api_key = settings.EXA_API_KEY
+    if api_key:
+        try:
+            from exa_py import Exa
+
+            exa = Exa(api_key=api_key)
+            resp = await asyncio.to_thread(exa.get_contents, [url], text=True)
+            results = getattr(resp, "results", None) or []
+            if results and getattr(results[0], "text", None):
+                text = results[0].text.strip()
+                return ToolResult(
+                    output={
+                        "url": url,
+                        "title": getattr(results[0], "title", None) or "",
+                        "source": "exa",
+                        "total_chars": len(text),
+                        "truncated": len(text) > max_chars,
+                        "text": text[:max_chars],
+                    }
+                )
+        except Exception as exc:
+            logger.debug("Exa get_contents fallback to HTTP for %s: %s", url, exc)
+
+    try:
+        r = await asyncio.to_thread(
+            httpx.get,
+            url,
+            headers={"User-Agent": "Nirvana/1.0 (investment research reader)"},
+            timeout=15.0,
+            follow_redirects=True,
+        )
+        r.raise_for_status()
+        raw = r.text
+        title_match = re.search(r"(?is)<title[^>]*>(.*?)</title>", raw)
+        title = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else ""
+        cleaned = _html_to_text(raw) if "<" in raw and ">" in raw else raw.strip()
+        return ToolResult(
+            output={
+                "url": url,
+                "title": title,
+                "source": "http",
+                "total_chars": len(cleaned),
+                "truncated": len(cleaned) > max_chars,
+                "text": cleaned[:max_chars],
+            }
+        )
+    except Exception as exc:
+        return ToolResult(error=f"web_fetch failed for {url}: {exc}")
 
 
 # ---------------------------------------------------------------------------
@@ -1939,9 +2417,6 @@ RENDER_HINTS = {
     # get_quote/get_price_history/query_market_data now render per-op inside the
     # `stocks` composite (quote_card/chart/table via dynamic_render_hint, #220).
     "get_portfolio": "table",
-    "search_prediction_markets": "table",
-    "get_prediction_market": "table",
-    "scan_prediction_arbitrage": "table",
 }
 
 # Mutating-tool -> the frontend view resource(s) it invalidates. Single source
@@ -1952,10 +2427,9 @@ TOOL_AFFECTED_RESOURCES: dict[str, tuple[str, ...]] = {
     # The watchlist composite (create/add/remove/delete ops) confirms under
     # action_type="watchlist", so the refresh contract keys on the tool name.
     "watchlist": ("watchlists",),
-    "add_etf_symbol": ("etf",),
-    "remove_etf_symbol": ("etf",),
-    "undo_last_action": ("watchlists", "etf"),
-    "create_monitor": ("monitors",),
+    "undo_last_action": ("watchlists",),
+    "create_monitor": ("alerts", "monitors"),
+    "alerts": ("alerts", "monitors"),
     # A workspace save supersedes a same-slug legacy research/*.md, so BOTH the
     # views and research surfaces must refetch on confirm-resume (#223).
     "workspace": ("views", "research"),
@@ -2121,27 +2595,6 @@ def build_builtin_registry() -> ToolRegistry:
     # (name, handler, classification, display_name, activity_template) tuples
     tool_specs = [
         (
-            "search_prediction_markets",
-            handle_search_prediction_markets,
-            ToolClassification.READ,
-            "Prediction Markets",
-            "Searching prediction markets",
-        ),
-        (
-            "get_prediction_market",
-            handle_get_prediction_market,
-            ToolClassification.READ,
-            "Prediction Market",
-            "Fetching prediction market {market_id}",
-        ),
-        (
-            "scan_prediction_arbitrage",
-            handle_scan_prediction_arbitrage,
-            ToolClassification.READ,
-            "Arbitrage Scan",
-            "Scanning for cross-platform arbitrage",
-        ),
-        (
             "get_user_memory",
             handle_get_user_memory,
             ToolClassification.READ,
@@ -2162,7 +2615,13 @@ def build_builtin_registry() -> ToolRegistry:
             "Skill",
             "Loading skill {skill}",
         ),
-        ("heartbeat", handle_heartbeat, ToolClassification.WRITE, "Heartbeat", None),
+        (
+            "heartbeat",
+            handle_heartbeat,
+            ToolClassification.WRITE,
+            "Heartbeat",
+            None,
+        ),
         (
             "propose_action",
             handle_propose_action,
@@ -2183,34 +2642,6 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.WRITE,
             "Export Report",
             "Exporting report: {title}",
-        ),
-        (
-            "get_etf_snapshot",
-            handle_get_etf_snapshot,
-            ToolClassification.READ,
-            "ETF Snapshot",
-            "Loading ETF dashboard",
-        ),
-        (
-            "get_etf_holdings",
-            handle_get_etf_holdings,
-            ToolClassification.READ,
-            "ETF Holdings",
-            "Fetching holdings for {symbol}",
-        ),
-        (
-            "add_etf_symbol",
-            handle_add_etf_symbol,
-            ToolClassification.WRITE,
-            "Add ETF Symbol",
-            "Adding {symbol} to ETF dashboard",
-        ),
-        (
-            "remove_etf_symbol",
-            handle_remove_etf_symbol,
-            ToolClassification.WRITE,
-            "Remove ETF Symbol",
-            "Removing {symbol} from ETF dashboard",
         ),
         (
             "undo_last_action",
@@ -2234,6 +2665,13 @@ def build_builtin_registry() -> ToolRegistry:
             "Searching the web for {query}",
         ),
         (
+            "web_fetch",
+            handle_web_fetch,
+            ToolClassification.READ,
+            "Web Fetch",
+            "Reading {url}",
+        ),
+        (
             "save_script",
             handle_save_script,
             ToolClassification.WRITE,
@@ -2246,6 +2684,27 @@ def build_builtin_registry() -> ToolRegistry:
             ToolClassification.READ,
             "List Scripts",
             None,
+        ),
+        (
+            "delete_script",
+            handle_delete_script,
+            ToolClassification.DESTRUCTIVE,
+            "Delete Script",
+            "Deleting script {slug}",
+        ),
+        (
+            "calendar",
+            handle_calendar,
+            ToolClassification.READ,
+            "Market Calendar",
+            "Checking market calendar",
+        ),
+        (
+            "list_scheduled_jobs",
+            handle_list_scheduled_jobs,
+            ToolClassification.READ,
+            "Scheduled Jobs",
+            "Inspecting scheduled jobs",
         ),
         (
             "get_news_items",
@@ -2293,6 +2752,13 @@ def build_builtin_registry() -> ToolRegistry:
 
     for name, handler, classification, display, template in tool_specs:
         defn = defs[name]
+        dynamic_cls = None
+        if name == "heartbeat":
+            dynamic_cls = (
+                lambda inp: ToolClassification.READ
+                if inp.get("action") == "view"
+                else ToolClassification.WRITE
+            )
         registry.register(
             Tool(
                 name=name,
@@ -2305,6 +2771,7 @@ def build_builtin_registry() -> ToolRegistry:
                 activity_template=template,
                 render_hint=RENDER_HINTS.get(name),
                 affects_resources=TOOL_AFFECTED_RESOURCES.get(name, ()),
+                dynamic_classification=dynamic_cls,
             )
         )
 
@@ -2423,18 +2890,28 @@ def build_builtin_registry() -> ToolRegistry:
             "technicals (vol, RSI-14, ATR%, dist MA-200, 52w), and valuation "
             "(P/E, mktcap, div yield) in one call (requires symbol). Pass "
             "`sections` to trim to a subset.\n"
+            "- `fundamentals`: full company fundamentals — profile, valuation, "
+            "margins, growth, balance sheet, and cash flow (requires symbol).\n"
+            "- `earnings`: quarterly EPS/revenue earnings history (requires symbol).\n"
+            "- `insider_trades`: SEC Form 4 insider transactions and 3-month net "
+            "activity summary (requires symbol).\n"
             "- `search`: resolve a company name or partial ticker to symbols "
             "(requires query). Skip for well-known tickers.\n"
             "- `sql`: read-only SELECT/WITH/EXPLAIN over the DuckDB market cache "
             "(requires sql) — tables daily_prices, quotes_cache, fundamentals, "
-            "fred_observations (series_id, date, value — filled by `macro`), "
-            "prediction_markets_cache, prediction_market_snapshots. Prefer this "
-            "for cross-symbol aggregations over repeated per-symbol calls."
+            "stock_metrics, fred_observations (series_id, date, value — filled by "
+            "`macro`). Prefer this for cross-symbol aggregations over repeated "
+            "per-symbol calls."
         ),
         params={
             "symbol": {
                 "type": "string",
-                "description": "Ticker symbol, e.g. AAPL (quote/history/metrics).",
+                "description": "Ticker symbol, e.g. AAPL (quote/history/metrics/fundamentals/earnings/insider_trades).",
+            },
+            "symbols": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Batch ticker list (up to 15) for quote, history, or metrics in one call.",
             },
             "sections": {
                 "type": "array",
@@ -2470,22 +2947,39 @@ def build_builtin_registry() -> ToolRegistry:
             "quote": Op(
                 handle_get_quote,
                 ToolClassification.READ,
-                "Fetching quote for {symbol}",
-                required=("symbol",),
+                "Fetching quote(s)",
                 render_hint="quote_card",
             ),
             "history": Op(
                 handle_get_price_history,
                 ToolClassification.READ,
-                "Loading price history for {symbol}",
-                required=("symbol",),
+                "Loading price history",
                 render_hint="chart",
             ),
             "metrics": Op(
                 handle_get_stock_metrics,
                 ToolClassification.READ,
-                "Computing metrics for {symbol}",
+                "Computing stock metrics",
+            ),
+            "fundamentals": Op(
+                handle_get_fundamentals,
+                ToolClassification.READ,
+                "Fetching fundamentals for {symbol}",
                 required=("symbol",),
+            ),
+            "earnings": Op(
+                handle_get_earnings,
+                ToolClassification.READ,
+                "Fetching earnings history for {symbol}",
+                required=("symbol",),
+                render_hint="table",
+            ),
+            "insider_trades": Op(
+                handle_get_insider_trades,
+                ToolClassification.READ,
+                "Fetching SEC Form 4 insider trades for {symbol}",
+                required=("symbol",),
+                render_hint="table",
             ),
             "search": Op(
                 handle_search_symbol,
@@ -2537,6 +3031,11 @@ def build_builtin_registry() -> ToolRegistry:
                 "type": "string",
                 "description": "FRED series id, e.g. BAA (series).",
             },
+            "series_ids": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Batch list of FRED series ids (up to 10) for one combined call (series).",
+            },
             "start": {"type": "string", "description": "YYYY-MM-DD (series)."},
             "end": {"type": "string", "description": "YYYY-MM-DD (series)."},
             "frequency": {
@@ -2553,14 +3052,101 @@ def build_builtin_registry() -> ToolRegistry:
             "series": Op(
                 handle_macro_series,
                 ToolClassification.READ,
-                "Fetching FRED series {series_id}",
-                required=("series_id",),
+                "Fetching FRED macro series",
             ),
             "search": Op(
                 handle_macro_search,
                 ToolClassification.READ,
                 "Searching FRED for {query}",
                 required=("query",),
+            ),
+        },
+    )
+
+    register_domain(
+        registry,
+        name="filings",
+        result_model=BUILTIN_RESULT_MODELS["filings"],
+        description=(
+            "Primary-source SEC EDGAR filings and XBRL financial statements "
+            "(no API key required). Pass an `operation`:\n"
+            "- `list`: recent SEC filings (10-K, 10-Q, 8-K, etc.) with filing "
+            "dates, report dates, accession numbers, and archive URLs (requires symbol).\n"
+            "- `facts`: standardized multi-year GAAP/XBRL financial history "
+            "(revenue, gross_profit, operating_income, net_income, eps_diluted, "
+            "operating_cash_flow, capex, free_cash_flow, cash, long_term_debt, "
+            "shares_outstanding) with exact form & filing dates (requires symbol). "
+            "Returns a tabular payload usable directly via `nirvana_data.result(\"rN\")`.\n"
+            "- `read`: fetch and clean text from a filing by `accession_number` "
+            "or latest `form` (default '10-K'), optionally sliced to a `section` "
+            "(e.g. 'Item 1A' Risk Factors, 'Item 7' MD&A, 'Item 2' 10-Q MD&A). "
+            "Large texts are stored under a handle for `read_result` / Python."
+        ),
+        params={
+            "symbol": {
+                "type": "string",
+                "description": "US stock ticker symbol, e.g. AAPL.",
+            },
+            "forms": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Filing forms to include for `list`, e.g. ['10-K', '10-Q', '8-K'].",
+            },
+            "limit": {
+                "type": "integer",
+                "description": "Max filings to return for `list` (default 10, max 30).",
+            },
+            "metrics": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Optional subset of XBRL metrics for `facts`.",
+            },
+            "years": {
+                "type": "integer",
+                "description": "Lookback years for `facts` (default 5).",
+            },
+            "period": {
+                "type": "string",
+                "enum": ["annual", "quarterly", "both"],
+                "description": "10-K only, 10-Q only, or both for `facts` (default 'both').",
+            },
+            "accession_number": {
+                "type": "string",
+                "description": "Specific SEC accession number for `read` (optional; defaults to latest `form`).",
+            },
+            "form": {
+                "type": "string",
+                "description": "Filing form for `read` when accession_number is omitted (default '10-K').",
+            },
+            "section": {
+                "type": "string",
+                "description": "Optional section heading to slice for `read`, e.g. 'Item 1A' or 'Item 7'.",
+            },
+            "max_chars": {
+                "type": "integer",
+                "description": "Maximum cleaned characters to return for `read` (default 40000).",
+            },
+        },
+        operations={
+            "list": Op(
+                handle_filings_list,
+                ToolClassification.READ,
+                "Listing SEC filings for {symbol}",
+                required=("symbol",),
+                render_hint="table",
+            ),
+            "facts": Op(
+                handle_filings_facts,
+                ToolClassification.READ,
+                "Fetching SEC XBRL financials for {symbol}",
+                required=("symbol",),
+                render_hint="table",
+            ),
+            "read": Op(
+                handle_filings_read,
+                ToolClassification.READ,
+                "Reading SEC filing for {symbol}",
+                required=("symbol",),
             ),
         },
     )
@@ -2595,7 +3181,10 @@ def build_builtin_registry() -> ToolRegistry:
             "note.\n"
             "- `search`: find notes by `query` (case-insensitive substring over "
             "title/subjects/tags), `subjects` (exact tickers), and/or `tags`. "
-            "Omit all to list everything."
+            "Omit all to list everything.\n"
+            "- `run`: trigger an immediate headless workflow run for a view that "
+            "has a `workflow` block (requires `slug`).\n"
+            "- `delete`: permanently delete a view/note by `slug`."
         ),
         params={
             "slug": {
@@ -2678,8 +3267,129 @@ def build_builtin_registry() -> ToolRegistry:
                 ToolClassification.READ,
                 "Searching workspace notes",
             ),
+            "run": Op(
+                handle_workspace_run,
+                ToolClassification.WRITE,
+                "Running workflow for {slug}",
+                required=("slug",),
+            ),
+            "delete": Op(
+                handle_workspace_delete,
+                ToolClassification.DESTRUCTIVE,
+                "Deleting view {slug}",
+                required=("slug",),
+            ),
         },
         affects_resources=("views", "research"),
+    )
+
+    register_domain(
+        registry,
+        name="alerts",
+        result_model=BUILTIN_RESULT_MODELS["alerts"],
+        description=(
+            "Full lifecycle management for investment monitors and alerts. "
+            "Pass an `operation`:\n"
+            "- `list`: list existing alerts (optional `symbol`, `status` filter).\n"
+            "- `create`: create an alert (`symbol`, `condition_type`: "
+            "'price_above' | 'price_below' | 'news_breaking', `params` or "
+            "`threshold`, optional `repeat`, `message`, `on_trigger`: "
+            "'notify' | 'investigate' | 'run_workflow', `on_trigger_prompt`, "
+            "`on_trigger_view_slug`). Use `on_trigger='investigate'` when the "
+            "user wants Nirvana to automatically investigate why an alert tripped.\n"
+            "- `update`: edit `params`/`threshold`/`message`/`repeat`/`on_trigger` "
+            "(requires `alert_id`).\n"
+            "- `rearm`: re-arm a triggered or disabled alert (requires `alert_id`).\n"
+            "- `disable`: pause an alert without deleting it (requires `alert_id`).\n"
+            "- `delete`: permanently delete an alert (requires `alert_id`)."
+        ),
+        params={
+            "alert_id": {
+                "type": "integer",
+                "description": "Target alert ID (update/rearm/disable/delete).",
+            },
+            "symbol": {
+                "type": "string",
+                "description": "Ticker symbol, e.g. NVDA (create/list filter).",
+            },
+            "condition_type": {
+                "type": "string",
+                "enum": ["price_above", "price_below", "news_breaking"],
+                "description": "Alert condition evaluator (create).",
+            },
+            "params": {
+                "type": "object",
+                "description": "Condition params, e.g. {'threshold': 200} or {'sensitivity': 'critical-and-high'} (create/update).",
+            },
+            "threshold": {
+                "type": "number",
+                "description": "Shorthand price threshold for price_above/price_below.",
+            },
+            "repeat": {
+                "type": "boolean",
+                "description": "Re-arm automatically after cooldown instead of one-shot.",
+            },
+            "message": {
+                "type": "string",
+                "description": "Custom notification message.",
+            },
+            "status": {
+                "type": "string",
+                "enum": ["armed", "triggered", "disabled"],
+                "description": "Optional status filter (list).",
+            },
+            "on_trigger": {
+                "type": "string",
+                "enum": ["notify", "investigate", "run_workflow"],
+                "description": "Autonomous action on trigger: notify only, run an AI investigation, or refresh a workflow view.",
+            },
+            "on_trigger_prompt": {
+                "type": "string",
+                "description": "Optional custom focus prompt when on_trigger='investigate'.",
+            },
+            "on_trigger_view_slug": {
+                "type": "string",
+                "description": "Target view slug when on_trigger='run_workflow'.",
+            },
+        },
+        operations={
+            "list": Op(
+                handle_alerts_list,
+                ToolClassification.READ,
+                "Listing active alerts",
+            ),
+            "create": Op(
+                handle_alerts_create,
+                ToolClassification.WRITE,
+                "Creating {condition_type} alert for {symbol}",
+                required=("symbol", "condition_type"),
+            ),
+            "update": Op(
+                handle_alerts_update,
+                ToolClassification.WRITE,
+                "Updating alert #{alert_id}",
+                required=("alert_id",),
+            ),
+            "rearm": Op(
+                handle_alerts_rearm,
+                ToolClassification.WRITE,
+                "Re-arming alert #{alert_id}",
+                required=("alert_id",),
+            ),
+            "disable": Op(
+                handle_alerts_disable,
+                ToolClassification.WRITE,
+                "Disabling alert #{alert_id}",
+                required=("alert_id",),
+            ),
+            "delete": Op(
+                handle_alerts_delete,
+                ToolClassification.DESTRUCTIVE,
+                "Deleting alert #{alert_id}",
+                required=("alert_id",),
+            ),
+        },
+        affects_resources=("alerts", "monitors"),
     )
 
     # execute_python carries a per-invocation classification hook (Tier A auto-

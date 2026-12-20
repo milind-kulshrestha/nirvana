@@ -19,6 +19,6 @@
   ],
   "workflow": {
     "schedule": { "type": "recurring", "freq": "daily", "time": "16:05" },
-    "prompt": "Write today's U.S. market wrap. First fetch today's top gainers and losers, then web-search the day's major market-moving headlines (Fed, macro prints, mega-cap earnings, geopolitics). Then rewrite this view in place with save_view: (1) a markdown block with a 2-3 paragraph narrative tying the index moves to the headlines and top movers, and (2) a metric_grid block showing the S&P 500, Nasdaq 100, and the single biggest mover with their percentage change and up/down trend. Keep the title 'Daily market summary'. Be concise and factual; cite the headlines you found in the narrative."
+    "prompt": "Write today's U.S. market wrap. Fetch SPY, QQQ, and market internals (`get_market_internals`), check watchlist performance (`watchlist(operation='performance')`) for today's top movers, and web-search the day's major market-moving headlines (Fed, macro prints, mega-cap earnings, geopolitics). Then save this view in place via `workspace(operation='save', slug='daily-market-summary', ...)` with: (1) a markdown block with a 2-3 paragraph narrative tying the index moves to the headlines and top movers, and (2) a metric_grid block showing the S&P 500, Nasdaq 100, and the single biggest mover with their percentage change and up/down trend. Keep the title 'Daily market summary'. Be concise and factual; cite the headlines you found in the narrative."
   }
 }

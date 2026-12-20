@@ -1,76 +1,44 @@
 ---
 name: Factor screen
-description: Rank a universe of symbols by quantitative factors (momentum, trend, volatility) using the local data cache and Python. Use when the user asks to "screen", "rank", or "find the strongest/weakest" names.
+description: Rank a universe of symbols cross-sectionally by quantitative factors (momentum, trend, volatility, liquidity) using the local data cache and Python. Use when the user asks to "screen", "rank", or "find the strongest/weakest" names.
 ---
 
 ## The one thing to get right
 
-**The local cache is not the market.** `stocks(operation="sql")` and
-`nirvana_data.history` only know symbols this app has already fetched —
-watchlists, portfolio, ETF dashboard. A screen runs over *the user's
-universe*, not "all stocks". Say this up front; for market-wide discovery,
-`web_search` or a watchlist expansion comes first.
+**The local cache is not the market.** `stocks(operation="sql")` and `nirvana_data.history` only know symbols this app has already fetched — watchlists, portfolio, or explicitly pulled symbols. A screen runs over *the user's universe*, not "all stocks". Say this up front; for market-wide discovery, `web_search` or a watchlist expansion comes first.
+
+If the user is asking to **backtest a factor over time** (rather than rank today's cross-section), load the `empirical-research` skill instead.
 
 ## Workflow
 
-### 1. Define the universe
+### 1. Define & warm the universe
 
-- Default: every symbol across `watchlist(operation="list")` +
-  `watchlist(operation="items")`, plus `get_portfolio` holdings.
-- Or the user names one ("screen my Semis list").
-- Warm the cache: any symbol without history needs one
-  `stocks(operation="history")` call before it can be screened. Skip symbols
-  that still return empty, and
-  name them in the output.
+- Default: every symbol across `watchlist(operation="list")` + `watchlist(operation="items")`, plus `get_portfolio` holdings.
+- Or the user names a list ("screen my Semis list" or a custom ticker set).
+- Warm history cleanly in batches using `stocks(operation="history", symbols=[...], months=14, interval="1d", adjusted=true)` (up to 15 symbols per call) so classic 12-1 total-return momentum and MA200 are genuinely computable. Name any symbol that returned empty or short history.
 
-### 2. Compute factors
+### 2. Compute factors in `execute_python`
 
-Quick SQL cut — `stocks(operation="sql")` over `daily_prices (symbol, date, open,
-high, low, close, volume)`:
+Load the stored history handle via `nirvana_data.result("rN")` (or `nirvana_data.history(symbol)` for cached daily OHLCV). Never average raw metrics with different units — compute percentile/z-score ranks per factor before compositing:
 
-```sql
-SELECT symbol,
-       (MAX(close) FILTER (WHERE date = (SELECT MAX(date) FROM daily_prices)))
-       AS last_close
-FROM daily_prices GROUP BY symbol
-```
-
-Anything beyond simple aggregates — use `execute_python`
-(`nirvana_data.history(symbol)` → daily OHLCV DataFrame; pandas/numpy
-available). Standard factors:
-
-- **Momentum**: trailing 3-mo and 6-mo return. Classic 12-1 momentum needs
-  12 months of data — check the history length before claiming it.
-- **Trend**: % distance from MA200 (or MA50 if history is short — label
-  which).
-- **Volatility**: annualized stdev of daily returns; flag the highest.
-- **Liquidity sanity**: average dollar volume — a "winner" that trades thin
-  is a caveat, not a pick.
+- **Momentum**: classic **12-1** total-return momentum (12M return excluding most recent 1M) when >= 13 months of `adjusted=true` closes exist; otherwise trailing 3M / 6M return (label explicitly).
+- **Trend**: `%` distance from MA200 (or MA50 if history is shorter — label which).
+- **Volatility**: annualized stdev of daily log returns (lower vol ranks higher unless user wants high-beta); flag extreme outliers.
+- **Liquidity sanity**: 20-day average dollar volume — flag thinly traded names as a caveat, not a clean pick.
 
 ### 3. Present the ranking
 
-- One table: symbol, factor values, composite rank. Rank on each factor
-  separately before compositing — don't average raw values with different
-  units.
-- Name the losers too; a screen that only shows winners hides the relative
-  picture.
-- State the data window: "based on {N} months of daily closes through
-  {date}."
+- One clean table: symbol, each factor value, factor ranks, and composite rank, plus an optional chart artifact (e.g. momentum vs. volatility scatter).
+- Name the losers too; showing only winners hides the relative distribution.
+- State the exact data window, universe size (`N`), and whether prices are total-return adjusted: e.g. "based on 14 months of adjusted daily closes through {date}, `N = 18`."
 
-### 4. Persist if it's worth repeating
+### 4. Persist if worth repeating
 
-- `save_script(slug, code, description)` turns the screen into a named,
-  re-runnable tool — parametrize the symbol list via `params`. Offer this
-  when the user will plausibly re-run it.
-- A recurring screen can carry a `schedule`; the output refreshes without
-  being asked.
-- For a durable dashboard of the results, hand off to the `view-authoring`
-  skill.
+- `save_script(slug, code, description)` turns the screen into a named, re-runnable tool (parametrize symbols via `params`). Offer this when the user will plausibly re-run it.
+- For a durable dashboard of the results, hand off to the `view-authoring` skill.
 
 ## What to avoid
 
-- Screening 3 symbols and calling it a factor ranking — below ~8 names,
-  just compare them directly.
-- Presenting a backtest of the screen as evidence it predicts; past factor
-  spreads are context, not proof.
-- Letting one symbol's missing data silently shrink the universe.
+- Screening 3 symbols and calling it a factor ranking — below ~8 names, just compare them directly.
+- Presenting a current cross-sectional rank as proof of future outperformance.
+- Letting one symbol's missing data silently shrink the universe without naming it.

@@ -57,44 +57,6 @@ class PriceBelowEvaluator(Evaluator):
         return dict(_THRESHOLD_SCHEMA)
 
 
-class ArbitrageOpportunityEvaluator(Evaluator):
-    """Trip when the latest cross-platform arbitrage scan found an opportunity
-    at or above ``min_profit_pct``.
-
-    The snapshot carries ``best_profit_pct`` from the most recent persisted
-    scan (``market_cache.get_latest_arbitrage_scan``); None means no scan data
-    and never trips.
-    """
-
-    condition_type = "arbitrage_opportunity"
-    label = "Prediction-market arbitrage"
-
-    def validate(self, params: dict) -> None:
-        if "min_profit_pct" not in params:
-            raise ValueError("arbitrage condition requires a 'min_profit_pct' param")
-        try:
-            float(params["min_profit_pct"])
-        except (TypeError, ValueError) as e:
-            raise ValueError(
-                f"min_profit_pct must be numeric: {params['min_profit_pct']!r}"
-            ) from e
-
-    def evaluate(self, params: dict, snapshot: dict) -> bool:
-        best = snapshot.get("best_profit_pct")
-        if best is None:
-            return False
-        return float(best) >= float(params["min_profit_pct"])
-
-    def param_schema(self) -> dict:
-        return {
-            "min_profit_pct": {
-                "type": "number",
-                "required": True,
-                "label": "Minimum profit %",
-            }
-        }
-
-
 class NewsBreakingEvaluator(Evaluator):
     """Trip when gated breaking news on the symbol is important enough (#185).
 

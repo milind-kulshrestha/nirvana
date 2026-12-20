@@ -79,7 +79,6 @@ def test_conditions_lists_registry_with_param_schemas():
     assert set(by_type) == {
         "price_above",
         "price_below",
-        "arbitrage_opportunity",
         "news_breaking",
     }
     assert by_type["price_above"]["param_schema"]["threshold"]["type"] == "number"

@@ -7,10 +7,13 @@ description: Construct a rigorous, specific bear thesis for a stock. Use when th
 
 ### 1. Gather
 
-- `get_fundamentals(symbol)` — margins trajectory, debt, free cash flow.
-- `get_ratios(symbol, period="annual")` — multiple history.
-- `get_insider_trading(symbol, limit=30)` — net insider activity.
-- SEC 10-K (via `sec-edgar` MCP) — Risk Factors section.
+- `filings(operation="facts", symbol, years=5)` — primary-source SEC XBRL multi-year revenue, gross/operating margins, FCF, debt, and share dilution trajectory.
+- `filings(operation="read", symbol, form="10-K", section="Item 1A")` — actual 10-K Risk Factors text (use `read_result` to inspect specific risks; never fabricate page numbers).
+- `stocks(operation="fundamentals", symbol)` & `stocks(operation="metrics", symbol)` — current multiples, returns, volatility, technicals.
+- `stocks(operation="insider_trades", symbol)` — net Form 4 insider activity.
+- `web_search(category="financial report")` (plus `web_fetch` on key primary sources if needed) — recent short theses, earnings Q&A pushback, or regulatory developments.
+
+Compute margin trends, deceleration rates, and implied-multiple stress tests in `execute_python` from stored handles (`nirvana_data.result("rN")`).
 
 ### 2. Construct the case (three pillars)
 

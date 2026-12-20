@@ -164,7 +164,12 @@ async def run_child(
         "You are a focused research subagent. Work the single goal below using "
         "the read-only tools available, then write a concise summary of your "
         "findings. Do not ask questions; you cannot mutate any state. Tools or "
-        "operations that write are refused for you.\n\n" + system_layer()
+        "operations that write are refused for you.\n"
+        "End your summary with a short `Handles & Gaps:` line listing the "
+        "result handles you created (e.g. `r3`, `r4`), exact date spans / "
+        "`as_of` timestamps, and any missing, proxied, or errored data so the "
+        "parent analyst can compute directly on your handles without re-fetching.\n\n"
+        + system_layer()
     )
     query = goal if not context else f"{goal}\n\nContext:\n{context}"
 
@@ -270,18 +275,22 @@ async def run_child(
                     )
                     if notice:
                         _emit(ctx, notice)
-                scratchpad.record_tool_call(call["name"])
+                scratchpad.record_tool_call(
+                    Scratchpad.tool_call_key(call["name"], call["input"])
+                )
                 # Saved under the parent conversation, so the parent can load a
                 # child's data by handle too (#328).
+                child_handle, child_view = result_store.store(
+                    getattr(ctx, "conversation_id", None),
+                    call["name"],
+                    call["input"],
+                    result_text,
+                )
                 scratchpad.add_tool_result(
                     call["name"],
                     call["input"],
-                    result_store.for_model(
-                        getattr(ctx, "conversation_id", None),
-                        call["name"],
-                        call["input"],
-                        result_text,
-                    ),
+                    child_view,
+                    handle=child_handle,
                 )
                 turn_log.log_tool_call(
                     iteration=iteration,

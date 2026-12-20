@@ -17,7 +17,7 @@ from app.database import Base, ensure_sqlite_columns
 # Importing the models registers them on Base.metadata.
 from app.models import (  # noqa: F401
     User, Watchlist, WatchlistItem, Conversation,
-    Message, MemoryFact, PendingAction, Skill, EtfCustomSymbol,
+    Message, MemoryFact, PendingAction, Skill,
     PortfolioPosition, StateLog,
 )
 

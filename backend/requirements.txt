@@ -45,7 +45,9 @@ exa-py>=2.1.0
 mcp>=1.0.0  # MCP client — stdio transport for external tool servers (#101)
 jsonschema>=4.0.0  # tool-argument schema validation in the harness (#230)
 
-# Market data
+# Market data & quantitative analytics
 yfinance>=0.2.40
 scipy>=1.11.0
+matplotlib>=3.9.0
+statsmodels>=0.14.0
 cryptography>=42.0

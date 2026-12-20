@@ -1,8 +1,0 @@
-{
-  "name": "sec-edgar",
-  "description": "SEC EDGAR — 10-K / 10-Q / 8-K filings, Form 4 insider trades.",
-  "transport": "in-process",
-  "module": "app.lib.mcp.builtins.sec_edgar",
-  "is_builtin": true,
-  "enabled": true
-}

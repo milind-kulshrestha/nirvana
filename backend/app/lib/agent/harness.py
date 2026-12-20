@@ -36,7 +36,7 @@ from app.lib.agent.prompts import (
     user_layer,
     build_iteration_prompt,
 )
-from app.lib.agent.scratchpad import Scratchpad
+from app.lib.agent.scratchpad import Scratchpad, extract_query_arg
 from app.lib.agent import result_store
 from app.lib.agent.claims_verifier import verify_analysis
 from app.lib.agent.numeric_claims import _extract_numeric_artifact
@@ -63,7 +63,6 @@ from app.lib.agent.models import (
     get_model_ids,
     get_model_registry,
 )
-from app.lib.agent.skills import SkillManager
 from app.lib.agent.turn_logger import TurnLogger
 from app.lib.agent.memory_extraction import (
     MemoryExtractionKind,
@@ -386,7 +385,7 @@ class InvestmentAgent:
             except Exception:
                 pass  # Config unavailable — use defaults
 
-        self.skill_manager = SkillManager(db, user_id)
+        self.skill_manager = None
         self.registry = build_builtin_registry()
         self.tool_context = ToolContext(
             db=db,
@@ -673,6 +672,7 @@ class InvestmentAgent:
         # confirmed action (already carries the executed tool result).
         current_prompt = resume_prompt if resume_prompt else query_text
         overflow_retries = 0
+        verifier_repair_attempts = 0
         iteration = 0
         breakers = BreakerBox(
             max_consecutive=self.config.tool_breaker_max_consecutive,
@@ -1063,52 +1063,6 @@ class InvestmentAgent:
                 # persisted as complete (see ``_CLEAN_FINISH_REASONS``). Every
                 # other reason means the text is not a trustworthy answer:
                 # ``length`` (output cap hit mid-answer), ``content_filter`` (the
-                # provider blocked the text), a native malformed marker, or a
-                # value the harness does not recognize. Surface a typed
-                # ``incomplete`` event carrying the raw reason and end the turn.
-                if finish_reason not in _CLEAN_FINISH_REASONS:
-                    logger.warning(
-                        "Non-clean finish_reason=%s — failing closed",
-                        finish_reason,
-                        extra=self._log_extra(iteration),
-                    )
-                    turn_log.log_turn_end()
-                    yield {
-                        "type": "incomplete",
-                        "reason": finish_reason,
-                        "content": full_response_text or None,
-                    }
-                    return
-                # An empty completion (no assistant text, no tool calls, nothing
-                # raised) is not a successful turn — the provider returned
-                # nothing, e.g. credits/quota exhausted mid-turn. Surface it as a
-                # failed turn instead of a silent, empty "done" that hides the
-                # starvation (#213). Checked *before* the finish-reason policy so
-                # a starved stream (which also carries no terminal reason) keeps
-                # its actionable rate-limit/credits message rather than a generic
-                # ``incomplete``. Raised provider errors are handled by the
-                # except around the stream above.
-                if not full_response_text.strip():
-                    logger.warning(
-                        "Empty completion (no content, no tool calls) — treating "
-                        "as a failed turn",
-                        extra=self._log_extra(iteration),
-                    )
-                    turn_log.log_turn_end()
-                    yield {
-                        "type": "error",
-                        "message": (
-                            "The model returned an empty response. The provider "
-                            "may be rate-limited or out of API credits — check "
-                            "your plan and try again."
-                        ),
-                    }
-                    return
-                # Fail closed on any non-clean terminal finish reason (#230 /
-                # C117). Only a clean completion may be emitted as ``done`` and
-                # persisted as complete (see ``_CLEAN_FINISH_REASONS``). Every
-                # other reason means the text is not a trustworthy answer:
-                # ``length`` (output cap hit mid-answer), ``content_filter`` (the
                 # provider blocked the text), a native malformed marker, a
                 # missing terminal reason (clean-EOF truncation), or a value the
                 # harness does not recognize. Surface a typed ``incomplete``
@@ -1126,20 +1080,94 @@ class InvestmentAgent:
                         "content": full_response_text or None,
                     }
                     return
+                # An empty completion even with a clean finish_reason (no text,
+                # no tool calls, nothing raised) is not a successful turn —
+                # surface it as a failed turn instead of a silent empty "done".
+                if not full_response_text.strip():
+                    logger.warning(
+                        "Empty completion (no content, no tool calls) — treating "
+                        "as a failed turn",
+                        extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_turn_end()
+                    yield {
+                        "type": "error",
+                        "message": (
+                            "The model returned an empty response. The provider "
+                            "may be rate-limited or out of API credits — check "
+                            "your plan and try again."
+                        ),
+                    }
+                    return
                 # Post-turn verification (#277/#279): reconcile the answer's
-                # numeric figures against this session's tool-call envelopes.
-                # Failed verification yields a discrete verifier_disclosure
-                # event AFTER done — not inline prose — and stores feedback for
-                # injection into the next turn's context (#279).
+                # numeric figures against this session's tool-call envelopes
+                # (including stored handles produced by delegated subagents).
+                # When verification fails and the in-turn repair budget permits,
+                # run 1 automatic self-correction pass before emitting ``done``;
+                # if still unresolved, yield ``done`` followed by a discrete
+                # ``verifier_disclosure`` event and persist next-turn feedback.
+                verify_calls = dict(session_tool_calls)
+                if self.conversation_id is not None:
+                    for handle, _path in result_store.list_handles(
+                        self.conversation_id
+                    ):
+                        key = f"handle:{handle}"
+                        if key in verify_calls:
+                            continue
+                        rec = result_store.load(self.conversation_id, handle)
+                        if isinstance(rec, dict) and "result" in rec:
+                            verify_calls[key] = rec["result"]
+
                 vr = None
                 if full_response_text:
-                    artifact = _extract_numeric_artifact(full_response_text)
+                    artifact = _extract_numeric_artifact(
+                        full_response_text,
+                        session_tool_calls=verify_calls,
+                    )
                     if artifact.claims:
                         vr = verify_analysis(
                             artifact,
-                            session_tool_calls=session_tool_calls,
+                            session_tool_calls=verify_calls,
                             turn_logger=turn_log,
                         )
+
+                if (
+                    vr is not None
+                    and not vr.passed
+                    and verifier_repair_attempts < self.config.max_verifier_repairs
+                    and iteration < self.config.max_iterations
+                ):
+                    verifier_repair_attempts += 1
+                    failed_checks = sorted({f.check for f in vr.failures})
+                    detail = "; ".join(f.detail for f in vr.failures)
+                    turn_log.log_context_event(
+                        "verifier_retry",
+                        iteration=iteration,
+                        checks_failed=failed_checks,
+                    )
+                    yield {
+                        "type": "verifier_retry",
+                        "checks_failed": failed_checks,
+                        "message": "Verifying figures and recomputing…",
+                    }
+                    repair_note = (
+                        "[VERIFIER — IN-TURN REPAIR REQUIRED]\n"
+                        "Your draft answer did not pass numeric verification and was "
+                        "not shown to the user.\n"
+                        f"Failed checks: {', '.join(failed_checks)}.\n"
+                        f"Issues: {detail}.\n"
+                        "Resolve this now: call the needed market/macro/filings tool "
+                        "or compute the figure in execute_python so every number is "
+                        "grounded in a tool result from this session, or remove/qualify "
+                        "any figure you cannot verify, then write your final answer."
+                    )
+                    base_prompt = build_iteration_prompt(
+                        query_text,
+                        scratchpad.get_tool_results(),
+                        scratchpad.format_tool_usage_for_prompt(),
+                    )
+                    current_prompt = f"{base_prompt}\n\n{repair_note}"
+                    continue
 
                 yield {
                     "type": "done",
@@ -1357,10 +1385,12 @@ class InvestmentAgent:
                         results[pos] = None  # sentinel: skip
                         continue
 
-                # Soft limit check
+                # Soft limit check (keyed by tool:operation for composites)
                 query_arg = _extract_query_from_args(tool_input)
+                tool_key = Scratchpad.tool_call_key(tool_name, tool_input)
                 pc["_query_arg"] = query_arg
-                limit_check = scratchpad.can_call_tool(tool_name, query_arg)
+                pc["_tool_key"] = tool_key
+                limit_check = scratchpad.can_call_tool(tool_key, query_arg)
                 if limit_check.get("warning"):
                     yield {
                         "type": "tool_limit",
@@ -1710,12 +1740,19 @@ class InvestmentAgent:
                 # Record in scratchpad. Every result is saved to disk under a
                 # handle; a big one reaches the model as a receipt (#328). The
                 # UI event and the verifier below keep the full result.
-                scratchpad.record_tool_call(tool_name, query_arg)
+                tool_key = pc.get("_tool_key") or Scratchpad.tool_call_key(
+                    tool_name, tool_input
+                )
+                scratchpad.record_tool_call(tool_key, query_arg)
                 result_handle, model_view = result_store.store(
                     self.conversation_id, tool_name, tool_input, result
                 )
                 scratchpad.add_tool_result(
-                    tool_name, tool_input, model_view, tool_use_id=tool_use_id
+                    tool_name,
+                    tool_input,
+                    model_view,
+                    tool_use_id=tool_use_id,
+                    handle=result_handle,
                 )
                 # Mirror the parsed envelope into the session registry the
                 # end-of-turn verifier reads (#277). Same parse as the scratchpad.
@@ -1923,11 +1960,7 @@ def _compute_composition(
 
 def _extract_query_from_args(args: dict) -> str | None:
     """Extract a query string from tool input args for similarity tracking."""
-    for key in ("query", "search", "question", "q", "text", "input", "symbol"):
-        val = args.get(key)
-        if isinstance(val, str):
-            return val
-    return None
+    return extract_query_arg(args)
 
 
 _LONG_TERM_FACT_PROMPT = (

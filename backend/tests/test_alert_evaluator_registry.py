@@ -127,7 +127,6 @@ def test_registry_describe_lists_conditions_with_schemas(registry):
     assert set(by_type) == {
         "price_above",
         "price_below",
-        "arbitrage_opportunity",
         "news_breaking",
     }
     for d in described:
@@ -135,7 +134,6 @@ def test_registry_describe_lists_conditions_with_schemas(registry):
         assert d["param_schema"]
     assert "threshold" in by_type["price_above"]["param_schema"]
     assert "threshold" in by_type["price_below"]["param_schema"]
-    assert "min_profit_pct" in by_type["arbitrage_opportunity"]["param_schema"]
 
 
 def test_duplicate_registration_rejected():

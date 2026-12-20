@@ -27,7 +27,7 @@ REPEAT_COOLDOWN = timedelta(minutes=60)
 
 
 def _build_event(alert, price: float | None, when: datetime) -> dict:
-    """Shape a trigger event for the notification layer (#80) to consume."""
+    """Shape a trigger event for the notification & autonomous dispatch layer."""
     return {
         "alert_id": alert.id,
         "user_id": alert.user_id,
@@ -36,23 +36,11 @@ def _build_event(alert, price: float | None, when: datetime) -> dict:
         "params": alert.params,
         "price": price,
         "message": alert.message,
+        "on_trigger": getattr(alert, "on_trigger", None) or "notify",
+        "on_trigger_prompt": getattr(alert, "on_trigger_prompt", None),
+        "on_trigger_view_slug": getattr(alert, "on_trigger_view_slug", None),
         "triggered_at": when.isoformat(),
     }
-
-
-def _is_prediction_symbol(symbol: str) -> bool:
-    return symbol[:3].upper() in ("PM:", "KX:")
-
-
-def _default_arbitrage_snapshot() -> dict:
-    """Snapshot from the latest persisted arbitrage scan (None = no scan data)."""
-    from app.lib import market_cache
-
-    rows = market_cache.get_latest_arbitrage_scan()
-    best = max(
-        (r["profit_pct"] for r in rows if r.get("profit_pct") is not None), default=None
-    )
-    return {"best_profit_pct": best}
 
 
 def evaluate_alerts(
@@ -63,33 +51,24 @@ def evaluate_alerts(
     cooldown: timedelta = REPEAT_COOLDOWN,
     registry: EvaluatorRegistry | None = None,
     emit=None,
-    prediction_quote_fn=None,
-    arbitrage_snapshot_fn=None,
     breaking_snapshot_fn=None,
-    only_prediction: bool = False,
+    only_news: bool = False,
 ) -> list[dict]:
-    """Evaluate every armed alert against the latest price; return trigger events.
+    """Evaluate armed alerts against live market data / breaking news.
 
     Args:
         db: an open SQLAlchemy session.
         quote_fn: ``symbol -> market_data envelope`` (``{"data": {"price": ...}}``).
         now: clock injection (defaults to UTC now).
         cooldown: minimum gap between repeat-alert fires.
-        registry: evaluator registry (defaults to the MVP built-in registry).
+        registry: evaluator registry (defaults to the built-in registry).
         emit: optional callback invoked with each trigger event dict.
-        prediction_quote_fn: ``"PM:<id>" | "KX:<ticker>" -> envelope`` for
-            prediction-market symbols (defaults to
-            ``prediction_markets.get_market_price``). Prefixed IDs are
-            case-sensitive and never upper-cased.
-        arbitrage_snapshot_fn: ``() -> {"best_profit_pct": float | None}`` for
-            ``arbitrage_opportunity`` alerts (defaults to the latest persisted
-            scan in DuckDB).
         breaking_snapshot_fn: ``alert -> {"breaking": candidate | None,
             "guid_hash": str | None}`` for ``news_breaking`` alerts (defaults to
             refreshing feeds once per run, then ``news_gating.breaking_snapshot``).
-        only_prediction: evaluate only prediction-scoped alerts (PM:/KX:
-            symbols + arbitrage_opportunity) — used by the 24/7 hourly job so
-            stock alerts stay on their market-hours schedule.
+        only_news: evaluate only ``news_breaking`` alerts — used by the 24/7
+            breaking-news check so news alerts stay active after hours and on
+            weekends while price alerts follow market hours.
     """
     from app.models.alert import Alert
 
@@ -97,49 +76,25 @@ def evaluate_alerts(
     registry = registry or build_alert_registry()
 
     armed = db.query(Alert).filter(Alert.status == "armed").all()
-    if only_prediction:
-        armed = [
-            a
-            for a in armed
-            if a.condition_type == "arbitrage_opportunity"
-            or _is_prediction_symbol(a.symbol)
-        ]
+    if only_news:
+        armed = [a for a in armed if a.condition_type == "news_breaking"]
     if not armed:
         return []
 
-    if prediction_quote_fn is None:
-        from app.lib import prediction_markets
-
-        prediction_quote_fn = prediction_markets.get_market_price
-    if arbitrage_snapshot_fn is None:
-        arbitrage_snapshot_fn = _default_arbitrage_snapshot
-
     # Fetch each distinct symbol's price once per run.
     price_cache: dict[str, float | None] = {}
-    arbitrage_snapshot: dict | None = None
 
     def price_for(symbol: str) -> float | None:
-        # Prediction-market IDs are case-sensitive; only stock tickers upper-case.
-        if _is_prediction_symbol(symbol):
-            key = symbol
-            fetch = prediction_quote_fn
-        else:
-            key = symbol.upper()
-            fetch = quote_fn
+        key = symbol.upper()
         if key not in price_cache:
-            env = fetch(key)
+            env = quote_fn(key)
             data = env.get("data") if env else None
             price_cache[key] = data.get("price") if data else None
         return price_cache[key]
 
     events: list[dict] = []
     for alert in armed:
-        if alert.condition_type == "arbitrage_opportunity":
-            if arbitrage_snapshot is None:
-                arbitrage_snapshot = arbitrage_snapshot_fn()
-            snapshot = arbitrage_snapshot
-            price = snapshot.get("best_profit_pct") or 0.0
-        elif alert.condition_type == "news_breaking":
+        if alert.condition_type == "news_breaking":
             if breaking_snapshot_fn is None:
                 # Fetch feeds once per run, only when a news alert is armed.
                 from app.lib.alerts import news_gating
@@ -197,20 +152,25 @@ def evaluate_alerts(
     return events
 
 
-def run_alert_evaluation(only_prediction: bool = False) -> None:
+def run_alert_evaluation(only_news: bool = False) -> None:
     """Scheduler entrypoint: evaluate alerts against live market data.
 
-    Runs in the scheduler's thread pool. All failures are swallowed so a flaky
-    upstream can't crash the scheduler thread.
+    Wires ``dispatch_triggered_alert`` as the ``emit`` hook so every tripped
+    alert lands in the persistent Companion Inbox and optionally triggers an
+    autonomous agent investigation or workflow refresh.
     """
     try:
         from app.database import SessionLocal
         from app.lib import market_data
+        from app.lib.alerts.dispatch import dispatch_triggered_alert
 
         db = SessionLocal()
         try:
             events = evaluate_alerts(
-                db, quote_fn=market_data.get_quote, only_prediction=only_prediction
+                db,
+                quote_fn=market_data.get_quote,
+                only_news=only_news,
+                emit=dispatch_triggered_alert,
             )
             if events:
                 logger.info("Alert eval: %d alert(s) triggered", len(events))

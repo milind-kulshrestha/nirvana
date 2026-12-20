@@ -1,8 +1,0 @@
-{
-  "name": "yfinance",
-  "description": "Yahoo Finance — delayed quotes, history, fundamentals, earnings, news. 15-min delayed for US equities.",
-  "transport": "in-process",
-  "module": "app.lib.mcp.builtins.yfinance",
-  "is_builtin": true,
-  "enabled": true
-}

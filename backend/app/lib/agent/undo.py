@@ -3,7 +3,6 @@ from collections.abc import Callable
 from sqlalchemy.orm import Session
 
 from app.lib.agent.state_patch import PatchOp, StatePatch
-from app.models.etf_custom_symbol import EtfCustomSymbol
 from app.models.state_log import StateLog
 from app.models.watchlist import Watchlist
 from app.models.watchlist_item import WatchlistItem
@@ -19,10 +18,6 @@ def watchlist_snapshot(watchlist: Watchlist) -> dict:
         "name": watchlist.name,
         "items": sorted(item.symbol for item in watchlist.items),
     }
-
-
-def etf_snapshot(symbol: str, present: bool) -> dict:
-    return {"symbol": symbol, "present": present}
 
 
 def _state_patch(entry: StateLog, entity: str) -> dict:
@@ -89,34 +84,9 @@ def _apply_watchlist_inverse(db: Session, user_id: int, entry: StateLog) -> list
     return ["watchlists"]
 
 
-def _apply_etf_inverse(db: Session, user_id: int, entry: StateLog) -> list[str]:
-    patch = _state_patch(entry, "etf_custom_symbol")
-    before = entry.before_json
-    if not isinstance(before, dict):
-        raise UndoError(
-            f"StateLog entry {entry.id} does not contain an invertible ETF snapshot."
-        )
-    symbol = before.get("symbol")
-    present = before.get("present")
-    if not isinstance(symbol, str) or not isinstance(present, bool):
-        raise UndoError(
-            f"StateLog entry {entry.id} does not contain an invertible ETF snapshot."
-        )
-
-    current = db.query(EtfCustomSymbol).filter_by(symbol=symbol).first()
-    if present and current is None:
-        db.add(EtfCustomSymbol(symbol=symbol))
-    elif not present and current is not None:
-        db.delete(current)
-    db.flush()
-    return ["etf"]
-
-
 InverseApplier = Callable[[Session, int, StateLog], list[str]]
 INVERSE_APPLIERS: dict[str, InverseApplier] = {
     "watchlist": _apply_watchlist_inverse,
-    "add_etf_symbol": _apply_etf_inverse,
-    "remove_etf_symbol": _apply_etf_inverse,
 }
 
 

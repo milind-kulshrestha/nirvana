@@ -10,7 +10,6 @@ from app.lib.agent.permissions import Ask, resolve
 from app.lib.agent.state_log import record
 from app.lib.agent.tool_protocol import MutationTrigger, ToolClassification
 from app.models.conversation import Conversation
-from app.models.etf_custom_symbol import EtfCustomSymbol
 from app.models.pending_action import PendingAction
 from app.models.state_log import StateLog
 from app.models.user import User
@@ -154,34 +153,8 @@ def test_undo_watchlist_delete_recreates_watchlist_and_items(db):
     assert sorted(item.symbol for item in restored.items) == ["SCHD", "VYM"]
 
 
-@pytest.mark.parametrize(
-    ("action_type", "starts_present", "present_after_action", "present_after_undo"),
-    [
-        ("add_etf_symbol", False, True, False),
-        ("remove_etf_symbol", True, False, True),
-    ],
-)
-def test_undo_etf_mutation_restores_before_snapshot(
-    db, action_type, starts_present, present_after_action, present_after_undo
-):
-    if starts_present:
-        db.add(EtfCustomSymbol(symbol="QQQ"))
-        db.commit()
-
-    execute_action(db, action_type, {"symbol": "QQQ"})
-    assert (
-        db.query(EtfCustomSymbol).filter_by(symbol="QQQ").count() == 1
-    ) is present_after_action
-
-    undo_last_action(db)
-
-    assert (
-        db.query(EtfCustomSymbol).filter_by(symbol="QQQ").count() == 1
-    ) is present_after_undo
-
-
 def test_undo_of_already_undone_action_reports_no_op(db):
-    execute_action(db, "add_etf_symbol", {"symbol": "SPY"})
+    execute_action(db, "watchlist", {"operation": "create", "name": "Temp"})
     first_undo = undo_last_action(db)
     assert parse_result(first_undo)["status"] == "undone"
 
@@ -190,11 +163,11 @@ def test_undo_of_already_undone_action_reports_no_op(db):
     output = parse_result(second_undo)
     assert output["status"] == "no_op"
     assert "already been undone" in output["message"]
-    assert db.query(EtfCustomSymbol).filter_by(symbol="SPY").count() == 0
+    assert db.query(Watchlist).filter_by(name="Temp").count() == 0
 
 
 def test_non_invertible_latest_action_reports_clearly_without_guessing(db):
-    execute_action(db, "add_etf_symbol", {"symbol": "SPY"})
+    execute_action(db, "watchlist", {"operation": "create", "name": "Keep"})
     record(
         db,
         user_id=1,
@@ -208,7 +181,7 @@ def test_non_invertible_latest_action_reports_clearly_without_guessing(db):
     result = undo_last_action(db)
 
     assert result["error"] == "Action type 'save_view' is not invertible."
-    assert db.query(EtfCustomSymbol).filter_by(symbol="SPY").count() == 1
+    assert db.query(Watchlist).filter_by(name="Keep").count() == 1
     assert db.query(StateLog).filter_by(action_type="save_view").count() == 1
 
 
@@ -222,19 +195,19 @@ def test_undo_tool_is_destructive_and_defaults_to_ask():
 
 
 def test_undo_without_trigger_is_blocked_before_mutation(db):
-    execute_action(db, "add_etf_symbol", {"symbol": "DIA"})
+    execute_action(db, "watchlist", {"operation": "create", "name": "Protected"})
 
     result = undo_last_action(db, trigger=None)
 
     assert result["rule"] == "trigger_provenance"
     assert "Mutation blocked" in result["error"]
-    assert db.query(EtfCustomSymbol).filter_by(symbol="DIA").count() == 1
+    assert db.query(Watchlist).filter_by(name="Protected").count() == 1
 
 
 def test_undo_rolls_back_when_its_audit_entry_cannot_be_written(db, monkeypatch):
     from app.lib.agent import state_log
 
-    execute_action(db, "add_etf_symbol", {"symbol": "IWM"})
+    execute_action(db, "watchlist", {"operation": "create", "name": "Atomic"})
     real_record = state_log.record
 
     def fail_undo_audit(*args, **kwargs):
@@ -250,15 +223,15 @@ def test_undo_rolls_back_when_its_audit_entry_cannot_be_written(db, monkeypatch)
     result = undo_last_action(db)
 
     assert result["error"] == "audit unavailable"
-    assert db.query(EtfCustomSymbol).filter_by(symbol="IWM").count() == 1
-    assert db.query(StateLog).filter_by(action_type="add_etf_symbol").count() == 1
+    assert db.query(Watchlist).filter_by(name="Atomic").count() == 1
+    assert db.query(StateLog).filter_by(action_type="watchlist").count() == 1
     assert db.query(StateLog).filter_by(action_type="undo_last_action").count() == 1
 
 
 def test_failed_undo_can_be_retried(db, monkeypatch):
     from app.lib.agent import state_log
 
-    execute_action(db, "add_etf_symbol", {"symbol": "IWM"})
+    execute_action(db, "watchlist", {"operation": "create", "name": "Retryable"})
     real_record = state_log.record
 
     def fail_undo_audit(*args, **kwargs):
@@ -278,5 +251,5 @@ def test_failed_undo_can_be_retried(db, monkeypatch):
     assert failed_undo["error"] == "audit unavailable"
     assert retry["status"] == "undone"
     assert "already been undone" not in retry["message"]
-    assert db.query(EtfCustomSymbol).filter_by(symbol="IWM").count() == 0
+    assert db.query(Watchlist).filter_by(name="Retryable").count() == 0
     assert db.query(StateLog).filter_by(action_type="undo_last_action").count() == 2

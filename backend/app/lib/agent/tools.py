@@ -11,13 +11,15 @@ TOOL_DEFINITIONS = [
         "description": (
             "Execute Python in a per-conversation sandbox workspace for ad-hoc "
             "analytics the builtin tools can't express — backtests, factor "
-            "screens, custom transforms, and charts. pandas/numpy/matplotlib are "
+            "screens, statistical tests, custom transforms, and charts. "
+            "pandas, numpy, scipy, statsmodels, matplotlib, and duckdb are "
             "available. A read-only `nirvana_data` module is auto-injected: "
             "`nirvana_data.history(symbol)` returns a daily-OHLCV DataFrame, "
             "`nirvana_data.quotes([symbols])` returns cached quote dicts, "
             "`nirvana_data.fred(series_id)` returns FRED observations fetched via "
-            "`macro`, and `nirvana_data.result(\"r3\")` loads any stored tool "
-            "result by its handle as a DataFrame — compute on data this way "
+            "`macro`, `nirvana_data.result(\"r3\")` loads any stored tool "
+            "result by its handle as a DataFrame, and `nirvana_data.list_results()` "
+            "lists available handles — compute on data this way "
             "instead of pasting numbers into code. Write "
             "output files (PNG/CSV/MD/JSON) into the current directory — they are "
             "returned as artifacts and rendered on the canvas. Pure-compute and "
@@ -100,6 +102,65 @@ TOOL_DEFINITIONS = [
         "input_schema": {"type": "object", "properties": {}},
     },
     {
+        "name": "delete_script",
+        "description": "Permanently delete a saved persistent Python script by slug.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "slug": {
+                    "type": "string",
+                    "description": "Slug of the saved script to delete.",
+                },
+            },
+            "required": ["slug"],
+        },
+    },
+    {
+        "name": "calendar",
+        "description": (
+            "Query upcoming or recent market calendar events from the local "
+            "calendar database: earnings dates, dividends, stock splits, and "
+            "macro/economic releases (FOMC, CPI, NFP, GDP). Use this to check "
+            "upcoming catalysts for holdings or the market this week."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "days_ahead": {
+                    "type": "integer",
+                    "description": "Days ahead from today to include (default 14, max 90).",
+                },
+                "days_back": {
+                    "type": "integer",
+                    "description": "Days back from today to include (default 0, max 30).",
+                },
+                "event_type": {
+                    "type": "string",
+                    "enum": ["earnings", "dividend", "split", "macro", "economic"],
+                    "description": "Optional filter by event category.",
+                },
+                "symbol": {
+                    "type": "string",
+                    "description": "Optional ticker filter (e.g. NVDA).",
+                },
+                "holdings_only": {
+                    "type": "boolean",
+                    "description": "When true, restrict ticker-specific events to the user's watchlists and portfolio (macro events remain included).",
+                },
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "list_scheduled_jobs",
+        "description": (
+            "List all active background scheduled jobs (daily briefing, alert "
+            "evaluations, recurring view workflows, post-earnings summaries, "
+            "and scheduled scripts) with their next run time and cron schedule."
+        ),
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
         "name": "run_script",
         "description": (
             "Re-run a saved script by slug, optionally with params. Returns the "
@@ -117,176 +178,6 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["slug"],
-        },
-    },
-    {
-        "name": "get_quote",
-        "description": "Get real-time quote for a stock symbol including price, change, volume",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "symbol": {
-                    "type": "string",
-                    "description": "Stock ticker symbol (e.g., AAPL, MSFT)",
-                }
-            },
-            "required": ["symbol"],
-        },
-    },
-    {
-        "name": "search_prediction_markets",
-        "description": (
-            "Search prediction markets on Polymarket and Kalshi. Returns active "
-            "markets with YES/NO probabilities (0-1 scale), volume, liquidity, and "
-            "close dates. Search is substring-based over market questions."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Substring to match against market questions (e.g., 'fed', 'election')",
-                },
-                "platform": {
-                    "type": "string",
-                    "enum": ["polymarket", "kalshi"],
-                    "description": "Restrict to one platform; omit to search both",
-                },
-                "status": {
-                    "type": "string",
-                    "enum": ["active", "closed", "settled"],
-                    "description": "Market status filter (default: active)",
-                },
-                "limit": {
-                    "type": "integer",
-                    "description": "Max markets per platform (default: 20)",
-                },
-            },
-            "required": [],
-        },
-    },
-    {
-        "name": "get_prediction_market",
-        "description": (
-            "Get full detail for one prediction market by platform and ID "
-            "(Polymarket numeric ID or Kalshi ticker). Prices are probabilities "
-            "on the 0-1 scale."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "platform": {
-                    "type": "string",
-                    "enum": ["polymarket", "kalshi"],
-                    "description": "Which platform the market lives on",
-                },
-                "market_id": {
-                    "type": "string",
-                    "description": "Polymarket market ID (e.g., '512329') or Kalshi ticker (case-sensitive)",
-                },
-            },
-            "required": ["platform", "market_id"],
-        },
-    },
-    {
-        "name": "scan_prediction_arbitrage",
-        "description": (
-            "Scan Polymarket and Kalshi for cross-platform arbitrage: matched "
-            "markets where buying YES on one platform and selling on the other "
-            "locks a spread. Returns scored opportunities (profit %, liquidity, "
-            "match confidence, actionability). Requires Kalshi credentials; "
-            "results also persist to the arbitrage_opportunities DuckDB table."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "min_profit_pct": {
-                    "type": "number",
-                    "description": "Minimum profit percent after fees (default: 0.5)",
-                },
-                "min_liquidity_usd": {
-                    "type": "number",
-                    "description": "Minimum liquidity USD on both legs (default: 100)",
-                },
-            },
-            "required": [],
-        },
-    },
-    {
-        "name": "get_watchlists",
-        "description": "List the user's watchlists with item counts",
-        "input_schema": {
-            "type": "object",
-            "properties": {},
-            "required": [],
-        },
-    },
-    {
-        "name": "get_watchlist_items",
-        "description": "Get all stocks in a specific watchlist with their current quotes",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "watchlist_id": {
-                    "type": "integer",
-                    "description": "The watchlist ID",
-                }
-            },
-            "required": ["watchlist_id"],
-        },
-    },
-    {
-        "name": "get_price_history",
-        "description": "Get 6-month price history for a symbol (daily close prices)",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "symbol": {
-                    "type": "string",
-                    "description": "Stock ticker symbol",
-                }
-            },
-            "required": ["symbol"],
-        },
-    },
-    {
-        "name": "get_stock_metrics",
-        "description": (
-            "Composite per-stock metrics: performance (multi-period returns), "
-            "technicals (vol_30d, rsi_14, atr_pct, dist_ma200, high_52w_pct), and "
-            "valuation (pe, mktcap, div_yield). Optional `sections` trims the payload."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "symbol": {
-                    "type": "string",
-                    "description": "Stock ticker symbol",
-                },
-                "sections": {
-                    "type": "array",
-                    "items": {
-                        "type": "string",
-                        "enum": ["performance", "technicals", "valuation"],
-                    },
-                    "description": "Optional subset of sections to return; omit for all three.",
-                },
-            },
-            "required": ["symbol"],
-        },
-    },
-    {
-        "name": "search_symbol",
-        "description": "Search for a stock or ETF by name or partial ticker",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Search query (company name or ticker)",
-                }
-            },
-            "required": ["query"],
         },
     },
     {
@@ -456,28 +347,6 @@ TOOL_DEFINITIONS = [
         },
     },
     {
-        "name": "query_market_data",
-        "description": (
-            "Run a SQL query against the local market data cache (DuckDB). "
-            "Tables: daily_prices (symbol, date, open, high, low, close, volume), "
-            "quotes_cache (symbol, data, fetched_at), "
-            "fundamentals (symbol, data, fetched_at), "
-            "prediction_markets_cache (platform, market_id, data, fetched_at), "
-            "prediction_market_snapshots (platform, market_id, ts, question, "
-            "yes_bid, yes_ask, no_bid, no_ask, last_price, volume, liquidity)"
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "SQL SELECT query to execute against the DuckDB market data cache",
-                },
-            },
-            "required": ["query"],
-        },
-    },
-    {
         "name": "heartbeat",
         "description": "View or update the periodic monitoring checklist (~/.nirvana/HEARTBEAT.md).",
         "input_schema": {
@@ -511,116 +380,8 @@ TOOL_DEFINITIONS = [
         },
     },
     {
-        "name": "create_watchlist",
-        "description": (
-            "Create a new watchlist with a given name. Optionally pass "
-            "symbols[] to seed it in one step — prefer this over a separate "
-            "add_to_watchlist call per ticker when the list is known up front."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "name": {"type": "string", "description": "Name for the new watchlist"},
-                "symbols": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Optional ticker symbols to add immediately (e.g. ['AAPL', 'MSFT'])",
-                },
-            },
-            "required": ["name"],
-        },
-    },
-    {
-        "name": "add_to_watchlist",
-        "description": "Add a stock symbol to an existing watchlist",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "watchlist_id": {"type": "integer", "description": "The watchlist ID"},
-                "symbol": {
-                    "type": "string",
-                    "description": "Stock ticker symbol (e.g., AAPL)",
-                },
-            },
-            "required": ["watchlist_id", "symbol"],
-        },
-    },
-    {
-        "name": "delete_watchlist",
-        "description": "Delete a watchlist by ID (permanently removes the watchlist and all its items)",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "watchlist_id": {
-                    "type": "integer",
-                    "description": "The watchlist ID to delete",
-                },
-            },
-            "required": ["watchlist_id"],
-        },
-    },
-    {
-        "name": "remove_from_watchlist",
-        "description": "Remove a stock symbol from a watchlist",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "watchlist_id": {"type": "integer", "description": "The watchlist ID"},
-                "symbol": {
-                    "type": "string",
-                    "description": "Stock ticker symbol to remove",
-                },
-            },
-            "required": ["watchlist_id", "symbol"],
-        },
-    },
-    {
-        "name": "get_etf_snapshot",
-        "description": "Get the ETF dashboard snapshot with all tracked ETFs grouped by category",
-        "input_schema": {"type": "object", "properties": {}, "required": []},
-    },
-    {
-        "name": "get_etf_holdings",
-        "description": "Get top holdings for a specific ETF",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "symbol": {
-                    "type": "string",
-                    "description": "ETF ticker symbol (e.g., SPY, QQQ)",
-                },
-            },
-            "required": ["symbol"],
-        },
-    },
-    {
-        "name": "add_etf_symbol",
-        "description": "Add a custom ETF symbol to the ETF dashboard",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "symbol": {"type": "string", "description": "ETF ticker symbol to add"},
-            },
-            "required": ["symbol"],
-        },
-    },
-    {
-        "name": "remove_etf_symbol",
-        "description": "Remove a custom ETF symbol from the ETF dashboard",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "symbol": {
-                    "type": "string",
-                    "description": "ETF ticker symbol to remove",
-                },
-            },
-            "required": ["symbol"],
-        },
-    },
-    {
         "name": "undo_last_action",
-        "description": "Undo the last agent watchlist or ETF mutation in this conversation. Reports a no-op if that action was already undone and reports unsupported action types without guessing.",
+        "description": "Undo the last agent watchlist mutation in this conversation. Reports a no-op if that action was already undone and reports unsupported action types without guessing.",
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
@@ -857,6 +618,30 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["signals"],
+        },
+    },
+    {
+        "name": "web_fetch",
+        "description": (
+            "Read the clean full text of a specific public web URL (e.g. an "
+            "earnings press release, Fed statement, research paper, or IR page) "
+            "when `web_search` highlights are not sufficient. Uses Exa contents "
+            "when configured with automatic clean HTTP fallback. Large pages are "
+            "stored under a result handle (`rN`) for `read_result` / Python."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "Public http:// or https:// URL to fetch.",
+                },
+                "max_chars": {
+                    "type": "integer",
+                    "description": "Maximum characters to extract (default 30000, max 60000).",
+                },
+            },
+            "required": ["url"],
         },
     },
 ]

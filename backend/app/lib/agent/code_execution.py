@@ -394,6 +394,7 @@ Available helpers:
   quotes(symbols)                                    -> dict[str, dict]
   fred(series_id, start=None, end=None)              -> pandas.DataFrame (date, value)
   result(handle)                                     -> DataFrame (tabular) or raw payload
+  list_results()                                     -> list[{handle, tool, args}]
   connect()                                          -> read-only DuckDB connection
 
 Reads a snapshot of the cache the app exported into this workspace, so it works
@@ -501,6 +502,33 @@ def result(handle):
     import pandas as _pd
 
     return _pd.DataFrame(rows)
+
+
+def list_results():
+    """Return metadata for every stored tool result handle in this conversation."""
+    if not _os.path.isdir(_RESULTS_DIR):
+        return []
+    names = [
+        n
+        for n in _os.listdir(_RESULTS_DIR)
+        if n.startswith("r") and n.endswith(".json") and n[1:-5].isdigit()
+    ]
+    names.sort(key=lambda n: int(n[1:-5]))
+    items = []
+    for name in names:
+        try:
+            with open(_os.path.join(_RESULTS_DIR, name)) as f:
+                rec = _json.load(f)
+            items.append(
+                {
+                    "handle": rec.get("handle", name[:-5]),
+                    "tool": rec.get("tool"),
+                    "args": rec.get("args"),
+                }
+            )
+        except Exception:
+            continue
+    return items
 '''
 
 

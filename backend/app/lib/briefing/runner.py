@@ -294,6 +294,31 @@ def run_daily_briefing(
             run.status = "completed"
             if run.signal_count == 0:
                 logger.warning("briefing: view saved with 0 recorded signals")
+            try:
+                from app.models.inbox_item import InboxItem
+
+                db.add(
+                    InboxItem(
+                        user_id=user.id,
+                        kind="briefing_ready",
+                        title=f"Daily Briefing Ready — {run_date.strftime('%b %d')}",
+                        summary=(
+                            f"{run.shortlist_count or 0} shortlisted signal(s) from "
+                            f"{run.news_count or 0} staged news items."
+                        ),
+                        status="unread",
+                        conversation_id=conversation.id,
+                        view_slug=VIEW_SLUG,
+                        meta_json={
+                            "run_id": run.id,
+                            "run_date": run_date.isoformat(),
+                            "signal_count": run.signal_count,
+                            "shortlist_count": run.shortlist_count,
+                        },
+                    )
+                )
+            except Exception:
+                logger.debug("briefing: failed to record inbox item", exc_info=True)
         run.completed_at = datetime.utcnow()
         db.commit()
         logger.info(

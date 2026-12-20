@@ -201,8 +201,6 @@ class TestToolAffectedResources:
             # The watchlist composite (create/add/remove/delete ops) declares the
             # watchlists resource once at the tool level (epic #217).
             "watchlist": ("watchlists",),
-            "add_etf_symbol": ("etf",),
-            "remove_etf_symbol": ("etf",),
             # save_research/save_view folded into the workspace composite, which
             # declares both surfaces at the tool level (#223).
             "workspace": ("views", "research"),

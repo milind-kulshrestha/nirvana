@@ -37,6 +37,9 @@ class AlertCreate(BaseModel):
     params: dict = {}
     repeat: bool = False
     message: str | None = None
+    on_trigger: str | None = "notify"
+    on_trigger_prompt: str | None = None
+    on_trigger_view_slug: str | None = None
 
 
 class AlertUpdate(BaseModel):
@@ -44,6 +47,10 @@ class AlertUpdate(BaseModel):
     message: str | None = None
     repeat: bool | None = None
     rearm: bool = False
+    disable: bool = False
+    on_trigger: str | None = None
+    on_trigger_prompt: str | None = None
+    on_trigger_view_slug: str | None = None
 
 
 def _serialize(alert: Alert) -> dict:
@@ -56,6 +63,9 @@ def _serialize(alert: Alert) -> dict:
         "repeat": alert.repeat,
         "status": alert.status,
         "message": alert.message,
+        "on_trigger": alert.on_trigger or "notify",
+        "on_trigger_prompt": alert.on_trigger_prompt,
+        "on_trigger_view_slug": alert.on_trigger_view_slug,
         "last_triggered_at": (
             alert.last_triggered_at.isoformat() if alert.last_triggered_at else None
         ),
@@ -95,6 +105,9 @@ async def create(
             params=payload.params,
             repeat=payload.repeat,
             message=payload.message,
+            on_trigger=payload.on_trigger,
+            on_trigger_prompt=payload.on_trigger_prompt,
+            on_trigger_view_slug=payload.on_trigger_view_slug,
         )
     except (UnknownConditionError, ValueError) as e:
         raise HTTPException(status_code=422, detail=str(e))
@@ -114,13 +127,19 @@ async def patch(
     404 if the alert is missing or owned by another user, 422 on bad params.
     """
     sent = payload.model_fields_set
-    kwargs = {"rearm": payload.rearm}
+    kwargs = {"rearm": payload.rearm, "disable": payload.disable}
     if "params" in sent:
         kwargs["params"] = payload.params
     if "message" in sent:
         kwargs["message"] = payload.message
     if "repeat" in sent:
         kwargs["repeat"] = payload.repeat
+    if "on_trigger" in sent:
+        kwargs["on_trigger"] = payload.on_trigger
+    if "on_trigger_prompt" in sent:
+        kwargs["on_trigger_prompt"] = payload.on_trigger_prompt
+    if "on_trigger_view_slug" in sent:
+        kwargs["on_trigger_view_slug"] = payload.on_trigger_view_slug
     try:
         alert = update_alert(db, user_id=current_user.id, alert_id=alert_id, **kwargs)
     except AlertNotFoundError:

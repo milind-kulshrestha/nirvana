@@ -248,6 +248,24 @@ def _run_workflow(
             result.error = final["error"]
         else:
             result.status = "completed"
+            if trigger == MutationTrigger.APPROVED_SCHEDULE:
+                try:
+                    from app.models.inbox_item import InboxItem
+
+                    db.add(
+                        InboxItem(
+                            user_id=user.id,
+                            kind="workflow_completed",
+                            title=f"Report Ready: {title}",
+                            summary=(result.content or "")[:300] or f"Scheduled run for {slug} completed.",
+                            status="unread",
+                            conversation_id=conversation.id,
+                            view_slug=slug,
+                        )
+                    )
+                    db.commit()
+                except Exception:
+                    logger.debug("views_runner: failed to record inbox item", exc_info=True)
         result.completed_at = datetime.utcnow()
         logger.info(
             "views_runner: %s/%s run %s — %s", kind, slug, run_id, result.status

@@ -212,7 +212,8 @@ def compute_regime(watchlist_symbols: list[str], cache_key: str | None = None) -
 
 
 def regime_for_user(db, user_id: int) -> dict:
-    """compute_regime with breadth over ``user_id``'s watchlist symbols."""
+    """compute_regime with breadth over ``user_id``'s watchlists ∪ portfolio."""
+    from app.models.portfolio_position import PortfolioPosition
     from app.models.watchlist import Watchlist
     from app.models.watchlist_item import WatchlistItem
 
@@ -223,6 +224,14 @@ def regime_for_user(db, user_id: int) -> dict:
         .distinct()
         .all()
     )
-    return compute_regime(
-        [r.symbol.upper() for r in rows], cache_key=f"__regime__:{user_id}"
-    )
+    symbols = {r.symbol.upper() for r in rows if r.symbol}
+    try:
+        pf_rows = db.query(PortfolioPosition.symbol).distinct().all()
+        symbols.update(
+            r.symbol.upper()
+            for r in pf_rows
+            if r.symbol and "*" not in r.symbol and " " not in r.symbol
+        )
+    except Exception:
+        pass
+    return compute_regime(sorted(symbols), cache_key=f"__regime__:{user_id}")

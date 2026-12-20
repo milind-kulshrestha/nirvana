@@ -205,6 +205,18 @@ class ActionExecutor:
         from app.lib.agent.tool_protocol import MutationTrigger, ToolContext
 
         registry = build_builtin_registry()
+        # Mount enabled MCP tools so confirmed `mcp__*` pending actions resolve
+        # and execute instead of failing with "Unknown tool".
+        if action.action_type.startswith("mcp__"):
+            try:
+                from app.lib.mcp.bridge import assemble_mcp_tools
+
+                mcp_tools, _warnings = await assemble_mcp_tools()
+                for mcp_tool in mcp_tools:
+                    if registry.get(mcp_tool.name) is None:
+                        registry.register(mcp_tool)
+            except Exception as exc:
+                logger.warning("Failed to assemble MCP tools for confirm: %s", exc)
         tool = registry.get(action.action_type)
         if not tool:
             action.status = "failed"

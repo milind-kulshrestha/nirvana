@@ -7,8 +7,7 @@ default_skills:
   - portfolio-risk
   - alert-setup
   - factor-screen
-default_mcp_servers:
-  - yfinance
+default_mcp_servers: []
 default_custom_instructions:
   - show-citations
 ---

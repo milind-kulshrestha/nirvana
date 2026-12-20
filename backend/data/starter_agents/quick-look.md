@@ -5,8 +5,7 @@ icon: zap
 model: anthropic/claude-haiku-4-5-20251001
 default_skills:
   - quick-quote
-default_mcp_servers:
-  - yfinance
+default_mcp_servers: []
 default_custom_instructions:
   - terse-mode
 ---

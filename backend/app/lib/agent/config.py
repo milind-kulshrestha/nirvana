@@ -20,6 +20,9 @@ class HarnessConfig:
     max_overflow_retries: int = 2
     """Retries allowed on hard `ContextWindowExceededError`."""
 
+    max_verifier_repairs: int = 1
+    """Automatic in-turn repair retries when post-draft numeric verification fails."""
+
     overflow_keep_tool_uses: int = 3
     """Even fewer results kept on hard-overflow retries."""
 

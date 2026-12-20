@@ -46,6 +46,11 @@ class Alert(Base):
         String(10), nullable=False, default="armed"
     )  # armed|triggered|disabled
     message = Column(String, nullable=True)
+    # Autonomous companion action when this alert trips:
+    # "notify" (default) | "investigate" (headless agent turn) | "run_workflow"
+    on_trigger = Column(String(20), nullable=True, default="notify")
+    on_trigger_prompt = Column(String, nullable=True)
+    on_trigger_view_slug = Column(String(120), nullable=True)
     last_triggered_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 

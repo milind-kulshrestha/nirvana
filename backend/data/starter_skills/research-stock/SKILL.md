@@ -17,13 +17,16 @@ If they've already specified, skip this.
 
 ### 2. Gather data (tools, in parallel where possible)
 
-- `stocks(operation="quote", symbol)` — current price, change, market cap.
-- `get_history(symbol, period="6mo")` — recent trend, support/resistance.
-- `get_fundamentals(symbol)` — margins, growth, balance sheet.
-- `get_insider_trading(symbol, limit=20)` — Form 4 activity, last 90 days.
+- `stocks(operation="quote", symbol)` — current price, change, 200-day MA.
+- `stocks(operation="history", symbol, months=12, adjusted=true)` — recent total-return trend and drawdowns.
+- `stocks(operation="fundamentals", symbol)` — current snapshot (margins, growth, balance sheet, valuation).
+- `stocks(operation="metrics", symbol)` — multi-period performance and technicals.
+- `stocks(operation="insider_trades", symbol)` — Form 4 activity, last 90 days.
+- `filings(operation="facts", symbol, years=5)` — primary-source SEC XBRL 5-year revenue, operating income, FCF, debt, and share count trajectory.
+- `filings(operation="list", symbol, forms=["10-K", "10-Q"], limit=4)` — locate the latest annual/quarterly filing; call `filings(operation="read", symbol, form="10-K", section="Item 1A")` or `"Item 7"` when filing specifics matter.
+- For peer comparisons across 3+ names, use `stocks(operation="metrics", symbols=[...])` or fan out via `delegate_task`.
 
-If the user mentioned a specific concern (margins, debt, growth), pull the
-relevant `get_ratios(period="annual")` data.
+Use `execute_python` over the stored `filings` / `stocks` handles (`nirvana_data.result("rN")`) to compute multi-year CAGRs, margin deltas, or peer multiples — don't eyeball them.
 
 ### 3. Synthesis
 

@@ -422,6 +422,17 @@ class ViewNotFoundResult(StrictResultModel):
     slug: str
 
 
+class DeletedViewResult(StrictResultModel):
+    slug: str
+    status: str
+
+
+class StartedViewRunResult(StrictResultModel):
+    slug: str
+    run_id: str
+    status: str
+
+
 class WorkspaceResult(
     RootModel[
         SavedViewResult
@@ -429,9 +440,76 @@ class WorkspaceResult(
         | NotesResult
         | ViewNotFoundResult
         | ViewDocumentResult
+        | DeletedViewResult
+        | StartedViewRunResult
     ]
 ):
     pass
+
+
+class CalendarEventItemResult(StrictResultModel):
+    id: int
+    event_date: str
+    event_type: str
+    title: str
+    ticker: str | None
+    importance: str
+    source: str
+    details: dict[str, Any] | None
+
+
+class CalendarEventsResult(StrictResultModel):
+    start_date: str
+    end_date: str
+    count: int
+    events: list[CalendarEventItemResult]
+
+
+class AlertItemResult(StrictResultModel):
+    id: int
+    symbol: str
+    condition_type: str
+    params: dict[str, Any]
+    repeat: bool
+    status: str
+    message: str | None
+    on_trigger: str
+    on_trigger_prompt: str | None
+    on_trigger_view_slug: str | None
+    last_triggered_at: str | None
+    created_at: str | None
+
+
+class AlertsListResult(StrictResultModel):
+    count: int
+    alerts: list[AlertItemResult]
+
+
+class AlertDeletedResult(StrictResultModel):
+    alert_id: int
+    status: str
+
+
+class AlertsResult(RootModel[AlertsListResult | AlertItemResult | AlertDeletedResult]):
+    pass
+
+
+class DeletedScriptResult(StrictResultModel):
+    slug: str
+    status: str
+
+
+class ScheduledJobItemResult(StrictResultModel):
+    id: str
+    name: str
+    type: str
+    next_run_time: str | None
+    trigger: str
+
+
+class ScheduledJobsResult(StrictResultModel):
+    count: int
+    jobs: list[ScheduledJobItemResult]
 
 
 class PythonExecutionResult(StrictResultModel):
@@ -439,7 +517,7 @@ class PythonExecutionResult(StrictResultModel):
     capabilities: list[str]
     stdout: str
     stderr: str
-    exit_code: int
+    exit_code: int | None
     timed_out: bool
     stdout_truncated: bool
     stderr_truncated: bool
@@ -451,7 +529,7 @@ class ScriptExecutionResult(StrictResultModel):
     slug: str
     stdout: str
     stderr: str
-    exit_code: int
+    exit_code: int | None
     timed_out: bool
     stdout_truncated: bool
     stderr_truncated: bool
@@ -486,14 +564,20 @@ class DelegatedTaskResult(StrictResultModel):
     summary: str
 
 
+class WebFetchResult(StrictResultModel):
+    url: str
+    title: str = ""
+    source: str
+    total_chars: int
+    truncated: bool
+    text: str
+
+
 class DelegateTaskResult(StrictResultModel):
     results: list[DelegatedTaskResult]
 
 
 BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
-    "search_prediction_markets": MarketEnvelopeResult,
-    "get_prediction_market": MarketEnvelopeResult,
-    "scan_prediction_arbitrage": ArbitrageScanResult,
     "get_user_memory": MemoryFactsResult,
     "remember_fact": RememberFactResult,
     "forget_fact": ForgetFactResult,
@@ -503,15 +587,16 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "propose_action": PendingActionResult,
     "create_monitor": MonitorResult,
     "export_report": ExportResult,
-    "get_etf_snapshot": EtfSnapshotResult,
-    "get_etf_holdings": MarketEnvelopeResult,
-    "add_etf_symbol": EtfAddResult,
-    "remove_etf_symbol": EtfMutationResult,
     "undo_last_action": UndoResult,
     "get_portfolio": PortfolioResult,
     "web_search": WebSearchResult,
+    "web_fetch": WebFetchResult,
     "save_script": ScriptSavedResult,
     "list_scripts": ScriptsResult,
+    "delete_script": DeletedScriptResult,
+    "calendar": CalendarEventsResult,
+    "list_scheduled_jobs": ScheduledJobsResult,
+    "alerts": AlertsResult,
     "get_news_items": NewsItemsResult,
     "get_market_internals": MarketInternalsResult,
     "get_signal_history": SignalHistoryResult,
@@ -521,6 +606,7 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "watchlist": WatchlistResult,
     "stocks": StocksResult,
     "macro": MarketEnvelopeResult,
+    "filings": MarketEnvelopeResult,
     "read_result": ReadResultResult,
     "workspace": WorkspaceResult,
     "execute_python": PythonExecutionResult,

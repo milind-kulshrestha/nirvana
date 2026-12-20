@@ -15,8 +15,6 @@ from app.lib.agent.builtin_tools import (
     handle_get_watchlist_items,
     handle_get_portfolio_positions,
     handle_get_portfolio,
-    handle_get_etf_snapshot,
-    handle_get_etf_holdings,
 )
 from app.lib.agent.tool_protocol import ToolContext
 
@@ -160,35 +158,6 @@ class TestGetWatchlistItemsEnvelope:
         ctx.db.query.return_value.filter.return_value.first.return_value = None
         result = await handle_get_watchlist_items({"watchlist_id": 999}, ctx)
         assert result.is_error
-
-
-class TestGetEtfSnapshotEnvelope:
-    @pytest.mark.asyncio
-    async def test_returns_envelope(self, ctx):
-        with patch("app.lib.market_cache.get_etf_snapshot") as mock_snap:
-            mock_snap.return_value = {"groups": {}, "built_at": "2026-04-18T12:00:00"}
-            result = await handle_get_etf_snapshot({}, ctx)
-        assert not result.is_error
-        output = result.output
-        assert output["meta"]["source"] == "cache"
-
-    @pytest.mark.asyncio
-    async def test_empty_snapshot_not_wrapped(self, ctx):
-        with patch("app.lib.market_cache.get_etf_snapshot") as mock_snap:
-            mock_snap.return_value = None
-            result = await handle_get_etf_snapshot({}, ctx)
-        assert not result.is_error
-        assert result.output.get("message") is not None
-
-
-class TestGetEtfHoldingsEnvelope:
-    @pytest.mark.asyncio
-    async def test_cached_returns_envelope(self, ctx):
-        with patch("app.lib.market_cache.get_etf_holdings") as mock_hold:
-            mock_hold.return_value = [{"symbol": "AAPL", "weight": 6.5}]
-            result = await handle_get_etf_holdings({"symbol": "SPY"}, ctx)
-        assert not result.is_error
-        assert result.output["meta"]["symbol"] == "SPY"
 
 
 def _mock_position(number, name, acct_type, symbol):

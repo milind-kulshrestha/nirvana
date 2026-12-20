@@ -726,6 +726,83 @@ def get_insider_trading(symbol: str) -> dict:
     )
 
 
+def get_sec_filings(
+    symbol: str,
+    forms: list[str] | None = None,
+    limit: int = 10,
+) -> dict:
+    """Return an SEC filings index envelope for ``symbol``."""
+    from app.lib.providers.sec_edgar import SECEdgarProvider
+
+    sym = symbol.upper()
+    provider = SECEdgarProvider()
+    try:
+        filings = provider.list_filings(sym, forms=forms, limit=limit)
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+    return wrap_market_result(
+        data={"symbol": sym, "filings": filings, "count": len(filings)},
+        symbol=sym,
+        source="sec_edgar",
+        ttl_seconds=_TTL_INSIDER,
+    )
+
+
+def get_sec_xbrl_facts(
+    symbol: str,
+    metrics: list[str] | None = None,
+    years: int = 5,
+    period: str = "both",
+) -> dict:
+    """Return an SEC XBRL standardized financial facts envelope for ``symbol``."""
+    from app.lib.providers.sec_edgar import SECEdgarProvider
+
+    sym = symbol.upper()
+    provider = SECEdgarProvider()
+    try:
+        facts = provider.get_company_facts(
+            sym, metrics=metrics, years=years, period=period
+        )
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+    return wrap_market_result(
+        data=facts,
+        symbol=sym,
+        source="sec_edgar",
+        ttl_seconds=_TTL_FUNDAMENTALS,
+    )
+
+
+def read_sec_filing(
+    symbol: str,
+    accession_number: str | None = None,
+    form: str = "10-K",
+    section: str | None = None,
+    max_chars: int = 40_000,
+) -> dict:
+    """Return an SEC filing text/section envelope for ``symbol``."""
+    from app.lib.providers.sec_edgar import SECEdgarProvider
+
+    sym = symbol.upper()
+    provider = SECEdgarProvider()
+    try:
+        doc = provider.read_filing(
+            sym,
+            accession_number=accession_number,
+            form=form,
+            section=section,
+            max_chars=max_chars,
+        )
+    except ProviderError as exc:
+        return _failure_envelope(sym, exc)
+    return wrap_market_result(
+        data=doc,
+        symbol=sym,
+        source="sec_edgar",
+        ttl_seconds=_TTL_FUNDAMENTALS,
+    )
+
+
 __all__ = [
     "get_quote",
     "get_history",
@@ -735,4 +812,7 @@ __all__ = [
     "get_fundamentals",
     "get_earnings",
     "get_insider_trading",
+    "get_sec_filings",
+    "get_sec_xbrl_facts",
+    "read_sec_filing",
 ]

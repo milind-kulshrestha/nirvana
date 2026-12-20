@@ -255,6 +255,9 @@ class ChatService:
         async for event in agent.stream_response(messages):
             if event["type"] == "token":
                 full_response += event["content"]
+            elif event["type"] == "verifier_retry":
+                # Draft answer failed verification; reset before the repair pass streams.
+                full_response = ""
             elif event["type"] == "thinking":
                 thinking += event["content"]
             elif event["type"] in ("tool_call", "tool_result"):
@@ -452,6 +455,9 @@ class ChatService:
         ):
             if event["type"] == "token":
                 full_response += event["content"]
+            elif event["type"] == "verifier_retry":
+                # Draft answer failed verification; reset before the repair pass streams.
+                full_response = ""
             elif event["type"] == "thinking":
                 thinking += event["content"]
             elif event["type"] == "done":

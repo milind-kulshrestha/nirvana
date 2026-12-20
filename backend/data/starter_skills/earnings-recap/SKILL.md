@@ -7,14 +7,15 @@ description: Summarize a company's most recent earnings report — beats/misses,
 
 ### 1. Pull the data
 
-- `get_earnings(symbol, limit=4)` — last 4 quarters, EPS actual vs. estimate.
-- `get_fundamentals(symbol)` — revenue trajectory, margins.
+- `stocks(operation="earnings", symbol)` — quarterly EPS / revenue trajectory.
+- `stocks(operation="fundamentals", symbol)` — revenue trajectory, margins.
 - `stocks(operation="quote", symbol)` — current price for context vs. the post-earnings move.
+- `filings(operation="list", symbol, forms=["10-Q", "10-K", "8-K"], limit=6)` — check whether the 10-Q/10-K or earnings 8-K is filed, and pull `filings(operation="facts", symbol, years=3)` for primary GAAP history.
 
-### 2. Locate the SEC filing
+### 2. Pull call commentary & filing highlights
 
-Use the `sec-edgar` MCP to find the most recent 10-Q (or 10-K for Q4). Note the
-filing date.
+- If a recent 10-Q/10-K is on EDGAR, inspect MD&A via `filings(operation="read", symbol, form="10-Q", section="Item 2")` (or `Item 7` on a 10-K).
+- Use `web_search(category="financial report")` (and `web_fetch` if needed) to locate earnings call commentary, guidance ranges, and Q&A highlights. Note the exact filing/release date.
 
 ### 3. Structure the recap
 

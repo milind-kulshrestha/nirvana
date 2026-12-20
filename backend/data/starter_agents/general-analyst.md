@@ -5,10 +5,9 @@ icon: chart-line
 model: anthropic/claude-sonnet-4-6
 default_skills:
   - research-stock
+  - empirical-research
   - quick-quote
-default_mcp_servers:
-  - yfinance
-  - sec-edgar
+default_mcp_servers: []
 default_custom_instructions:
   - show-citations
 ---

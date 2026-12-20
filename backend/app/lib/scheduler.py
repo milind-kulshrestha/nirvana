@@ -31,17 +31,40 @@ ET = ZoneInfo("America/New_York")
 # ---------------------------------------------------------------------------
 
 
-def _get_all_watchlist_symbols() -> list[str]:
-    """Query the app database for every unique symbol across all watchlists."""
+def _is_tradeable_symbol(symbol: str | None) -> bool:
+    """Exclude cash/brokerage placeholders like ``SPAXX**`` or ``Pending Activity``."""
+    if not symbol:
+        return False
+    s = symbol.strip()
+    return bool(s) and "*" not in s and " " not in s
+
+
+def _get_all_tracked_symbols() -> list[str]:
+    """Query the app database for every unique tradeable symbol across
+    watchlists AND portfolio positions (the unified investment universe)."""
     from app.database import SessionLocal
+    from app.models.portfolio_position import PortfolioPosition
     from app.models.watchlist_item import WatchlistItem
 
     db = SessionLocal()
     try:
-        rows = db.query(WatchlistItem.symbol).distinct().all()
-        return [row[0].upper() for row in rows]
+        wl_rows = db.query(WatchlistItem.symbol).distinct().all()
+        symbols = {row[0].upper() for row in wl_rows if _is_tradeable_symbol(row[0])}
+        try:
+            pf_rows = db.query(PortfolioPosition.symbol).distinct().all()
+            symbols.update(
+                row[0].upper() for row in pf_rows if _is_tradeable_symbol(row[0])
+            )
+        except Exception:
+            pass  # Graceful fallback if table absent in minimal test DB
+        return sorted(symbols)
     finally:
         db.close()
+
+
+def _get_all_watchlist_symbols() -> list[str]:
+    """Back-compat alias returning the unified tracked universe (watchlists + portfolio)."""
+    return _get_all_tracked_symbols()
 
 
 # ---------------------------------------------------------------------------
@@ -169,24 +192,29 @@ def evaluate_alerts_job() -> None:
         logger.exception("Scheduler: evaluate_alerts_job failed")
 
 
+def evaluate_news_alerts_job() -> None:
+    """Evaluate armed breaking-news alerts 24/7 (after hours and weekends)."""
+    try:
+        from app.lib.alerts import evaluation
+
+        evaluation.run_alert_evaluation(only_news=True)
+    except Exception:
+        logger.exception("Scheduler: evaluate_news_alerts_job failed")
+
+
+def evaluate_signal_outcomes_job() -> None:
+    """Weekly outcome review: score mature briefing signals against realized prices."""
+    try:
+        from app.lib.briefing import outcomes
+
+        outcomes.run_signal_outcome_job()
+    except Exception:
+        logger.exception("Scheduler: evaluate_signal_outcomes_job failed")
+
+
 # ---------------------------------------------------------------------------
 # Job 5: Scheduled script runs (issue #91)
 # ---------------------------------------------------------------------------
-
-
-def refresh_prediction_markets_job() -> None:
-    """Snapshot prediction markets + scan for cross-platform arbitrage.
-
-    Thin scheduler shim around ``prediction_arbitrage.run_scheduled_refresh``
-    (which owns per-market error handling and swallows its own errors). Wrapped
-    again here so an import failure can't crash the scheduler thread.
-    """
-    try:
-        from app.lib import prediction_arbitrage
-
-        prediction_arbitrage.run_scheduled_refresh()
-    except Exception:
-        logger.exception("Scheduler: refresh_prediction_markets_job failed")
 
 
 def run_scheduled_scripts_job() -> None:
@@ -432,7 +460,12 @@ def run_event_view_workflows_job(when: str, *, day_offset: int = 0) -> None:
         if not due:
             return
 
-        on_date = _today_et() - timedelta(days=day_offset)
+        today = _today_et()
+        if day_offset == 1 and today.weekday() == 0:
+            # Monday morning sweep looks back to Friday's post-close events.
+            on_date = today - timedelta(days=3)
+        else:
+            on_date = today - timedelta(days=day_offset)
         from app.lib import views_runner
 
         tickers_by_type: dict[str, set[str]] = {}
@@ -530,17 +563,29 @@ scheduler.add_job(
     replace_existing=True,
 )
 
-# Job 4b: hourly at :05, 24/7 — prediction markets don't keep NYSE hours.
-# Snapshots the top active markets and runs the cross-platform arbitrage scan
-# whose result the arbitrage_opportunity alert evaluator reads.
+# Job 4b: every 15 minutes 24/7 — breaking-news alerts stay live after hours & weekends.
 scheduler.add_job(
-    refresh_prediction_markets_job,
+    evaluate_news_alerts_job,
     CronTrigger(
-        minute=5,
+        minute="5,20,35,50",
         timezone=ET,
     ),
-    id="refresh_prediction_markets",
-    name="Refresh prediction markets + arbitrage scan",
+    id="evaluate_news_alerts",
+    name="Evaluate breaking-news alerts (24/7)",
+    replace_existing=True,
+)
+
+# Job 4c: Fridays 6:30 PM ET — score mature briefing signals against realized prices.
+scheduler.add_job(
+    evaluate_signal_outcomes_job,
+    CronTrigger(
+        day_of_week="fri",
+        hour=18,
+        minute=30,
+        timezone=ET,
+    ),
+    id="evaluate_signal_outcomes",
+    name="Evaluate briefing signal outcomes",
     replace_existing=True,
 )
 

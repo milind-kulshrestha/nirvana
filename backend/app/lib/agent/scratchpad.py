@@ -19,6 +19,49 @@ logger = logging.getLogger(__name__)
 
 _NIRVANA_DIR = Path.home() / ".nirvana"
 
+# Soft call limits by tool or composite prefix ("stocks:*", "macro:*", ...).
+# Data fan-out and analytics tools need headroom for multi-asset / multi-series
+# research; repetitive identical calls are still caught by query similarity.
+_TOOL_SOFT_LIMITS: dict[str, int] = {
+    "stocks": 12,
+    "macro": 12,
+    "filings": 10,
+    "read_result": 12,
+    "web_fetch": 8,
+    "execute_python": 8,
+    "delegate_task": 6,
+    "web_search": 6,
+}
+
+_QUERY_ARG_KEYS = (
+    "query",
+    "search",
+    "question",
+    "q",
+    "text",
+    "input",
+    "symbol",
+    "series_id",
+    "url",
+    "accession_number",
+    "handle",
+)
+
+
+def extract_query_arg(args: dict | None) -> str | None:
+    """Extract a representative target/query string from tool arguments."""
+    if not isinstance(args, dict):
+        return None
+    for key in _QUERY_ARG_KEYS:
+        val = args.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    for list_key in ("symbols", "series_ids", "urls"):
+        val = args.get(list_key)
+        if isinstance(val, list) and val:
+            return ",".join(str(v).strip() for v in val if str(v).strip()) or None
+    return None
+
 
 class Scratchpad:
     """Append-only JSONL log of agent work, scoped to a conversation session.
@@ -32,6 +75,23 @@ class Scratchpad:
 
     _max_calls_per_tool: int = 3
     _similarity_threshold: float = 0.7
+
+    @staticmethod
+    def tool_call_key(tool_name: str, args: dict | None = None) -> str:
+        """Return a stable tracking key scoped to ``tool:operation`` for composites."""
+        if isinstance(args, dict):
+            op = args.get("operation")
+            if isinstance(op, str) and op.strip():
+                return f"{tool_name}:{op.strip()}"
+        return tool_name
+
+    def _limit_for(self, tool_key: str) -> int:
+        if tool_key in _TOOL_SOFT_LIMITS:
+            return _TOOL_SOFT_LIMITS[tool_key]
+        base = tool_key.split(":", 1)[0]
+        if base in _TOOL_SOFT_LIMITS:
+            return _TOOL_SOFT_LIMITS[base]
+        return self._max_calls_per_tool
 
     def __init__(
         self,
@@ -72,27 +132,32 @@ class Scratchpad:
         result: str,
         *,
         tool_use_id: str | None = None,
+        handle: str | None = None,
     ) -> None:
         """Record a tool result to the scratchpad.
 
         ``tool_use_id`` keys the session tool-call registry the verifier reads
         (#277); it stays ``None`` for callers that don't carry one.
+        ``handle`` exposes the result_store handle (e.g. ``r1``) on both inline
+        results and receipts so the model can reference any prior result in
+        ``execute_python`` or ``read_result``.
         """
         try:
             parsed = json.loads(result)
         except (json.JSONDecodeError, TypeError):
             parsed = result
 
-        self._append(
-            {
-                "type": "tool_result",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "toolName": tool_name,
-                "args": args,
-                "result": parsed,
-                "tool_use_id": tool_use_id,
-            }
-        )
+        entry: dict = {
+            "type": "tool_result",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "toolName": tool_name,
+            "args": args,
+            "result": parsed,
+            "tool_use_id": tool_use_id,
+        }
+        if handle:
+            entry["handle"] = handle
+        self._append(entry)
 
     def get_session_tool_calls(self) -> dict:
         """Return ``{tool_use_id: envelope}`` for entries that carry an id (#277).
@@ -126,22 +191,23 @@ class Scratchpad:
         Calls are never hard-blocked — only warned.
         """
         count = self._tool_call_counts.get(tool_name, 0)
+        limit = self._limit_for(tool_name)
 
-        if count >= self._max_calls_per_tool:
+        if count >= limit:
             return {
                 "allowed": True,
                 "warning": (
                     f"{tool_name} has been called {count} times (suggested limit: "
-                    f"{self._max_calls_per_tool}). Consider a different approach."
+                    f"{limit}). Consider a different approach."
                 ),
             }
 
-        if count == self._max_calls_per_tool - 1:
+        if count == limit - 1:
             return {
                 "allowed": True,
                 "warning": (
                     f"{tool_name} is approaching its suggested limit "
-                    f"({count + 1}/{self._max_calls_per_tool} calls)."
+                    f"({count + 1}/{limit} calls)."
                 ),
             }
 
@@ -184,7 +250,9 @@ class Scratchpad:
                 # Format args as k=v pairs
                 args_str = ", ".join(f"{k}={v!r}" for k, v in args.items())
                 result_str = self._stringify_result(result)
-                parts.append(f"### {tool_name}({args_str})\n{result_str}")
+                handle = entry.get("handle")
+                prefix = f"[{handle}] " if handle else ""
+                parts.append(f"### {prefix}{tool_name}({args_str})\n{result_str}")
 
         return "\n\n".join(parts)
 
@@ -195,12 +263,13 @@ class Scratchpad:
 
         lines = ["## Tool Usage This Query\n"]
         for tool_name, count in self._tool_call_counts.items():
-            if count >= self._max_calls_per_tool:
+            limit = self._limit_for(tool_name)
+            if count >= limit:
                 lines.append(
-                    f"- {tool_name}: {count}/{self._max_calls_per_tool} calls (over suggested limit)"
+                    f"- {tool_name}: {count}/{limit} calls (over suggested limit)"
                 )
             else:
-                lines.append(f"- {tool_name}: {count}/{self._max_calls_per_tool} calls")
+                lines.append(f"- {tool_name}: {count}/{limit} calls")
 
         lines.append(
             "\nNote: If a tool isn't returning useful results after several attempts, "
@@ -293,30 +362,17 @@ class Scratchpad:
         for entry in entries:
             entry_type = entry.get("type")
             if entry_type == "tool_result":
-                tool_name = entry.get("toolName", "")
-                self._tool_call_counts[tool_name] = (
-                    self._tool_call_counts.get(tool_name, 0) + 1
+                args = entry.get("args", {})
+                tool_key = self.tool_call_key(entry.get("toolName", ""), args)
+                self._tool_call_counts[tool_key] = (
+                    self._tool_call_counts.get(tool_key, 0) + 1
                 )
                 # Restore tool queries for similarity tracking
-                args = entry.get("args", {})
-                query_arg = None
-                for key in (
-                    "query",
-                    "search",
-                    "question",
-                    "q",
-                    "text",
-                    "input",
-                    "symbol",
-                ):
-                    val = args.get(key)
-                    if isinstance(val, str):
-                        query_arg = val
-                        break
+                query_arg = extract_query_arg(args)
                 if query_arg:
-                    if tool_name not in self._tool_queries:
-                        self._tool_queries[tool_name] = []
-                    self._tool_queries[tool_name].append(query_arg)
+                    if tool_key not in self._tool_queries:
+                        self._tool_queries[tool_key] = []
+                    self._tool_queries[tool_key].append(query_arg)
             elif entry_type == "context_clear":
                 for idx in entry.get("cleared_indices", []):
                     self._cleared_tool_indices.add(idx)
@@ -367,24 +423,31 @@ class Scratchpad:
         return entries
 
     def _tokenize(self, query: str) -> set[str]:
-        """Tokenize a query for similarity comparison."""
-        # Remove punctuation, lowercase, split
+        """Tokenize a query for similarity comparison.
+
+        Preserves short tokens (e.g. 1-2 letter tickers like 'GE', 'MS', 'F')
+        so distinct short symbols never collapse to empty sets.
+        """
         translator = str.maketrans("", "", string.punctuation)
         words = query.translate(translator).lower().split()
-        return {w for w in words if len(w) > 2}
+        long_words = {w for w in words if len(w) > 2}
+        return long_words if long_words else set(words)
 
     def _jaccard(self, set1: set, set2: set) -> float:
         """Compute Jaccard similarity between two sets."""
-        if not set1 and not set2:
-            return 1.0
+        if not set1 or not set2:
+            return 0.0
         intersection = set1 & set2
         union = set1 | set2
         return len(intersection) / len(union) if union else 0.0
 
     def _find_similar_query(self, query: str, previous: list[str]) -> str | None:
         """Return the first previous query with Jaccard similarity >= threshold."""
+        norm = query.strip().lower()
         tokens = self._tokenize(query)
         for prev in previous:
+            if norm and norm == prev.strip().lower():
+                return prev
             prev_tokens = self._tokenize(prev)
             if self._jaccard(tokens, prev_tokens) >= self._similarity_threshold:
                 return prev

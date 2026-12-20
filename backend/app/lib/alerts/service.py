@@ -44,6 +44,23 @@ def normalize_alert_payload(payload: dict) -> dict:
     }
 
 
+VALID_ON_TRIGGER = ("notify", "investigate", "run_workflow")
+
+
+def _validate_on_trigger(
+    on_trigger: str | None,
+    on_trigger_view_slug: str | None = None,
+) -> str:
+    mode = (on_trigger or "notify").strip().lower()
+    if mode not in VALID_ON_TRIGGER:
+        raise ValueError(
+            f"on_trigger must be one of {', '.join(VALID_ON_TRIGGER)} (got {on_trigger!r})"
+        )
+    if mode == "run_workflow" and not (on_trigger_view_slug or "").strip():
+        raise ValueError("on_trigger='run_workflow' requires on_trigger_view_slug")
+    return mode
+
+
 def create_alert(
     db,
     *,
@@ -53,6 +70,9 @@ def create_alert(
     params: dict,
     repeat: bool = False,
     message: str | None = None,
+    on_trigger: str | None = "notify",
+    on_trigger_prompt: str | None = None,
+    on_trigger_view_slug: str | None = None,
     registry: EvaluatorRegistry | None = None,
 ):
     """Validate and persist a single :class:`Alert`. Returns the saved row.
@@ -70,14 +90,9 @@ def create_alert(
     registry = registry or build_alert_registry()
     evaluator = registry.resolve(condition_type)  # UnknownConditionError if absent
     evaluator.validate(params)  # ValueError on malformed params
+    trigger_mode = _validate_on_trigger(on_trigger, on_trigger_view_slug)
 
-    # Prediction-market symbols (PM:<id> / KX:<ticker>) keep the ID's case —
-    # Polymarket IDs are case-sensitive. Only the prefix is normalized.
-    prefix, sep, rest = symbol.partition(":")
-    if sep and prefix.upper() in ("PM", "KX"):
-        normalized_symbol = f"{prefix.upper()}:{rest}"
-    else:
-        normalized_symbol = symbol.upper()
+    normalized_symbol = symbol.upper()
 
     alert = Alert(
         user_id=user_id,
@@ -87,6 +102,9 @@ def create_alert(
         repeat=repeat,
         status="armed",
         message=message,
+        on_trigger=trigger_mode,
+        on_trigger_prompt=(on_trigger_prompt or "").strip() or None,
+        on_trigger_view_slug=(on_trigger_view_slug or "").strip() or None,
     )
     db.add(alert)
     db.commit()
@@ -131,14 +149,19 @@ def update_alert(
     message=_UNSET,
     repeat=_UNSET,
     rearm: bool = False,
+    disable: bool = False,
+    on_trigger=_UNSET,
+    on_trigger_prompt=_UNSET,
+    on_trigger_view_slug=_UNSET,
     registry: EvaluatorRegistry | None = None,
 ):
-    """Edit an owned alert's ``params``/``message``/``repeat`` and/or re-arm it.
+    """Edit an owned alert's ``params``/``message``/``repeat``/``on_trigger``
+    and/or re-arm or disable it.
 
     Only the fields passed are touched (``_UNSET`` sentinel). New ``params`` are
     re-validated against the row's evaluator before persisting. ``rearm=True``
-    resets a ``triggered`` alert back to ``armed``. Raises ``AlertNotFoundError``
-    if the alert is missing or owned by another user, ``ValueError`` on bad params.
+    resets a ``triggered`` or ``disabled`` alert back to ``armed``;
+    ``disable=True`` pauses it as ``disabled``.
     """
     alert = _owned_alert(db, user_id=user_id, alert_id=alert_id)
 
@@ -151,7 +174,20 @@ def update_alert(
         alert.message = message
     if repeat is not _UNSET:
         alert.repeat = bool(repeat)
-    if rearm:
+    if on_trigger is not _UNSET or on_trigger_view_slug is not _UNSET:
+        next_mode = alert.on_trigger if on_trigger is _UNSET else on_trigger
+        next_slug = (
+            alert.on_trigger_view_slug
+            if on_trigger_view_slug is _UNSET
+            else on_trigger_view_slug
+        )
+        alert.on_trigger = _validate_on_trigger(next_mode, next_slug)
+        alert.on_trigger_view_slug = (next_slug or "").strip() or None
+    if on_trigger_prompt is not _UNSET:
+        alert.on_trigger_prompt = (on_trigger_prompt or "").strip() or None
+    if disable:
+        alert.status = "disabled"
+    elif rearm:
         alert.status = "armed"
 
     db.commit()

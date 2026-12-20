@@ -59,7 +59,6 @@ def test_seeder_copies_all_starters(tmp_home):
     assert summary["agents"]
     assert summary["skills"]
     assert summary["custom-instructions"]
-    assert summary["mcp-servers"]
     assert summary["views"]
     # All starter agents land on disk
     for slug in (
@@ -83,8 +82,20 @@ def test_artifact_starters_load_through_strict_validators(tmp_home):
     builder = agents.load_agent_strict("artifact-builder")
     assert "view-authoring" in builder.default_skills
 
-    for slug in ("view-authoring", "earnings-analysis"):
+    for slug in ("view-authoring", "earnings-analysis", "empirical-research", "yield-curve-read", "factor-screen"):
         assert skills.load_strict(slug).body.strip()
+
+    from app.lib.files import instructions
+
+    assert instructions.load_strict("research-rigor").body.strip()
+
+    deep = agents.load_agent_strict("deep-research")
+    assert "empirical-research" in deep.default_skills
+    assert "research-rigor" in deep.default_custom_instructions
+
+    macro = agents.load_agent_strict("macro-strategist")
+    assert "empirical-research" in macro.default_skills
+    assert "research-rigor" in macro.default_custom_instructions
 
     example = views.load_strict("example-dashboard")
     assert example.title

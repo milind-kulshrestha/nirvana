@@ -6,9 +6,7 @@ model: anthropic/claude-sonnet-4-6
 default_skills:
   - bear-case
   - research-stock
-default_mcp_servers:
-  - yfinance
-  - sec-edgar
+default_mcp_servers: []
 default_custom_instructions:
   - show-citations
   - cite-sec
