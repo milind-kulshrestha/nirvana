@@ -1,5 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom';
-import { Suspense, useEffect } from 'react';
+import { Suspense } from 'react';
 import { Toaster } from 'sonner';
 import LeftSidebar from '../components/layout/LeftSidebar';
 import GlobalTopNav from '../components/layout/GlobalTopNav';
@@ -7,25 +7,13 @@ import PillarSubNav from '../components/layout/PillarSubNav';
 import AgentDrawer from '../components/layout/AgentDrawer';
 import CommandPalette from '../components/CommandPalette';
 import ErrorBoundary from '../components/ErrorBoundary';
-import useAlertNotifications from '../hooks/useAlertNotifications';
-import useBriefingNotification from '../hooks/useBriefingNotification';
-import useInboxStore from '../stores/inboxStore';
-
-const PULSE_POLL_MS = 30_000;
+import useWorkspacePulse from '../hooks/useWorkspacePulse';
 
 export default function Workspace() {
-  // Poll fired alerts and surface them (native OS notification / toast) — #80.
-  useAlertNotifications();
-  // Poll the daily briefing and announce a fresh one — #98.
-  useBriefingNotification();
-  const fetchPulse = useInboxStore((s) => s.fetchPulse);
+  // Unified background pulse: refreshes inbox/attention counts and surfaces
+  // newly arrived alerts, investigations, workflows, and briefings.
+  useWorkspacePulse();
   const location = useLocation();
-
-  useEffect(() => {
-    fetchPulse();
-    const id = setInterval(fetchPulse, PULSE_POLL_MS);
-    return () => clearInterval(id);
-  }, [fetchPulse]);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden">

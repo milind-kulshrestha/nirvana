@@ -1,40 +1,20 @@
 import { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import useLayoutStore from '../../stores/layoutStore';
-import useAuthStore from '../../stores/authStore';
 import useChatStore from '../../stores/chatStore';
 import useFilesStore from '../../stores/filesStore';
 import usePinsStore from '../../stores/pinsStore';
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from '../ui/context-menu';
 import SlugDialog from '../workspace/SlugDialog';
 import ConfirmDialog from '../workspace/ConfirmDialog';
 import {
   Plus,
   Search as SearchIcon,
-  Pin,
-  PinOff,
-  Pencil,
-  Copy,
-  Trash2,
   MessageSquare,
-  Bot,
-  Sparkles,
   FileText,
-  Server,
   ChevronDown,
   ChevronRight,
-  Settings as SettingsIcon,
-  LogOut,
   PanelLeftClose,
   PanelLeftOpen,
-  BookOpen,
-  LayoutDashboard,
   History as HistoryIcon,
 } from 'lucide-react';
 import { API_BASE } from '../../config';
@@ -44,22 +24,21 @@ import {
   COLLAPSED_GROUP_LIMIT,
   classifyTimestamp,
   formatRelativeTime,
-  extractTicker,
   buildPreviewSnippet,
 } from './sidebarUtils';
+import {
+  FILE_FOLDERS,
+  FOLDER_ICON_BY_KIND,
+} from './sidebar/sidebarConstants';
+import {
+  PinMenu,
+  FileRow,
+  FileFolder,
+} from './sidebar/SidebarFilesTree';
+import ThreadRow from './sidebar/SidebarThreadRow';
+import UserPopover from './sidebar/SidebarUserPopover';
 
-const FILE_FOLDERS = [
-  { kind: 'agents', label: 'Agents', icon: Bot },
-  { kind: 'skills', label: 'Skills', icon: Sparkles },
-  { kind: 'custom-instructions', label: 'Instructions', icon: FileText },
-  { kind: 'mcp-servers', label: 'MCP Servers', icon: Server },
-  { kind: 'research', label: 'Research', icon: BookOpen },
-  { kind: 'views', label: 'Views', icon: LayoutDashboard },
-];
-
-const FOLDER_ICON_BY_KIND = Object.fromEntries(
-  FILE_FOLDERS.map((f) => [f.kind, f.icon]),
-);
+export { FileRow };
 
 function SectionHeader({ label, action }) {
   return (
@@ -111,357 +90,6 @@ function NavRow({ icon: Icon, label, description, active, onClick, to, collapsed
     <button onClick={onClick} className={className} title={collapsed ? (title || label) : undefined}>
       {content}
     </button>
-  );
-}
-
-// Wraps a row in a right-click context menu with Pin / Unpin.
-function PinMenu({ isPinned, onPin, onUnpin, children }) {
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <div>{children}</div>
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        {isPinned ? (
-          <ContextMenuItem onSelect={onUnpin}>
-            <PinOff className="h-4 w-4" strokeWidth={1.75} />
-            Unpin
-          </ContextMenuItem>
-        ) : (
-          <ContextMenuItem onSelect={onPin}>
-            <Pin className="h-4 w-4" strokeWidth={1.75} />
-            Pin
-          </ContextMenuItem>
-        )}
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-}
-
-// File-row context menu adds CRUD on top of the pin/unpin gesture.
-function FileMenu({ kind, slug, isPinned, onPin, onUnpin, onRename, onDuplicate, onDelete, children }) {
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <div>{children}</div>
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        {isPinned ? (
-          <ContextMenuItem onSelect={onUnpin}>
-            <PinOff className="h-4 w-4" strokeWidth={1.75} />
-            Unpin
-          </ContextMenuItem>
-        ) : (
-          <ContextMenuItem onSelect={onPin}>
-            <Pin className="h-4 w-4" strokeWidth={1.75} />
-            Pin
-          </ContextMenuItem>
-        )}
-        <ContextMenuSeparator />
-        <ContextMenuItem onSelect={() => onRename(kind, slug)}>
-          <Pencil className="h-4 w-4" strokeWidth={1.75} />
-          Rename
-        </ContextMenuItem>
-        <ContextMenuItem onSelect={() => onDuplicate(kind, slug)}>
-          <Copy className="h-4 w-4" strokeWidth={1.75} />
-          Duplicate
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem
-          onSelect={() => onDelete(kind, slug)}
-          className="text-destructive focus:text-destructive"
-        >
-          <Trash2 className="h-4 w-4" strokeWidth={1.75} />
-          Delete
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-}
-
-export function FileRow({ kind, item, collapsed, onRename, onDuplicate, onDelete }) {
-  const isPinned = usePinsStore((s) => s.isFilePinned(kind, item.slug));
-  const pinFile = usePinsStore((s) => s.pinFile);
-  const unpinFile = usePinsStore((s) => s.unpinFile);
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  if (collapsed) return null;
-
-  const target = `/files/${kind}/${item.slug}`;
-  const active = location.pathname === target;
-
-  return (
-    <FileMenu
-      kind={kind}
-      slug={item.slug}
-      isPinned={isPinned}
-      onPin={() => pinFile(kind, item.slug)}
-      onUnpin={() => unpinFile(kind, item.slug)}
-      onRename={onRename}
-      onDuplicate={onDuplicate}
-      onDelete={onDelete}
-    >
-      <button
-        onClick={() => navigate(target)}
-        className={`
-          pl-9 pr-3 py-1 text-sm w-full text-left truncate rounded-md transition-colors duration-fast
-          ${active
-            ? 'bg-primary/10 text-primary font-medium'
-            : 'text-muted-foreground/80 hover:text-foreground hover:bg-muted'
-          }
-        `}
-        title={item.description || item.slug}
-      >
-        {item.name || item.slug}
-      </button>
-    </FileMenu>
-  );
-}
-
-function FileFolder({
-  kind, label, icon, expanded, onToggle, collapsed,
-  onNew, onRename, onDuplicate, onDelete,
-}) {
-  const items = useFilesStore((s) => s[kind]);
-  const Icon = icon;
-  return (
-    <div>
-      <div className="group flex items-center">
-        <button
-          onClick={onToggle}
-          className={`
-            flex-1 flex items-center ${collapsed ? 'justify-center px-2' : 'gap-2 px-3'} py-1.5 rounded-md text-sm text-left
-            text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast
-          `}
-          title={collapsed ? label : undefined}
-        >
-          {!collapsed && (
-            expanded
-              ? <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-              : <ChevronRight className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-          )}
-          <Icon className="h-[16px] w-[16px] shrink-0" strokeWidth={1.75} />
-          {!collapsed && (
-            <>
-              <span className="flex-1 truncate">{label}</span>
-              {items.length > 0 && (
-                <span className="text-[10px] text-muted-foreground/60 tabular-nums">
-                  {items.length}
-                </span>
-              )}
-            </>
-          )}
-        </button>
-        {!collapsed && (
-          <button
-            onClick={(e) => { e.stopPropagation(); onNew(kind); }}
-            className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 mr-1 rounded
-              text-muted-foreground hover:text-foreground hover:bg-muted transition-opacity"
-            title={`New ${label.toLowerCase().replace(/s$/, '')}`}
-            aria-label={`New ${label}`}
-          >
-            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-          </button>
-        )}
-      </div>
-      {!collapsed && expanded && (
-        <div className="mt-0.5 space-y-px">
-          {items.length === 0 && (
-            <div className="pl-9 pr-3 py-1 text-xs text-muted-foreground/50 italic">
-              none yet
-            </div>
-          )}
-          {items.map((item) => (
-            <FileRow
-              key={item.slug}
-              kind={kind}
-              item={item}
-              collapsed={collapsed}
-              onRename={onRename}
-              onDuplicate={onDuplicate}
-              onDelete={onDelete}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ThreadRow({
-  conversation,
-  active,
-  onSelect,
-  collapsed,
-  onHover,
-  onLeave,
-  preview,
-  isHovered,
-}) {
-  const isPinned = usePinsStore((s) => s.isThreadPinned(conversation.id));
-  const pinThread = usePinsStore((s) => s.pinThread);
-  const unpinThread = usePinsStore((s) => s.unpinThread);
-
-  const ticker = extractTicker(conversation.title)?.toUpperCase();
-  const updatedLabel = formatRelativeTime(conversation.updated_at);
-
-  const baseButtonClasses = `
-    w-full text-left rounded-md transition-colors duration-fast
-    ${active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted/80'}
-  `;
-
-  const handleMouseEnter = () => {
-    if (!collapsed && onHover) onHover(conversation);
-  };
-
-  const handleMouseLeave = () => {
-    if (!collapsed && onLeave) onLeave();
-  };
-
-  if (collapsed) {
-    return (
-      <PinMenu
-        isPinned={isPinned}
-        onPin={() => pinThread(conversation.id)}
-        onUnpin={() => unpinThread(conversation.id)}
-      >
-        <button
-          onClick={onSelect}
-          className={`${baseButtonClasses} flex items-center justify-center px-2 py-2`}
-          title={`${conversation.short_name || `C${conversation.id}`}: ${conversation.title || 'Untitled'}`}
-        >
-          <MessageSquare className="h-4 w-4" strokeWidth={active ? 2.25 : 1.75} />
-        </button>
-      </PinMenu>
-    );
-  }
-
-  return (
-    <PinMenu
-      isPinned={isPinned}
-      onPin={() => pinThread(conversation.id)}
-      onUnpin={() => unpinThread(conversation.id)}
-    >
-      <div className="relative" onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
-        <button
-          onClick={onSelect}
-          className={`${baseButtonClasses} flex items-start gap-3 px-3 py-1.5`}
-        >
-          <MessageSquare className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={active ? 2.25 : 1.75} />
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-semibold text-foreground">
-                {conversation.short_name || `C${conversation.id}`}
-              </span>
-              {ticker && (
-                <span className="px-1.5 py-0.5 rounded bg-muted/70 text-[10px] font-mono uppercase tracking-wide text-muted-foreground border border-border/60">
-                  {ticker}
-                </span>
-              )}
-              {updatedLabel && (
-                <span className="text-[11px] text-muted-foreground/70 tabular-nums">
-                  {updatedLabel}
-                </span>
-              )}
-            </div>
-            <div className="mt-1 text-sm leading-tight text-muted-foreground line-clamp-2">
-              {conversation.title || 'Untitled'}
-            </div>
-          </div>
-        </button>
-        {isHovered && preview && (
-          <ConversationPreviewPopover preview={preview} />
-        )}
-      </div>
-    </PinMenu>
-  );
-}
-
-function ConversationPreviewPopover({ preview }) {
-  return (
-    <div className="absolute left-full top-0 ml-3 w-72 p-3 rounded-xl border border-border/60 bg-popover/95 text-popover-foreground shadow-2xl backdrop-blur-sm">
-      <div className="space-y-2 text-xs leading-snug">
-        {preview.lines.map((line, idx) => (
-          <p key={idx} className="text-muted-foreground">
-            {line}
-          </p>
-        ))}
-        {preview.updated && (
-          <div className="pt-2 text-[10px] uppercase tracking-wide text-muted-foreground/60 border-t border-border/40">
-            Updated {preview.updated}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function UserPopover({ collapsed }) {
-  const user = useAuthStore((s) => s.user);
-  const logout = useAuthStore((s) => s.logout);
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [open]);
-
-  const initials = (user?.email || '?').slice(0, 1).toUpperCase();
-  const display = user?.email || 'Signed in';
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className={`
-          flex items-center ${collapsed ? 'justify-center px-2' : 'gap-2 px-3'} py-2 rounded-md text-sm w-full text-left
-          text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-fast
-        `}
-        title={collapsed ? display : undefined}
-      >
-        <span className="flex items-center justify-center w-7 h-7 rounded-full bg-primary/15 text-primary text-xs font-semibold shrink-0">
-          {initials}
-        </span>
-        {!collapsed && (
-          <span className="flex-1 truncate text-foreground">{display}</span>
-        )}
-      </button>
-      {open && (
-        <div className={`
-          absolute bottom-full mb-1 z-20 bg-popover border border-border rounded-lg shadow-lg overflow-hidden
-          ${collapsed ? 'left-full ml-2 bottom-0 w-44' : 'left-2 right-2'}
-        `}>
-          <button
-            onClick={() => { setOpen(false); navigate('/logs'); }}
-            className="flex items-center gap-2 px-3 py-2 w-full text-left text-sm text-foreground hover:bg-muted"
-          >
-            <FileText className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-            Agent Logs
-          </button>
-          <button
-            onClick={() => { setOpen(false); navigate('/settings'); }}
-            className="flex items-center gap-2 px-3 py-2 w-full text-left text-sm text-foreground hover:bg-muted"
-          >
-            <SettingsIcon className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-            Settings
-          </button>
-          <button
-            onClick={() => { setOpen(false); logout(); }}
-            className="flex items-center gap-2 px-3 py-2 w-full text-left text-sm text-foreground hover:bg-muted"
-          >
-            <LogOut className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-            Sign out
-          </button>
-        </div>
-      )}
-    </div>
   );
 }
 
