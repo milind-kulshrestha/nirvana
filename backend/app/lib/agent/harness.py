@@ -127,134 +127,14 @@ def _required_output_limit(model: str) -> int | None:
     return limit
 
 
-def compose_system_prompt(
-    *,
-    conversation,
-    memory_facts: list[dict] | None = None,
-) -> str:
-    """Assemble the layered system prompt from a Conversation row + memory.
-
-    Each call reads the agent / skill / custom-instruction files *fresh* so
-    on-disk edits (the Phase 4 "live composition" model) propagate to the
-    next turn without a restart.
-
-    Layer order:
-      * Agent-bound:  ``system → persona → user → session``
-      * Agent-less:   ``system → user → session`` (skip persona entirely)
-
-    Missing referenced files are dropped silently (per plan): a deleted
-    agent falls back to the agent-less path; missing skill / instruction
-    slugs are simply not in the catalog or section.
-
-    Returns the joined prompt string. See :func:`compose_system_prompt_parts`
-    for the ordered per-layer breakdown used by context-composition telemetry
-    (#257) — the joined string is exactly ``"\\n\\n".join(parts)``.
-    """
-    return "\n\n".join(
-        text
-        for _name, text in compose_system_prompt_parts(
-            conversation=conversation,
-            memory_facts=memory_facts,
-        )
-    )
-
-
-def compose_system_prompt_parts(
-    *,
-    conversation,
-    memory_facts: list[dict] | None = None,
-) -> list[tuple[str, str]]:
-    """Assemble the layered system prompt and return its ordered parts (#257).
-
-    Same composition logic and layer order as :func:`compose_system_prompt`,
-    but returns ``[(name, text), ...]`` so the harness can attribute input
-    tokens to each layer (stable system prefix vs persona/skills vs memory vs
-    session) for the per-call context-composition telemetry. The names are
-    stable telemetry keys:
-
-    * ``"system"``  — stable framework layer (tool docs, policies)
-    * ``"persona"`` — agent body + skill catalog (agent-bound only)
-    * ``"memory"``  — long-term memory facts (only when non-empty)
-    * ``"session"`` — date + custom instructions + session summary
-
-    Empty layers are omitted (matching ``compose_system_prompt``'s conditional
-    appends), so joining the returned texts with ``"\\n\\n"`` reproduces the
-    exact string ``compose_system_prompt`` returns.
-    """
-    # Lazy imports — keep the harness module importable even if file layer
-    # is absent (e.g. tests that monkey-patch).
-    from app.lib.files import agents as files_agents
-    from app.lib.files import instructions as files_ci
-    from app.lib.files import skills as files_skills
-    from app.lib.files.base import SlugError
-
-    agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
-    skill_slugs = (
-        list(getattr(conversation, "skill_slugs", None) or []) if conversation else []
-    )
-    ci_slugs = (
-        list(getattr(conversation, "custom_instruction_slugs", None) or [])
-        if conversation
-        else []
-    )
-    session_memory = (
-        getattr(conversation, "session_memory", None) if conversation else None
-    )
-    session_summary = None
-    if isinstance(session_memory, dict):
-        session_summary = session_memory.get("summary")
-
-    # Resolve agent (may be missing → fall through to agent-less branch).
-    agent = None
-    if agent_slug:
-        try:
-            agent = files_agents.get_agent(agent_slug)
-        except SlugError:
-            agent = None
-
-    # Per-conversation skill catalog: filter the on-disk skill list by the
-    # slugs the user enabled for this thread. Missing skills drop silently.
-    skill_catalog: list[dict] = []
-    if agent and skill_slugs:
-        for slug in skill_slugs:
-            try:
-                skill = files_skills.get_skill(slug)
-            except SlugError:
-                continue
-            if skill is not None:
-                skill_catalog.append(skill.catalog_entry())
-
-    # Custom instruction bodies — survive without an agent.
-    ci_bodies: list[str] = []
-    for slug in ci_slugs:
-        try:
-            ci = files_ci.get_instruction(slug)
-        except SlugError:
-            continue
-        if ci is not None:
-            ci_bodies.append(ci.body)
-
-    parts: list[tuple[str, str]] = [("system", system_layer())]
-    if agent is not None:
-        parts.append(
-            (
-                "persona",
-                persona_layer(agent_body=agent.body, skill_catalog=skill_catalog),
-            )
-        )
-    user_section = user_layer(memory_facts=memory_facts or [])
-    if user_section:
-        parts.append(("memory", user_section))
-    parts.append(
-        (
-            "session",
-            session_layer(
-                custom_instruction_bodies=ci_bodies,
-                session_summary=session_summary,
-            ),
-        )
-    )
-    return parts
+from app.lib.agent.prompt_composition import (
+    compose_system_prompt,
+    compose_system_prompt_parts,
+)
+from app.lib.agent.context_telemetry import (
+    _compute_composition,
+    _estimate_payload_tokens,
+)
 
 
 def resolve_model(conversation) -> str:
@@ -1885,77 +1765,7 @@ class InvestmentAgent:
         }
 
 
-def _estimate_payload_tokens(
-    model: str,
-    messages: list[dict],
-    tools: list[dict],
-) -> int:
-    """Estimate provider-bound payload tokens using the LiteLLM counter (#257).
 
-    Single point of token-estimation knowledge for composition telemetry.
-    Falls back to a char/3.5 heuristic when the tokenizer is unavailable.
-    """
-    try:
-        return litellm.token_counter(model=model, messages=messages, tools=tools)
-    except Exception:
-        chars = sum(len(str(m.get("content", ""))) for m in messages)
-        chars += len(str(tools)) if tools else 0
-        return max(1, int(chars / 3.5))
-
-
-def _compute_composition(
-    model: str,
-    system_message: dict,
-    prior_messages: list[dict],
-    current_message: dict,
-    tools: list[dict],
-) -> dict[str, int]:
-    """Break a provider-bound payload into composition buckets (#257).
-
-    Parts sum exactly to the total payload token count. Buckets are built
-    additively — each one is the incremental token cost of adding that slice
-    to the previous baseline — so per-message overhead is charged to the
-    bucket that introduces it. Scratchpad receives the final remainder so the
-    sum equals ``total`` exactly (never more, never less).
-
-    Buckets:
-    * ``system_prefix``  — stable system prompt (sent every call)
-    * ``tool_schemas``   — tool schema list for this call
-    * ``messages``       — prior conversation turns (context_messages)
-    * ``scratchpad``     — current user message (query + tool results)
-    """
-    # Build cumulatively: empty → +system → +tools → +prior → +current.
-    # Each step's increment is exactly that bucket's token cost.
-    base = _estimate_payload_tokens(model, [], [])
-    after_sys = _estimate_payload_tokens(model, [system_message], [])
-    sys_tok = max(0, after_sys - base)
-
-    after_tools = (
-        _estimate_payload_tokens(model, [system_message], tools) if tools else after_sys
-    )
-    tools_tok = max(0, after_tools - after_sys)
-
-    if prior_messages:
-        after_msgs = _estimate_payload_tokens(
-            model, [system_message] + prior_messages, tools
-        )
-        msgs_tok = max(0, after_msgs - after_tools)
-    else:
-        after_msgs = after_tools
-        msgs_tok = 0
-
-    # Total is authoritative (the exact payload the provider receives).
-    total = _estimate_payload_tokens(
-        model, [system_message] + prior_messages + [current_message], tools
-    )
-    # Scratchpad absorbs the remainder — guarantees sum == total.
-    scratch_tok = max(0, total - sys_tok - tools_tok - msgs_tok)
-    return {
-        "system_prefix": sys_tok,
-        "tool_schemas": tools_tok,
-        "messages": msgs_tok,
-        "scratchpad": scratch_tok,
-    }
 
 
 def _extract_query_from_args(args: dict) -> str | None:
