@@ -1,9 +1,12 @@
 """Watchlist, portfolio, and undo tool handlers."""
 
 import logging
+import sys
 from datetime import datetime, timezone
 
 from app.lib import market_data
+from app.lib.agent.builtin_tools.common import _QUOTE_TTL_SECONDS
+from app.lib.agent.market_envelope import wrap_market_result
 from app.lib.agent.state_patch import PatchOp, StatePatch
 from app.lib.agent.tool_protocol import ToolContext, ToolResult
 from app.lib.agent.undo import watchlist_snapshot
@@ -497,7 +500,9 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
     if not all_rows:
         return ToolResult(output=dict(_EMPTY_PORTFOLIO))
 
-    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
+    bt = sys.modules.get("app.lib.agent.builtin_tools")
+    resolver = getattr(bt, "_resolve_account_filter", _resolve_account_filter)
+    rows, _accounts, no_match = resolver(input, all_rows)
     if no_match:
         return ToolResult(output=no_match)
 
@@ -528,7 +533,9 @@ async def handle_get_portfolio_summary(input: dict, ctx: ToolContext) -> ToolRes
             }
         )
 
-    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
+    bt = sys.modules.get("app.lib.agent.builtin_tools")
+    resolver = getattr(bt, "_resolve_account_filter", _resolve_account_filter)
+    rows, _accounts, no_match = resolver(input, all_rows)
     if no_match:
         return ToolResult(output=no_match)
 
@@ -544,7 +551,9 @@ async def handle_get_portfolio(input: dict, ctx: ToolContext) -> ToolResult:
     if not all_rows:
         return ToolResult(output=dict(_EMPTY_PORTFOLIO))
 
-    rows, _accounts, no_match = _resolve_account_filter(input, all_rows)
+    bt = sys.modules.get("app.lib.agent.builtin_tools")
+    resolver = getattr(bt, "_resolve_account_filter", _resolve_account_filter)
+    rows, _accounts, no_match = resolver(input, all_rows)
     if no_match:
         return ToolResult(output=no_match)
 
