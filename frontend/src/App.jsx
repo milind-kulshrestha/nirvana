@@ -4,14 +4,14 @@ import useAuthStore from './stores/authStore';
 import { API_BASE } from './config';
 
 // Eager — needed before auth resolves or tiny enough to not matter
-import LoginNew from './pages/LoginNew';
+import Login from './pages/Login';
 import StartupScreen from './components/StartupScreen';
 import OnboardingWizard from './components/OnboardingWizard';
 import Workspace from './pages/Workspace';
 
 // Lazy — each becomes its own chunk, loaded only when the route is visited
 const AgentHub = lazy(() => import('./pages/AgentHub'));
-const WatchlistsNew = lazy(() => import('./pages/WatchlistsNew'));
+const Watchlists = lazy(() => import('./pages/Watchlists'));
 const Settings = lazy(() => import('./pages/Settings'));
 const ApiKeysPage = lazy(() => import('./components/settings/ApiKeysPage'));
 const PermissionsPage = lazy(() => import('./components/settings/PermissionsPage'));
@@ -108,7 +108,7 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={<LoginNew />} />
+        <Route path="/login" element={<Login />} />
         <Route
           element={
             <ProtectedRoute>
@@ -117,7 +117,7 @@ function App() {
           }
         >
           <Route index element={<AgentHub />} />
-          <Route path="watchlists" element={<WatchlistsNew />} />
+          <Route path="watchlists" element={<Watchlists />} />
           <Route path="calendar" element={<CalendarDashboard />} />
           <Route path="radar" element={<MarketRadar />} />
           <Route path="alerts" element={<AlertsDashboard />} />

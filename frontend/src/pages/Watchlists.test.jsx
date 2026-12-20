@@ -32,7 +32,7 @@ vi.mock('lightweight-charts', () => ({
   HistogramSeries: 'HistogramSeries',
 }));
 
-import WatchlistsNew from './WatchlistsNew';
+import Watchlists from './Watchlists';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -80,7 +80,7 @@ const MOCK_QUOTES = {
   },
 };
 
-describe('WatchlistsNew Split-Pane Command Deck', () => {
+describe('Watchlists Split-Pane Command Deck', () => {
   let container;
   let root;
 
@@ -124,7 +124,7 @@ describe('WatchlistsNew Split-Pane Command Deck', () => {
     await act(async () => {
       root.render(
         <MemoryRouter>
-          <WatchlistsNew />
+          <Watchlists />
         </MemoryRouter>
       );
     });

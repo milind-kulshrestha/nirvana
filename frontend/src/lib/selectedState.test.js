@@ -16,7 +16,7 @@ const TOKEN_USERS = [
   'src/components/layout/GlobalTopNav.jsx',
   'src/pages/ViewsLayout.jsx',
   'src/pages/CalendarDashboard.jsx',
-  'src/pages/WatchlistsNew.jsx',
+  'src/pages/Watchlists.jsx',
 ];
 // These three have no legitimate non-selection use of the divergent tokens, so
 // they can be asserted fully clean. (WatchlistsNew keeps bg-primary/15 on its
