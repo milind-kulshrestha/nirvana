@@ -104,6 +104,14 @@ def client(monkeypatch):
         lambda db, uid: [{"subject": "AAPL", "convergence_score": 80}],
     )
     monkeypatch.setattr(radar_routes.market_data, "get_quote", _quote)
+    monkeypatch.setattr(
+        radar_routes.market_data,
+        "get_ohlcv",
+        lambda sym, days=30: {
+            "data": [{"close": 95.0}, {"close": 98.0}, {"close": 100.0}],
+            "meta": {"error": None, "is_stale": False},
+        },
+    )
 
     test_app = FastAPI()
 
@@ -128,6 +136,7 @@ def test_snapshot_shape(client):
         "as_of",
         "regime",
         "tiles",
+        "sectors",
         "holdings_news",
         "convergence",
         "errors",
@@ -136,6 +145,9 @@ def test_snapshot_shape(client):
     assert body["convergence"] == [{"subject": "AAPL", "convergence_score": 80}]
     assert body["errors"] == {}
     assert [t["symbol"] for t in body["tiles"]] == radar_routes.TILE_SYMBOLS
+    assert [s["symbol"] for s in body["sectors"]] == [
+        sym for sym, _ in radar_routes.SECTOR_ETFS
+    ]
 
 
 def test_tiles_honor_envelope_meta(client):
@@ -147,9 +159,20 @@ def test_tiles_honor_envelope_meta(client):
         "price": 100.0,
         "change_percent": 1.5,
         "stale": False,
+        "sparkline": [0.0, 0.6, 1.0],
     }
     # ^TNX passes through as-is (yield percent), same as market_internals.
     assert tiles["^TNX"]["price"] == 4.21
+
+
+def test_tile_sparkline_degrades_when_ohlcv_fails(client, monkeypatch):
+    def bad_ohlcv(*a, **k):
+        raise RuntimeError("cache miss")
+
+    monkeypatch.setattr(radar_routes.market_data, "get_ohlcv", bad_ohlcv)
+    tiles = {t["symbol"]: t for t in client.get("/api/radar/snapshot").json()["tiles"]}
+    assert "sparkline" not in tiles["^GSPC"]
+    assert tiles["^GSPC"]["price"] == 100.0
 
 
 def test_holdings_news_last_36h_newest_first(client):
@@ -176,5 +199,6 @@ def test_failing_legs_degrade_not_500(client, monkeypatch):
     assert body["regime"] is None
     assert body["convergence"] == []
     assert body["tiles"] == []
-    assert set(body["errors"]) == {"regime", "convergence", "tiles"}
+    assert body["sectors"] == []
+    assert set(body["errors"]) == {"regime", "convergence", "tiles", "sectors"}
     assert len(body["holdings_news"]) == 2

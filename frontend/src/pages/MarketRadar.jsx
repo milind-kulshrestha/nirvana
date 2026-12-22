@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useState, useId } from 'react';
-import { RefreshCw, Gauge as GaugeIcon, Zap, Globe2, Newspaper, ArrowUpRight, Sparkles } from 'lucide-react';
+import {
+  RefreshCw,
+  Gauge as GaugeIcon,
+  Zap,
+  Globe2,
+  Newspaper,
+  ArrowUpRight,
+  Sparkles,
+  LayoutGrid,
+} from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import Sparkline from '../components/watchlists/Sparkline';
 import { Button } from '@/components/ui/button';
 import { API_BASE } from '../config';
 import { fmtCurrency, fmtNumber, fmtPct } from '../lib/format';
@@ -28,6 +38,22 @@ function fmtTilePrice(symbol, price) {
 
 const changeClass = (n) =>
   n > 0 ? 'text-success' : n < 0 ? 'text-destructive' : 'text-muted-foreground';
+
+function sectorHeatClass(changePct) {
+  if (changePct == null) return 'bg-surface/70 border-border/75 text-muted-foreground';
+  const abs = Math.abs(changePct);
+  if (changePct > 0) {
+    if (abs >= 1.5) return 'bg-success/20 border-success/40 text-success';
+    if (abs >= 0.5) return 'bg-success/12 border-success/25 text-success';
+    return 'bg-success/[0.07] border-success/15 text-success';
+  }
+  if (changePct < 0) {
+    if (abs >= 1.5) return 'bg-destructive/20 border-destructive/40 text-destructive';
+    if (abs >= 0.5) return 'bg-destructive/12 border-destructive/25 text-destructive';
+    return 'bg-destructive/[0.07] border-destructive/15 text-destructive';
+  }
+  return 'bg-surface/75 border-border/75 text-muted-foreground';
+}
 
 function Section({ title, icon: Icon, badge, testId, children, className = '' }) {
   return (
@@ -66,12 +92,25 @@ function StaleMarker() {
 
 function Gauge({ score }) {
   const gradId = useId();
+  const glowId = useId();
   const pct = score == null ? 0 : Math.max(0, Math.min(100, score));
   const arc = 'M 14 72 A 56 56 0 0 1 126 72';
+
+  // Terminal orb coordinates along the semicircle centered at (70, 72), r=56
+  const theta = Math.PI * (1 - pct / 100);
+  const orbX = 70 + 56 * Math.cos(theta);
+  const orbY = 72 - 56 * Math.sin(theta);
+  const orbColor =
+    pct >= 60
+      ? 'hsl(var(--success))'
+      : pct <= 40
+        ? 'hsl(var(--destructive))'
+        : 'hsl(var(--primary))';
+
   return (
     <svg
-      viewBox="0 0 140 82"
-      className="w-44 h-auto overflow-visible"
+      viewBox="0 0 140 88"
+      className="w-48 h-auto overflow-visible"
       role="img"
       aria-label={`Regime score ${score ?? 'unavailable'}`}
     >
@@ -81,30 +120,60 @@ function Gauge({ score }) {
           <stop offset="50%" stopColor="hsl(var(--primary))" />
           <stop offset="100%" stopColor="hsl(var(--success))" />
         </linearGradient>
+        <filter id={glowId} x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="2.2" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
       </defs>
+
+      {/* Recessed track */}
       <path d={arc} fill="none" strokeWidth="10" strokeLinecap="round" className="stroke-muted" />
-      <path
-        d={arc}
-        fill="none"
-        strokeWidth="10"
-        strokeLinecap="round"
-        pathLength="100"
-        strokeDasharray={`${pct} 100`}
-        stroke={`url(#${gradId})`}
-      />
+      {/* Active luminous gradient arc */}
+      {score != null && (
+        <path
+          d={arc}
+          fill="none"
+          strokeWidth="10"
+          strokeLinecap="round"
+          pathLength="100"
+          strokeDasharray={`${pct} 100`}
+          stroke={`url(#${gradId})`}
+          filter={`url(#${glowId})`}
+        />
+      )}
+      {/* Luminous terminal marker orb */}
+      {score != null && (
+        <g>
+          <circle cx={orbX} cy={orbY} r="7" fill={orbColor} fillOpacity="0.22" />
+          <circle
+            cx={orbX}
+            cy={orbY}
+            r="3.8"
+            fill={orbColor}
+            stroke="hsl(var(--card))"
+            strokeWidth="1.8"
+          />
+        </g>
+      )}
       <text
         x="70"
-        y="66"
+        y="64"
         textAnchor="middle"
         className="fill-foreground text-[26px] font-bold font-mono tabular-nums"
       >
         {score ?? '—'}
       </text>
-      <text x="14" y="81" textAnchor="middle" className="fill-muted-foreground text-[8px] font-mono">
-        0
+      <text x="14" y="85" textAnchor="middle" className="fill-muted-foreground text-[7.5px] font-mono uppercase">
+        Risk-Off
       </text>
-      <text x="126" y="81" textAnchor="middle" className="fill-muted-foreground text-[8px] font-mono">
-        100
+      <text x="70" y="85" textAnchor="middle" className="fill-muted-foreground text-[7.5px] font-mono uppercase">
+        50
+      </text>
+      <text x="126" y="85" textAnchor="middle" className="fill-muted-foreground text-[7.5px] font-mono uppercase">
+        Risk-On
       </text>
     </svg>
   );
@@ -170,7 +239,7 @@ function RegimeSection({ regime, error }) {
                     </div>
                     <span
                       className={`font-mono font-semibold tabular-nums min-w-[34px] text-right ${changeClass(
-                        c.contribution
+                        c.contribution,
                       )}`}
                     >
                       {c.contribution == null
@@ -188,7 +257,7 @@ function RegimeSection({ regime, error }) {
   );
 }
 
-function TilesSection({ tiles, error }) {
+function TilesSection({ tiles, error, onAskTile }) {
   return (
     <Section title="Global Macro Pulse" icon={Globe2} testId="radar-tiles">
       {error ? (
@@ -198,10 +267,15 @@ function TilesSection({ tiles, error }) {
           {tiles.map((t) => {
             const up = (t.change_percent ?? 0) > 0;
             const down = (t.change_percent ?? 0) < 0;
+            const label = TILE_LABELS[t.symbol] || t.symbol;
+            const hasSpark = Array.isArray(t.sparkline) && t.sparkline.length > 1;
             return (
-              <div
+              <button
                 key={t.symbol}
-                className="relative rounded-xl bg-surface/75 border border-border/75 p-3 overflow-hidden transition-colors hover:border-border"
+                type="button"
+                onClick={() => onAskTile?.(t, label)}
+                disabled={Boolean(t.error)}
+                className="group relative text-left rounded-xl bg-surface/75 border border-border/75 p-3 overflow-hidden transition-all hover:border-primary/45 hover:bg-accent/40 disabled:hover:border-border/75 disabled:hover:bg-surface/75 disabled:cursor-default"
               >
                 <div
                   className={`absolute top-0 left-0 right-0 h-[2px] ${
@@ -215,7 +289,7 @@ function TilesSection({ tiles, error }) {
                   }`}
                 />
                 <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground flex items-center flex-wrap">
-                  <span>{TILE_LABELS[t.symbol] || t.symbol}</span>
+                  <span>{label}</span>
                   {t.stale && <StaleMarker />}
                 </div>
                 {t.error ? (
@@ -227,7 +301,7 @@ function TilesSection({ tiles, error }) {
                     <div className="text-[16px] font-bold font-mono text-foreground tabular-nums tracking-tight mt-1.5">
                       {fmtTilePrice(t.symbol, t.price)}
                     </div>
-                    <div className="mt-1">
+                    <div className="mt-1.5 flex items-end justify-between gap-1.5">
                       <span
                         className={`inline-block px-1.5 py-0.5 rounded-md font-mono text-[11px] font-semibold tabular-nums ${
                           up
@@ -239,10 +313,94 @@ function TilesSection({ tiles, error }) {
                       >
                         {fmtPct(t.change_percent, { signed: true })}
                       </span>
+                      {hasSpark && (
+                        <div className="shrink-0 opacity-90 group-hover:opacity-100 transition-opacity">
+                          <Sparkline points={t.sparkline} dir={t.change_percent ?? 0} w={56} h={20} />
+                        </div>
+                      )}
                     </div>
                   </>
                 )}
-              </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function SectorHeatmapSection({ sectors, error, onAskSector }) {
+  const valid = (sectors || []).filter((s) => !s.error && s.change_percent != null);
+  const advancing = valid.filter((s) => s.change_percent > 0).length;
+  const declining = valid.filter((s) => s.change_percent < 0).length;
+  const total = advancing + declining;
+  const greenPct = total > 0 ? (advancing / total) * 100 : 50;
+
+  return (
+    <Section
+      title="Sector Heatmap"
+      icon={LayoutGrid}
+      testId="radar-sectors"
+      badge={
+        total > 0 ? (
+          <div className="flex items-center gap-2.5">
+            <div className="hidden sm:flex w-16 h-1.5 rounded-full bg-muted overflow-hidden">
+              <div className="h-full bg-success" style={{ width: `${greenPct}%` }} />
+              <div className="h-full bg-destructive/85" style={{ width: `${100 - greenPct}%` }} />
+            </div>
+            <span className="text-[10.5px] font-mono tabular-nums">
+              <span className="text-success font-semibold">{advancing}↑</span>
+              <span className="mx-1 text-muted-foreground/50">/</span>
+              <span className="text-destructive font-semibold">{declining}↓</span>
+            </span>
+          </div>
+        ) : null
+      }
+    >
+      {error ? (
+        <SectionError error={error} />
+      ) : !sectors || sectors.length === 0 ? (
+        <Muted>Sector performance unavailable.</Muted>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+          {sectors.map((s) => {
+            const heat = s.error ? 'bg-surface/60 border-border/70 text-muted-foreground' : sectorHeatClass(s.change_percent);
+            return (
+              <button
+                key={s.symbol}
+                type="button"
+                onClick={() => onAskSector?.(s)}
+                disabled={Boolean(s.error)}
+                data-testid={`sector-tile-${s.symbol}`}
+                className={`group rounded-xl border px-3 py-2.5 text-left transition-all hover:brightness-110 disabled:hover:brightness-100 disabled:cursor-default ${heat}`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-mono text-[12px] font-bold tracking-tight text-foreground">
+                    {s.symbol}
+                  </span>
+                  {s.stale && <StaleMarker />}
+                </div>
+                <div className="text-[11px] text-muted-foreground truncate mt-0.5">
+                  {s.name}
+                </div>
+                <div className="mt-2 flex items-baseline justify-between gap-1.5">
+                  {s.error ? (
+                    <span className="font-mono text-[11px] text-muted-foreground">Unavailable</span>
+                  ) : (
+                    <>
+                      <span className="font-mono text-[13px] font-bold tabular-nums">
+                        {fmtPct(s.change_percent, { signed: true })}
+                      </span>
+                      {s.price != null && (
+                        <span className="font-mono text-[10px] tabular-nums text-muted-foreground/85">
+                          {fmtCurrency(s.price)}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+              </button>
             );
           })}
         </div>
@@ -408,6 +566,22 @@ export default function MarketRadar() {
   const openAgentDrawer = useLayoutStore((s) => s.openAgentDrawer);
   const sendMessage = useChatStore((s) => s.sendMessage);
 
+  const handleAskTile = (tile, label) => {
+    openAgentDrawer();
+    sendMessage(
+      `Explain what is driving ${label} (${tile.symbol}) today (${fmtPct(tile.change_percent, { signed: true })}) and how it affects my portfolio and watchlists.`,
+    );
+  };
+
+  const handleAskSector = (sector) => {
+    openAgentDrawer();
+    sendMessage(
+      `Analyze today's rotation in ${sector.name} (${sector.symbol}, ${fmtPct(sector.change_percent, { signed: true })}) and highlight my exposure across portfolio and watchlists.`,
+    );
+  };
+
+  const showSectors = Boolean(errors.sectors || (snap?.sectors && snap.sectors.length > 0));
+
   return (
     <div className="flex flex-col min-h-full">
       <div className="flex-1 overflow-auto">
@@ -417,7 +591,7 @@ export default function MarketRadar() {
             subtitle={
               snap
                 ? `Live macro telemetry · Updated ${new Date(snap.as_of).toLocaleTimeString()}`
-                : 'Real-time market regime, macro pulse, converging signals, and holdings news'
+                : 'Real-time market regime, macro pulse, sector rotation, converging signals, and holdings news'
             }
             actions={
               <>
@@ -426,7 +600,7 @@ export default function MarketRadar() {
                   onClick={() => {
                     openAgentDrawer();
                     sendMessage(
-                      'Interpret the current market regime, macro backdrop, and converging signals on Market Radar in the context of my portfolio and watchlists.',
+                      'Interpret the current market regime, macro backdrop, sector rotation, and converging signals on Market Radar in the context of my portfolio and watchlists.',
                     );
                   }}
                   className="h-8"
@@ -454,6 +628,7 @@ export default function MarketRadar() {
           {!snap && !fetchError && (
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="lg:col-span-2 surface-card rounded-xl h-32 animate-pulse" />
+              <div className="lg:col-span-2 surface-card rounded-xl h-36 animate-pulse" />
               <div className="surface-card rounded-xl h-56 animate-pulse" />
               <div className="surface-card rounded-xl h-56 animate-pulse" />
             </div>
@@ -465,8 +640,21 @@ export default function MarketRadar() {
               }`}
             >
               <div className="lg:col-span-2">
-                <TilesSection tiles={snap.tiles || []} error={errors.tiles} />
+                <TilesSection
+                  tiles={snap.tiles || []}
+                  error={errors.tiles}
+                  onAskTile={handleAskTile}
+                />
               </div>
+              {showSectors && (
+                <div className="lg:col-span-2">
+                  <SectorHeatmapSection
+                    sectors={snap.sectors || []}
+                    error={errors.sectors}
+                    onAskSector={handleAskSector}
+                  />
+                </div>
+              )}
               <RegimeSection regime={snap.regime} error={errors.regime} />
               <ConvergenceSection clusters={snap.convergence || []} error={errors.convergence} />
               <div className="lg:col-span-2">

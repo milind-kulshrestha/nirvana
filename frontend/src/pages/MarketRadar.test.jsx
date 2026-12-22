@@ -18,9 +18,14 @@ const SNAPSHOT = {
     ],
   },
   tiles: [
-    { symbol: '^GSPC', price: 5712.5, change_percent: 0.42, stale: false },
+    { symbol: '^GSPC', price: 5712.5, change_percent: 0.42, stale: false, sparkline: [0.1, 0.4, 0.7, 1.0] },
     { symbol: 'GC=F', price: 2650.1, change_percent: -1.1, stale: true },
     { symbol: 'CL=F', error: 'provider down' },
+  ],
+  sectors: [
+    { symbol: 'XLK', name: 'Technology', price: 235.4, change_percent: 1.85, stale: false },
+    { symbol: 'XLE', name: 'Energy', price: 89.2, change_percent: -0.92, stale: false },
+    { symbol: 'XLF', name: 'Financials', error: 'timeout' },
   ],
   holdings_news: [
     {
@@ -102,13 +107,30 @@ describe('MarketRadar', () => {
       await unmount();
     });
 
-    it('renders tiles with formatted % change, stale and error states', async () => {
+    it('renders tiles with formatted % change, sparkline, stale and error states', async () => {
       const { container, unmount } = await mount();
-      const tiles = container.querySelector('[data-testid="radar-tiles"]').textContent;
+      const tilesEl = container.querySelector('[data-testid="radar-tiles"]');
+      const tiles = tilesEl.textContent;
       expect(tiles).toContain('+0.42%');
       expect(tiles).toContain('-1.10%');
       expect(tiles.toLowerCase()).toContain('stale');
       expect(tiles).toContain('Unavailable');
+      expect(tilesEl.querySelectorAll('svg').length).toBeGreaterThanOrEqual(1);
+      await unmount();
+    });
+
+    it('renders the sector heatmap with breadth and per-sector error fallback', async () => {
+      const { container, unmount } = await mount();
+      const sectors = container.querySelector('[data-testid="radar-sectors"]');
+      expect(sectors).toBeTruthy();
+      expect(sectors.textContent).toContain('XLK');
+      expect(sectors.textContent).toContain('Technology');
+      expect(sectors.textContent).toContain('+1.85%');
+      expect(sectors.textContent).toContain('XLE');
+      expect(sectors.textContent).toContain('-0.92%');
+      expect(sectors.textContent).toContain('1↑');
+      expect(sectors.textContent).toContain('1↓');
+      expect(sectors.querySelector('[data-testid="sector-tile-XLF"]').textContent).toContain('Unavailable');
       await unmount();
     });
 

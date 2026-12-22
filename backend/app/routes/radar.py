@@ -1,9 +1,10 @@
 """Market Radar REST API (issue #186) — one snapshot for the /radar page.
 
 Aggregates the regime composite (#181), news on holdings (#183), signal
-convergence (#184) and curated index/commodity quotes. Each leg runs in its
-own try: a failed leg comes back as null/[] with ``errors[leg]`` set, never a
-500. Quotes are consumed as envelopes from ``market_data`` (never re-wrapped).
+convergence (#184), curated index/commodity quotes (with 30d sparklines),
+and SPDR sector ETF heatmap quotes. Each leg runs in its own try: a failed
+leg comes back as null/[] with ``errors[leg]`` set, never a 500. Quotes and
+OHLCV are consumed as envelopes from ``market_data`` (never re-wrapped).
 """
 
 import logging
@@ -25,9 +26,51 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 TILE_SYMBOLS = ["^GSPC", "^IXIC", "^VIX", "^TNX", "CL=F", "GC=F", "BTC-USD"]
+SECTOR_ETFS: list[tuple[str, str]] = [
+    ("XLK", "Technology"),
+    ("XLF", "Financials"),
+    ("XLV", "Health Care"),
+    ("XLY", "Cons. Disc."),
+    ("XLC", "Comm. Svcs"),
+    ("XLI", "Industrials"),
+    ("XLP", "Cons. Staples"),
+    ("XLE", "Energy"),
+    ("XLU", "Utilities"),
+    ("XLRE", "Real Estate"),
+    ("XLB", "Materials"),
+]
+SPARKLINE_DAYS = 30
+SPARKLINE_POINTS = 20
 NEWS_LOOKBACK_HOURS = 36
 NEWS_LIMIT = 20
 CONVERGENCE_LIMIT = 10
+
+
+def _sparkline(symbol: str) -> list[float]:
+    """Return normalized [0..1] recent closes for a macro tile, or [] on miss."""
+    try:
+        env = market_data.get_ohlcv(symbol, days=SPARKLINE_DAYS)
+    except Exception:
+        return []
+    meta = env.get("meta") or {}
+    rows = env.get("data")
+    if meta.get("error") or not isinstance(rows, list):
+        return []
+    closes: list[float] = []
+    for r in rows[-SPARKLINE_POINTS:]:
+        if isinstance(r, dict) and r.get("close") is not None:
+            try:
+                closes.append(float(r["close"]))
+            except (TypeError, ValueError):
+                continue
+    if len(closes) < 2:
+        return []
+    lo = min(closes)
+    hi = max(closes)
+    span = hi - lo
+    if span == 0:
+        return [0.5] * len(closes)
+    return [round((c - lo) / span, 4) for c in closes]
 
 
 def _tile(symbol: str) -> dict:
@@ -37,8 +80,31 @@ def _tile(symbol: str) -> dict:
     if meta.get("error") or not isinstance(data, dict):
         return {"symbol": symbol, "error": meta.get("error") or "no data"}
     # ^TNX passes through as yield percent — the same value market_internals uses.
+    tile = {
+        "symbol": symbol,
+        "price": data.get("price"),
+        "change_percent": data.get("change_percent"),
+        "stale": bool(meta.get("is_stale")),
+    }
+    spark = _sparkline(symbol)
+    if spark:
+        tile["sparkline"] = spark
+    return tile
+
+
+def _sector(symbol: str, name: str) -> dict:
+    env = market_data.get_quote(symbol)
+    meta = env.get("meta") or {}
+    data = env.get("data")
+    if meta.get("error") or not isinstance(data, dict):
+        return {
+            "symbol": symbol,
+            "name": name,
+            "error": meta.get("error") or "no data",
+        }
     return {
         "symbol": symbol,
+        "name": name,
         "price": data.get("price"),
         "change_percent": data.get("change_percent"),
         "stale": bool(meta.get("is_stale")),
@@ -89,10 +155,11 @@ def get_snapshot(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Regime + tiles + holdings news + convergence; failed legs degrade."""
+    """Regime + tiles + sectors + holdings news + convergence; failed legs degrade."""
     legs = {
         "regime": (lambda: market_internals.regime_for_user(db, current_user.id), None),
         "tiles": (lambda: [_tile(s) for s in TILE_SYMBOLS], []),
+        "sectors": (lambda: [_sector(sym, name) for sym, name in SECTOR_ETFS], []),
         "holdings_news": (lambda: _holdings_news(db, current_user.id), []),
         "convergence": (
             lambda: convergence(db, current_user.id)[:CONVERGENCE_LIMIT],
