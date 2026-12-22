@@ -223,4 +223,41 @@ describe('AlertsDashboard', () => {
     expect(String(delCall[0])).toMatch(/\/api\/alerts\/7$/);
     await unmount();
   });
+
+  it('filters alerts by status tab and symbol query', async () => {
+    vi.stubGlobal(
+      'fetch',
+      makeFetch({
+        alerts: {
+          alerts: [
+            ...ALERTS.alerts,
+            {
+              id: 8,
+              symbol: 'NVDA',
+              condition_type: 'price_below',
+              params: { threshold: 100 },
+              repeat: false,
+              status: 'armed',
+              message: 'dip buy',
+              last_triggered_at: null,
+              created_at: '2026-06-02T00:00:00Z',
+            },
+          ],
+        },
+      }),
+    );
+    const { container, unmount } = await mount();
+    expect(container.textContent).toContain('AAPL');
+    expect(container.textContent).toContain('NVDA');
+
+    const armedTab = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent.trim().startsWith('Armed'),
+    );
+    expect(armedTab).toBeTruthy();
+    await act(async () => armedTab.click());
+
+    expect(container.textContent).toContain('NVDA');
+    expect(container.textContent).not.toContain('AAPL');
+    await unmount();
+  });
 });

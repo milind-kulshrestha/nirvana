@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ChevronLeft, ChevronRight, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, RefreshCw, Search, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { API_BASE } from '../config';
+import PageHeader from '../components/PageHeader';
 import EarningsThisWeekWidget from '../components/EarningsThisWeekWidget';
+import useChatStore from '../stores/chatStore';
+import useLayoutStore from '../stores/layoutStore';
 import {
   EVENT_TYPE_OPTIONS,
   eventColorClass,
@@ -45,7 +48,7 @@ function EventPill({ event, onClick }) {
   );
 }
 
-function DayDetail({ iso, events, onClose }) {
+function DayDetail({ iso, events, onClose, onAskEvent }) {
   const label = iso
     ? new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, DAY_FMT)
     : '';
@@ -75,9 +78,23 @@ function DayDetail({ iso, events, onClose }) {
               {e.time && <span className="text-[10.5px] font-mono opacity-80">{e.time}</span>}
             </div>
             <div className="mt-1 text-[13px] font-semibold text-foreground">{e.title}</div>
-            {e.ticker && (
-              <div className="text-[11px] font-mono text-muted-foreground mt-0.5">{e.ticker}</div>
-            )}
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              {e.ticker ? (
+                <span className="text-[11px] font-mono text-muted-foreground">{e.ticker}</span>
+              ) : (
+                <span />
+              )}
+              {onAskEvent && (
+                <button
+                  type="button"
+                  onClick={() => onAskEvent(e)}
+                  className="inline-flex items-center gap-1 text-[10.5px] font-medium text-primary hover:underline"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Ask AI
+                </button>
+              )}
+            </div>
           </div>
         ))}
       </div>
@@ -207,17 +224,70 @@ export default function CalendarDashboard() {
 
   const detailIso = selectedDay || (view === 'day' ? range.from : null);
   const detailEvents = detailIso ? grouped[detailIso] || [] : [];
+  const openAgentDrawer = useLayoutStore((s) => s.openAgentDrawer);
+  const sendMessage = useChatStore((s) => s.sendMessage);
+
+  const handleReviewCatalysts = () => {
+    openAgentDrawer();
+    sendMessage(
+      `Review my upcoming market catalysts (${periodLabel}): highlight earnings, macro releases, and dividend dates affecting my portfolio and watchlists.`,
+    );
+  };
+
+  const handleAskEvent = (event) => {
+    openAgentDrawer();
+    sendMessage(
+      event.ticker
+        ? `Brief me on the upcoming ${event.type} event for ${event.ticker} (${event.title} on ${event.date}): key expectations and what to watch.`
+        : `Brief me on the upcoming macro event "${event.title}" on ${event.date} and how it could impact my holdings.`,
+    );
+  };
+
+  const staleness = formatStaleness(lastRefreshed);
 
   return (
     <div className="relative flex min-h-full">
-      <div className="flex-1 flex flex-col min-w-0 max-w-[1640px] mx-auto w-full">
-        {/* Toolbar */}
-        <header className="px-5 pt-5 pb-3.5 space-y-3 border-b border-border/75">
-          <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-[22px] font-bold tracking-[-0.025em] text-foreground mr-2">
-              Calendar
-            </h1>
+      <div className="flex-1 flex flex-col min-w-0 max-w-[1600px] mx-auto w-full px-5 py-5 space-y-4">
+        <PageHeader
+          title="Calendar"
+          subtitle="Earnings dates, macro releases, dividends, and corporate catalysts"
+          actions={
+            <>
+              {staleness && (
+                <span
+                  className={`flex items-center gap-1 text-[11px] font-mono ${
+                    staleness.stale ? 'text-warning' : 'text-muted-foreground'
+                  }`}
+                  title={new Date(lastRefreshed).toLocaleString()}
+                >
+                  {staleness.stale && <AlertTriangle className="h-3 w-3" strokeWidth={2} />}
+                  {staleness.label}
+                </span>
+              )}
+              <Button size="sm" onClick={handleReviewCatalysts} className="h-8">
+                <Sparkles className="h-3.5 w-3.5" />
+                Review with AI
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                className="h-8 bg-card border-border/85 hover:bg-accent"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-primary' : ''}`}
+                  strokeWidth={1.75}
+                />
+                Refresh
+              </Button>
+            </>
+          }
+        />
 
+        {/* Obsidian Command Toolbar */}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             {/* View toggle */}
             <div className="inline-flex rounded-lg bg-secondary/80 border border-border/80 p-0.5 gap-0.5">
               {VIEWS.map((v) => (
@@ -267,40 +337,9 @@ export default function CalendarDashboard() {
             >
               Today
             </Button>
-
-            <div className="flex-1" />
-
-            {(() => {
-              const staleness = formatStaleness(lastRefreshed);
-              if (!staleness) return null;
-              return (
-                <span
-                  className={`flex items-center gap-1 text-[11px] font-mono ${
-                    staleness.stale ? 'text-warning' : 'text-muted-foreground'
-                  }`}
-                  title={new Date(lastRefreshed).toLocaleString()}
-                >
-                  {staleness.stale && <AlertTriangle className="h-3 w-3" strokeWidth={2} />}
-                  {staleness.label}
-                </span>
-              );
-            })()}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              className="h-8 bg-card border-border/85 hover:bg-accent"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-primary' : ''}`}
-                strokeWidth={1.75}
-              />
-              Refresh
-            </Button>
           </div>
 
-          {/* Filters */}
+          {/* Type Filters + Ticker Search */}
           <div className="flex items-center gap-1.5 flex-wrap">
             {EVENT_TYPE_OPTIONS.map((t) => {
               const on = activeTypes.has(t.value);
@@ -320,7 +359,7 @@ export default function CalendarDashboard() {
                 </button>
               );
             })}
-            <div className="relative ml-auto">
+            <div className="relative">
               <Search
                 className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground"
                 strokeWidth={1.75}
@@ -334,10 +373,10 @@ export default function CalendarDashboard() {
               />
             </div>
           </div>
-        </header>
+        </div>
 
         {/* Grid */}
-        <div className="flex-1 overflow-auto p-5">
+        <div className="flex-1 overflow-auto">
           {!lastRefreshed && !loading && (
             <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-xs text-warning">
               <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
@@ -353,7 +392,7 @@ export default function CalendarDashboard() {
             </div>
           )}
           {view === 'day' ? (
-            <DayList iso={range.from} events={detailEvents} />
+            <DayList iso={range.from} events={detailEvents} onAskEvent={handleAskEvent} />
           ) : (
             <div key={view} className="animate-in fade-in duration-200">
               <CalendarGrid
@@ -373,13 +412,18 @@ export default function CalendarDashboard() {
       </div>
 
       {detailIso && view !== 'day' && (
-        <DayDetail iso={detailIso} events={detailEvents} onClose={() => setSelectedDay(null)} />
+        <DayDetail
+          iso={detailIso}
+          events={detailEvents}
+          onClose={() => setSelectedDay(null)}
+          onAskEvent={handleAskEvent}
+        />
       )}
     </div>
   );
 }
 
-function DayList({ iso, events }) {
+function DayList({ iso, events, onAskEvent }) {
   return (
     <div className="max-w-2xl mx-auto space-y-2.5">
       <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground mb-3">
@@ -399,7 +443,23 @@ function DayList({ iso, events }) {
             {e.time && <span className="text-[11px] font-mono opacity-80">{e.time}</span>}
           </div>
           <div className="mt-1 text-sm font-semibold text-foreground">{e.title}</div>
-          {e.ticker && <div className="text-xs font-mono text-muted-foreground mt-0.5">{e.ticker}</div>}
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            {e.ticker ? (
+              <span className="text-xs font-mono text-muted-foreground">{e.ticker}</span>
+            ) : (
+              <span />
+            )}
+            {onAskEvent && (
+              <button
+                type="button"
+                onClick={() => onAskEvent(e)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+              >
+                <Sparkles className="h-3 w-3" />
+                Ask AI
+              </button>
+            )}
+          </div>
         </div>
       ))}
     </div>

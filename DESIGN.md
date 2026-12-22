@@ -138,11 +138,12 @@ The Watchlists page (`/watchlists`) establishes Nirvana's flagship **Split-Pane 
 
 ---
 
-## 7. App-Wide Rollout Plan
+## 7. App-Wide Rollout Status
 
-Once the Watchlists Command Deck is verified and loved, apply these exact `Obsidian Terminal` patterns across the rest of Nirvana:
-1. **Shell & Navigation:** `LeftSidebar.jsx`, `CommandPalette.jsx` (glass obsidian dialog), `PageHeader.jsx`.
-2. **Portfolio (`Portfolio.jsx`):** Replace flat summary boxes with KPI telemetry ribbon + allocation bar + split-pane position inspector.
-3. **Market Radar (`MarketRadar.jsx`):** Upgrade regime semicircle gauge with luminous gradient arc, live ticker tiles with sparklines, and sector heatmap.
-4. **Agent Hub (`AgentHub.jsx` & `components/canvas/`):** Obsidian prose/artifact cards, amber intelligence accents, sleek floating composer dock.
-5. **ETF, Calendar, Alerts, Predictions, Research, Settings:** Align all tables, cards, badges, and empty states to `DESIGN.md` tokens and surface elevation.
+All core Nirvana surfaces now implement the `Obsidian Terminal` system:
+1. **Shell & Navigation:** `GlobalTopNav.jsx`, `LeftSidebar.jsx`, `TopBar.jsx`, `AgentDrawer.jsx`, `CommandPalette.jsx`, `PageHeader.jsx`.
+2. **Watchlists (`Watchlists.jsx`):** Split-pane Command Deck (Market Pulse strip, Ticker Tape with sparklines, sticky `StockInspector`) + Boards bento view.
+3. **Portfolio (`Portfolio.jsx` & `PositionInspector.jsx`):** KPI telemetry strip, clickable semantic allocation ribbon, and Deck (split-pane Holdings Tape + sticky `PositionInspector`) / Table dual-mode view with keyboard navigation.
+4. **Market Radar (`MarketRadar.jsx`):** Luminous gradient regime semicircle gauge with arc terminal orb, live macro pulse tiles with 30-day sparklines, 11-sector SPDR heatmap with breadth bar, converging signals, and holdings news.
+5. **Agent Hub (`AgentHub.jsx` & `components/canvas/`):** Obsidian prose/artifact cards, inline figure provenance badges, amber intelligence accents, floating composer dock.
+6. **Calendar, Alerts, Research, Views, Workflows, Logs, Settings:** Unified `PageHeader`, `surface-card` elevation, status/symbol filtering, and semantic tokens across all surfaces.

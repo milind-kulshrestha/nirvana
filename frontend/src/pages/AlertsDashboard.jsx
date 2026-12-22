@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Plus, RefreshCw, Trash2, X, ShieldCheck, Zap, BellOff, Bot, Pause } from 'lucide-react';
+import { Bell, Plus, RefreshCw, Trash2, X, ShieldCheck, Zap, BellOff, Bot, Pause, Search, Sparkles } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { API_BASE } from '../config';
+import { selectedClasses } from '../lib/selectedState';
 import useChatStore, { STATE_CHANGED_EVENT } from '../stores/chatStore';
 import useLayoutStore from '../stores/layoutStore';
 
@@ -59,7 +60,7 @@ function ParamFields({ schema, values, onChange }) {
             value={values[name] ?? ''}
             required={spec.required}
             onChange={(e) => onChange(name, e.target.value)}
-            className="h-8 font-mono text-xs"
+            className="h-8 font-mono tabular-nums text-xs bg-surface/80"
           />
         </label>
       ))}
@@ -299,6 +300,8 @@ export default function AlertsDashboard() {
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [symbolFilter, setSymbolFilter] = useState('');
   const sendMessage = useChatStore((s) => s.sendMessage);
   const openAgentDrawer = useLayoutStore((s) => s.openAgentDrawer);
 
@@ -380,6 +383,18 @@ export default function AlertsDashboard() {
   const triggeredCount = alerts.filter((a) => a.status === 'triggered').length;
   const disabledCount = alerts.filter((a) => a.status === 'disabled').length;
 
+  const filteredAlerts = useMemo(() => {
+    const q = symbolFilter.trim().toLowerCase();
+    return alerts.filter((a) => {
+      if (statusFilter !== 'all' && a.status !== statusFilter) return false;
+      if (q) {
+        const hay = `${a.symbol || ''} ${a.message || ''} ${a.condition_type || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [alerts, statusFilter, symbolFilter]);
+
   return (
     <div className="flex flex-col min-h-full">
       <div className="flex-1 overflow-auto">
@@ -389,6 +404,20 @@ export default function AlertsDashboard() {
             subtitle="Automated price, technical, and catalyst triggers delivered to your desktop"
             actions={
               <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    openAgentDrawer();
+                    sendMessage(
+                      'Review my portfolio and watchlists and suggest high-signal price or breaking-news alerts I should arm right now.',
+                    );
+                  }}
+                  className="h-8 bg-card border-border/85 hover:bg-accent"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  Suggest with AI
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -455,6 +484,55 @@ export default function AlertsDashboard() {
             </div>
           )}
 
+          {/* Filter Toolbar */}
+          {alerts.length > 0 && (
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="inline-flex items-center rounded-lg bg-secondary/80 border border-border/80 p-0.5 gap-0.5">
+                {[
+                  { id: 'all', label: 'All', count: alerts.length },
+                  { id: 'armed', label: 'Armed', count: armedCount },
+                  { id: 'triggered', label: 'Triggered', count: triggeredCount },
+                  { id: 'disabled', label: 'Disabled', count: disabledCount },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    aria-pressed={statusFilter === tab.id}
+                    className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-medium transition-all ${
+                      statusFilter === tab.id
+                        ? `${selectedClasses} font-semibold shadow-sm`
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className="font-mono text-[10.5px] opacity-75 tabular-nums">{tab.count}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={symbolFilter}
+                  onChange={(e) => setSymbolFilter(e.target.value)}
+                  placeholder="Filter alerts…"
+                  className="h-8 w-44 pl-8 pr-7 rounded-lg bg-card border border-border/85 text-xs text-foreground placeholder:text-muted-foreground/75 focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-primary/60"
+                />
+                {symbolFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setSymbolFilter('')}
+                    aria-label="Clear filter"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {creating && (
             <div className="animate-in fade-in slide-in-from-top-2 duration-150">
               <CreateForm
@@ -474,8 +552,14 @@ export default function AlertsDashboard() {
             </div>
           )}
 
+          {alerts.length > 0 && filteredAlerts.length === 0 && (
+            <div className="surface-card rounded-xl py-10 px-6 text-center text-xs text-muted-foreground">
+              No alerts match the current filter.
+            </div>
+          )}
+
           <div className="space-y-2.5">
-            {alerts.map((alert) => (
+            {filteredAlerts.map((alert) => (
               <div
                 key={alert.id}
                 className="relative surface-card rounded-xl p-4 pl-5 overflow-hidden transition-colors hover:border-border"
