@@ -54,11 +54,11 @@ function SectionHeader({ label, action }) {
 
 function NavRow({ icon: Icon, label, description, active, onClick, to, collapsed, indent = false, title }) {
   const className = `
-    flex items-center gap-3 ${indent ? 'pl-7 pr-3' : 'px-3'} py-1.5 rounded-md text-sm w-full text-left
+    flex items-center gap-2.5 ${indent ? 'pl-7 pr-3' : 'px-3'} py-1.5 rounded-lg text-[13px] w-full text-left
     transition-colors duration-fast
     ${active
-      ? 'bg-primary/10 text-primary font-medium'
-      : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+      ? 'bg-primary/[0.10] text-primary font-medium ring-1 ring-inset ring-primary/25'
+      : 'text-muted-foreground hover:text-foreground hover:bg-accent/70'
     }
     ${collapsed ? 'justify-center px-2' : ''}
   `;
@@ -315,7 +315,7 @@ export default function LeftSidebar() {
   return (
     <aside
       className={`
-        flex flex-col h-full bg-surface/95 border-r border-border/80 shrink-0 transition-all duration-normal
+        flex flex-col h-full bg-surface-1 border-r border-border/80 shrink-0 transition-all duration-normal
         ${sidebarCollapsed ? 'w-16' : 'w-64'}
       `}
     >
@@ -370,7 +370,7 @@ export default function LeftSidebar() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search conversations"
-                className="w-full bg-muted/70 border border-border/60 rounded-lg pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-border/70"
+                className="w-full bg-card/80 border border-border/80 rounded-lg pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/50 transition-all"
               />
             </div>
           </div>

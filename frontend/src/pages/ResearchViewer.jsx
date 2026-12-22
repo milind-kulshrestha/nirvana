@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Loader2, Pencil } from 'lucide-react';
+import { ArrowLeft, Loader2, Pencil } from 'lucide-react';
 import useFilesStore from '../stores/filesStore';
 import ResearchPanel from '../components/ResearchPanel';
 import { noteSymbol } from '../lib/symbolNotes';
@@ -52,27 +52,42 @@ export default function ResearchViewer() {
   const editKind = isLegacy ? 'research' : 'views';
 
   return (
-    <div className="h-full overflow-y-auto bg-background">
-      <div className="mx-auto max-w-3xl space-y-4 px-6 py-6">
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-semibold text-foreground">
+    <div className="h-full overflow-y-auto bg-background obsidian-grid-bg">
+      <div className="glass-bar sticky top-0 z-10 border-b border-border/80 px-6 py-3">
+        <div className="mx-auto max-w-4xl flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link
+              to="/research"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/70 transition-colors shrink-0"
+              title="All Research"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Research</span>
+            </Link>
+            {symbol && (
+              <span className="font-mono text-xs font-bold text-primary px-2 py-0.5 rounded-md bg-primary/15 ring-1 ring-inset ring-primary/30 shrink-0">
+                {symbol}
+              </span>
+            )}
+            <h1 className="truncate text-[15px] font-bold tracking-[-0.015em] text-foreground">
               {view.title || view.name || symbol}
             </h1>
-            {symbol && (
-              <p className="font-mono text-sm text-muted-foreground">{symbol}</p>
-            )}
           </div>
           <Link
             to={`/files/${editKind}/${slug}`}
-            className="flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-secondary/80 border border-border/80 px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent hover:border-primary/40 active:scale-[0.98]"
             title="Edit the note source"
           >
-            <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+            <Pencil className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={2} />
             Edit
           </Link>
         </div>
-        <ResearchPanel symbol={symbol} />
+      </div>
+
+      <div className="mx-auto max-w-4xl space-y-4 px-6 py-6">
+        <div className="surface-card rounded-2xl p-6">
+          <ResearchPanel symbol={symbol} />
+        </div>
       </div>
     </div>
   );

@@ -141,11 +141,16 @@ export default function ViewsLayout() {
   return (
     <div className="flex h-full">
       {/* Left nav rail */}
-      <aside className="flex w-56 shrink-0 flex-col border-r border-border/80 bg-surface/60">
-        <div className="px-4 pt-4 pb-2.5 border-b border-border/60">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-border/80 bg-surface-1">
+        <div className="px-4 h-11 flex items-center justify-between border-b border-border/80">
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
             Views
           </span>
+          {views.length > 0 && (
+            <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">
+              {views.length}
+            </span>
+          )}
         </div>
 
         {views.length === 0 ? (
@@ -230,14 +235,16 @@ export function ViewsIndex() {
   }
 
   return (
-    <div className="flex h-full items-center justify-center p-6">
-      <div className="max-w-sm text-center text-sm text-muted-foreground">
-        <LayoutDashboard
-          className="mx-auto mb-3 h-8 w-8 text-muted-foreground/50"
-          strokeWidth={1.5}
-        />
-        <p className="font-medium text-foreground">No views yet</p>
-        <p className="mt-1">
+    <div className="flex h-full items-center justify-center p-6 obsidian-grid-bg">
+      <div className="surface-card rounded-2xl p-10 max-w-md text-center">
+        <div className="mx-auto mb-4 h-12 w-12 rounded-2xl bg-primary/12 ring-1 ring-inset ring-primary/30 flex items-center justify-center">
+          <LayoutDashboard
+            className="h-5 w-5 text-primary"
+            strokeWidth={1.75}
+          />
+        </div>
+        <p className="text-sm font-semibold text-foreground">No views yet</p>
+        <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
           Ask the agent to build a view, or create one under Library → Views.
         </p>
       </div>

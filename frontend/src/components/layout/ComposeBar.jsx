@@ -4,7 +4,7 @@ import useAIContextStore from '../../stores/aiContextStore';
 import { ArrowUp, Loader2, X } from 'lucide-react';
 import CompositionChips from '../composer/CompositionChips';
 
-export default function ComposeBar() {
+export default function ComposeBar({ compact = false }) {
   const {
     isStreaming,
     sendMessage,
@@ -16,11 +16,15 @@ export default function ComposeBar() {
     selectedInstructions,
     setSelectedSkills,
     setSelectedInstructions,
+    composerDraft,
+    setComposerDraft,
   } = useChatStore();
   const { attachedContexts, clearContexts, detachContext } = useAIContextStore();
-  const [input, setInput] = useState('');
   const [focused, setFocused] = useState(false); // P5 (#116): shortcut hints on focus only
   const textareaRef = useRef(null);
+
+  const input = composerDraft;
+  const setInput = setComposerDraft;
 
   // Auto-resize textarea
   useEffect(() => {
@@ -61,8 +65,12 @@ export default function ComposeBar() {
   const placeholder = isStreaming ? 'Analyzing…' : 'Ask anything about your portfolio…';
 
   return (
-    <div className="shrink-0 border-t border-border/80 bg-surface/75 backdrop-blur-md px-5 py-3">
-      <div className="max-w-[840px] mx-auto flex flex-col gap-2">
+    <div
+      className={`shrink-0 border-t border-border/80 bg-surface-1/85 backdrop-blur-xl ${
+        compact ? 'px-3.5 py-2.5' : 'px-5 py-3'
+      }`}
+    >
+      <div className={`${compact ? '' : 'max-w-[840px] mx-auto'} flex flex-col gap-2`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CompositionChips
             agent={selectedAgent}
@@ -90,7 +98,7 @@ export default function ComposeBar() {
         </div>
 
         {attachedContexts.length > 0 && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {attachedContexts.map((ctx) => (
               <span
                 key={ctx.id}
@@ -112,7 +120,7 @@ export default function ComposeBar() {
 
         <form
           onSubmit={handleSubmit}
-          className="surface-card relative flex items-end gap-2 rounded-xl px-4 py-2.5 focus-within:ring-2 focus-within:ring-primary/25 focus-within:border-primary/70 transition-all duration-fast"
+          className="surface-card relative flex items-end gap-2 rounded-xl px-3.5 py-2.5 focus-within:ring-2 focus-within:ring-primary/25 focus-within:border-primary/60 transition-all duration-fast"
         >
           <textarea
             ref={textareaRef}
@@ -124,7 +132,7 @@ export default function ComposeBar() {
             placeholder={placeholder}
             disabled={isStreaming}
             rows={1}
-            className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground/75 resize-none outline-none disabled:opacity-50 leading-relaxed max-h-[200px]"
+            className="flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground/70 resize-none outline-none disabled:opacity-50 leading-relaxed max-h-[200px]"
           />
           <button
             type="submit"
@@ -140,9 +148,13 @@ export default function ComposeBar() {
           </button>
         </form>
 
-        <div className="flex flex-wrap items-center justify-between text-[11px] text-muted-foreground/70 min-h-[1rem]">
+        <div className="flex flex-wrap items-center justify-between text-[10.5px] text-muted-foreground/70 min-h-[1rem]">
           <span>{focused ? 'Shift+Enter for new line · Esc clears input & attachments' : ''}</span>
-          <span className="font-mono">{attachedContexts.length > 0 ? `${attachedContexts.length} attachment${attachedContexts.length > 1 ? 's' : ''} ready` : 'No attachments'}</span>
+          <span className="font-mono tabular-nums">
+            {attachedContexts.length > 0
+              ? `${attachedContexts.length} attachment${attachedContexts.length > 1 ? 's' : ''} ready`
+              : 'No attachments'}
+          </span>
         </div>
       </div>
     </div>

@@ -78,13 +78,13 @@ function OptionButton({ active, onClick, icon: Icon, label }) {
       type="button"
       onClick={onClick}
       className={`
-        flex items-center gap-2 px-3 py-1.5 rounded-md text-sm border transition-colors duration-fast
+        flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium border transition-all duration-fast active:scale-[0.98]
         ${active
-          ? 'border-primary bg-primary/10 text-primary font-medium'
-          : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted'}
+          ? 'border-primary/40 bg-primary/15 text-primary ring-1 ring-inset ring-primary/30 font-semibold'
+          : 'border-border/80 bg-surface-1/60 text-muted-foreground hover:text-foreground hover:bg-accent/70'}
       `}
     >
-      <Icon className="h-4 w-4" strokeWidth={1.75} />
+      <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
       {label}
     </button>
   );

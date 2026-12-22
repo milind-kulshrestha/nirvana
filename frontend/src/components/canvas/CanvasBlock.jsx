@@ -93,17 +93,13 @@ export default function CanvasBlock({ block }) {
       )}
 
       {/* Block content */}
-      {/* P5 (#116, finding 6): flat card — no backdrop blur, no tinted border.
-          The role badge alone signals who spoke. */}
-      <div className="relative rounded-xl border border-border bg-card shadow-sm">
+      <div className="surface-card relative rounded-xl">
         {block.role && (
           <span
-            className={`absolute -left-5 top-3 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide shadow-sm ${
+            className={`absolute -left-5 top-3 inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] shadow-sm ${
               block.role === 'assistant'
-                ? 'bg-primary/15 text-primary'
-                : block.role === 'user'
-                  ? 'bg-muted text-muted-foreground'
-                  : 'bg-muted text-muted-foreground'
+                ? 'bg-primary/15 text-primary ring-1 ring-inset ring-primary/30'
+                : 'bg-secondary text-muted-foreground ring-1 ring-inset ring-border/70'
             }`}
           >
             {block.role === 'assistant' ? 'Agent' : block.role === 'user' ? 'You' : 'Note'}

@@ -40,8 +40,10 @@ export default function ThreadRow({
   const updatedLabel = formatRelativeTime(conversation.updated_at);
 
   const baseButtonClasses = `
-    w-full text-left rounded-md transition-colors duration-fast
-    ${active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-muted/80'}
+    relative w-full text-left rounded-lg transition-colors duration-fast
+    ${active
+      ? 'bg-primary/[0.10] text-primary ring-1 ring-inset ring-primary/25'
+      : 'text-muted-foreground hover:text-foreground hover:bg-accent/60'}
   `;
 
   const handleMouseEnter = () => {

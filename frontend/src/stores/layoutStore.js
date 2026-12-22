@@ -13,6 +13,14 @@ const useLayoutStore = create((set) => ({
   openAgentDrawer: () => set({ agentDrawerOpen: true }),
   closeAgentDrawer: () => set({ agentDrawerOpen: false }),
 
+  // Seamless drawer → Desk handoff return breadcrumb
+  handoffReturnPath: null,
+  handoffReturnLabel: null,
+  setHandoffReturn: (path, label) =>
+    set({ handoffReturnPath: path, handoffReturnLabel: label }),
+  clearHandoffReturn: () =>
+    set({ handoffReturnPath: null, handoffReturnLabel: null }),
+
   // Command palette (Cmd+K)
   commandPaletteOpen: false,
   openCommandPalette: () => set({ commandPaletteOpen: true }),

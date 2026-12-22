@@ -37,12 +37,15 @@ export default function TableArtifact({ data }) {
   }
 
   return (
-    <div className="rounded-md border border-border bg-card overflow-x-auto">
+    <div className="surface-card rounded-xl overflow-x-auto">
       <Table>
-        <TableHeader>
-          <TableRow>
+        <TableHeader className="bg-surface-1/70">
+          <TableRow className="border-border/70 hover:bg-transparent">
             {columns.map((col) => (
-              <TableHead key={col} className="text-xs font-medium text-muted-foreground whitespace-nowrap">
+              <TableHead
+                key={col}
+                className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground whitespace-nowrap h-9"
+              >
                 {col}
               </TableHead>
             ))}
@@ -50,9 +53,12 @@ export default function TableArtifact({ data }) {
         </TableHeader>
         <TableBody>
           {rows.map((row, i) => (
-            <TableRow key={i}>
+            <TableRow key={i} className="border-border/50 hover:bg-accent/40 transition-colors">
               {columns.map((col) => (
-                <TableCell key={col} className="text-xs text-foreground whitespace-nowrap tabular-nums">
+                <TableCell
+                  key={col}
+                  className="text-xs font-mono text-foreground whitespace-nowrap tabular-nums py-2.5"
+                >
                   {formatValue(row[col])}
                 </TableCell>
               ))}
@@ -61,8 +67,8 @@ export default function TableArtifact({ data }) {
         </TableBody>
       </Table>
       {meta && (
-        <div className="flex items-center gap-2 px-3 py-1.5 text-[10px] text-muted-foreground border-t border-border">
-          {meta.is_stale && <span className="text-warning">stale</span>}
+        <div className="flex items-center gap-2 px-3.5 py-2 font-mono text-[10px] text-muted-foreground border-t border-border/70 bg-surface-1/40">
+          {meta.is_stale && <span className="text-warning font-semibold uppercase">stale</span>}
           {meta.source && <span>{meta.source}</span>}
           {meta.as_of && <span>· as of {meta.as_of}</span>}
         </div>

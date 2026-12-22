@@ -50,16 +50,16 @@ export default function MetricGridBlock({ block, resolved }) {
   }
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
       {items.map((item, i) => {
         const trend = TREND[item.trend];
         return (
-          <div key={i} className="bg-muted/50 rounded-lg px-3 py-2.5">
-            <div className="flex items-center gap-1 text-xs text-muted-foreground mb-0.5">
+          <div key={i} className="surface-card rounded-xl px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground mb-1">
               <span className="truncate">{item.label}</span>
               {trend && (
                 <trend.Icon
-                  className={`h-3 w-3 shrink-0 ${trend.cls}`}
+                  className={`h-3.5 w-3.5 shrink-0 ${trend.cls}`}
                   strokeWidth={2}
                 />
               )}

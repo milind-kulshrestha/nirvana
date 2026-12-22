@@ -25,7 +25,7 @@ export default function ChartArtifact({ data }) {
 
   // Price-history rows are close-only — render an area series, not empty candles.
   return (
-    <div className="rounded-md border border-border bg-card p-2">
+    <div className="surface-card rounded-xl p-2.5 overflow-hidden">
       <CandlestickChart symbol={symbol} ohlcv={rows} defaultType="area" />
     </div>
   );

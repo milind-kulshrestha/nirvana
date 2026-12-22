@@ -1,7 +1,17 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import useChatStore from '../../stores/chatStore';
 import useLayoutStore from '../../stores/layoutStore';
-import { ChevronDown, Plus, Trash2, MessageSquare, LayoutGrid, MessageCircle, Brain } from 'lucide-react';
+import {
+  ChevronDown,
+  Plus,
+  Trash2,
+  MessageSquare,
+  LayoutGrid,
+  MessageCircle,
+  Brain,
+  ArrowLeft,
+} from 'lucide-react';
 import ContextChipPicker from '../topbar/ContextChipPicker';
 
 const MODE_TABS = [
@@ -10,6 +20,7 @@ const MODE_TABS = [
 ];
 
 export default function TopBar({ mode = 'canvas', onModeChange }) {
+  const navigate = useNavigate();
   const {
     conversations,
     currentConversationId,
@@ -55,83 +66,104 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
   const memoryDrawerOpen = useLayoutStore((s) => s.memoryDrawerOpen);
   const openMemoryDrawer = useLayoutStore((s) => s.openMemoryDrawer);
   const closeMemoryDrawer = useLayoutStore((s) => s.closeMemoryDrawer);
+  const handoffReturnPath = useLayoutStore((s) => s.handoffReturnPath);
+  const handoffReturnLabel = useLayoutStore((s) => s.handoffReturnLabel);
+  const clearHandoffReturn = useLayoutStore((s) => s.clearHandoffReturn);
   const hasConversation = currentConversationId != null;
 
   return (
-    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,1.8fr)] items-center gap-4 h-12 px-5 border-b border-border/60 bg-surface/20 backdrop-blur-sm shrink-0 shadow-[0_-1px_0_rgba(255,255,255,0.02)]">
-      {/* Left: Conversation selector + context chips */}
+    <div className="glass-bar grid grid-cols-[minmax(0,2.2fr)_auto_minmax(0,1.8fr)] items-center gap-3 h-11 px-4 border-b border-border/80 shrink-0">
+      {/* Left: Return breadcrumb + Conversation selector + context chips */}
       <div className="flex items-center gap-2 min-w-0 text-xs text-muted-foreground/80">
-      <div className="relative shrink-0">
-        <button
-          onClick={() => setShowConversations(!showConversations)}
-          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm font-medium text-foreground hover:bg-muted transition-colors duration-fast"
-        >
-          <MessageSquare className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="max-w-[240px] truncate">{displayName}</span>
-          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-        </button>
-
-        {showConversations && (
-          <>
-            <div className="fixed inset-0 z-40" onClick={() => setShowConversations(false)} />
-            <div className="absolute top-full left-0 mt-1 z-50 w-72 bg-popover border border-border rounded-xl shadow-lg overflow-hidden">
-              <div className="p-2 border-b border-border">
-                <button
-                  onClick={handleNewChat}
-                  className="flex items-center gap-2 w-full px-3 py-2 text-sm text-primary hover:bg-primary/5 rounded-lg transition-colors duration-fast"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  New Analysis
-                </button>
-              </div>
-              <div className="max-h-64 overflow-y-auto">
-                {conversations.length === 0 ? (
-                  <p className="text-sm text-muted-foreground p-3">No conversations yet</p>
-                ) : (
-                  conversations.map((conv) => (
-                    <div
-                      key={conv.id}
-                      className={`flex items-center justify-between px-3 py-2 hover:bg-muted cursor-pointer text-sm transition-colors duration-fast ${
-                        conv.id === currentConversationId ? 'bg-primary/5 text-primary' : 'text-foreground'
-                      }`}
-                    >
-                      <span
-                        onClick={() => {
-                          selectConversation(conv.id);
-                          setShowConversations(false);
-                        }}
-                        className="flex-1 min-w-0"
-                      >
-                        <span className="font-mono text-xs font-semibold mr-2">
-                          {conv.short_name || `C${conv.id}`}
-                        </span>
-                        <span className="text-muted-foreground truncate">
-                          {conv.title || 'Untitled'}
-                        </span>
-                      </span>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteConversation(conv.id);
-                        }}
-                        className="text-muted-foreground hover:text-destructive ml-2 p-1 transition-colors duration-fast opacity-0 group-hover:opacity-100"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </>
+        {handoffReturnPath && (
+          <button
+            type="button"
+            onClick={() => {
+              const target = handoffReturnPath;
+              clearHandoffReturn();
+              navigate(target);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-primary/12 text-primary ring-1 ring-inset ring-primary/25 hover:bg-primary/20 text-[11px] font-medium transition-colors shrink-0"
+            title={`Return to ${handoffReturnLabel || 'previous page'}`}
+          >
+            <ArrowLeft className="h-3 w-3" />
+            <span className="hidden sm:inline">{handoffReturnLabel || 'Back'}</span>
+          </button>
         )}
-      </div>
-      <ContextChipPicker />
+
+        <div className="relative shrink-0">
+          <button
+            onClick={() => setShowConversations(!showConversations)}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12.5px] font-medium text-foreground hover:bg-accent/70 transition-colors duration-fast"
+          >
+            <MessageSquare className="h-3.5 w-3.5 text-primary/80" />
+            <span className="max-w-[200px] truncate">{displayName}</span>
+            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+          </button>
+
+          {showConversations && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setShowConversations(false)} />
+              <div className="absolute top-full left-0 mt-1.5 z-50 w-72 bg-popover border border-border/90 rounded-xl shadow-xl overflow-hidden">
+                <div className="p-2 border-b border-border/80">
+                  <button
+                    onClick={handleNewChat}
+                    className="flex items-center gap-2 w-full px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/10 rounded-lg transition-colors duration-fast"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    New Analysis
+                  </button>
+                </div>
+                <div className="max-h-64 overflow-y-auto divide-y divide-border/40">
+                  {conversations.length === 0 ? (
+                    <p className="text-xs text-muted-foreground p-3">No conversations yet</p>
+                  ) : (
+                    conversations.map((conv) => (
+                      <div
+                        key={conv.id}
+                        className={`group flex items-center justify-between px-3 py-2 hover:bg-accent/60 cursor-pointer text-xs transition-colors duration-fast ${
+                          conv.id === currentConversationId
+                            ? 'bg-primary/[0.08] text-primary'
+                            : 'text-foreground'
+                        }`}
+                      >
+                        <span
+                          onClick={() => {
+                            selectConversation(conv.id);
+                            setShowConversations(false);
+                          }}
+                          className="flex-1 min-w-0 truncate"
+                        >
+                          <span className="font-mono text-[11px] font-semibold mr-2">
+                            {conv.short_name || `C${conv.id}`}
+                          </span>
+                          <span className="text-muted-foreground truncate">
+                            {conv.title || 'Untitled'}
+                          </span>
+                        </span>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteConversation(conv.id);
+                          }}
+                          className="text-muted-foreground hover:text-destructive ml-2 p-1 transition-colors duration-fast opacity-0 group-hover:opacity-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+        <ContextChipPicker />
       </div>
 
       {/* Center: Mode tabs */}
       {onModeChange && (
-        <div className="flex items-center justify-center gap-1 bg-muted/20 rounded-lg px-1 py-0.5 border border-border/40">
+        <div className="flex items-center justify-center gap-0.5 bg-secondary/80 rounded-lg p-0.5 border border-border/70">
           {MODE_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = mode === tab.key;
@@ -139,13 +171,13 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
               <button
                 key={tab.key}
                 onClick={() => onModeChange(tab.key)}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-all duration-fast ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] font-medium transition-all duration-fast ${
                   active
-                    ? 'bg-background shadow-sm text-foreground'
+                    ? 'bg-card text-foreground shadow-sm ring-1 ring-inset ring-border/70'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                <Icon className="h-3 w-3" />
+                <Icon className={`h-3 w-3 ${active ? 'text-primary' : ''}`} />
                 {tab.label}
               </button>
             );
@@ -153,12 +185,14 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
         </div>
       )}
 
-      {/* Right: token usage */}
-      <div className="flex items-center justify-end gap-3">
-        {/* Token usage */}
+      {/* Right: token usage + thread memory */}
+      <div className="flex items-center justify-end gap-2.5">
         {tokenUsage && usedTokens > 0 && (
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground tabular-nums">
-            <div className="w-16 h-1 bg-muted rounded-full overflow-hidden">
+          <div
+            className="flex items-center gap-1.5 text-[10.5px] font-mono text-muted-foreground tabular-nums"
+            title={`Context usage: ${usedTokens.toLocaleString()} / ${maxTokens.toLocaleString()} tokens`}
+          >
+            <div className="w-16 h-1.5 bg-secondary rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
                   pct > 80 ? 'bg-destructive' : pct > 50 ? 'bg-warning' : 'bg-primary'
@@ -170,14 +204,13 @@ export default function TopBar({ mode = 'canvas', onModeChange }) {
           </div>
         )}
 
-        {/* Thread-memory drawer */}
         <button
           onClick={() => (memoryDrawerOpen ? closeMemoryDrawer() : openMemoryDrawer())}
           disabled={!hasConversation}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors duration-fast disabled:opacity-40 disabled:cursor-not-allowed ${
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors duration-fast disabled:opacity-40 disabled:cursor-not-allowed ${
             memoryDrawerOpen
-              ? 'bg-primary/10 text-primary'
-              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+              ? 'bg-primary/15 text-primary ring-1 ring-inset ring-primary/30'
+              : 'text-muted-foreground hover:text-foreground hover:bg-accent/70'
           }`}
           title={hasConversation ? 'Thread memory' : 'Start a conversation to view memory'}
         >

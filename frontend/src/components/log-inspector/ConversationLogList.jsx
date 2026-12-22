@@ -53,13 +53,13 @@ export default function ConversationLogList() {
     <div className="flex flex-col h-full">
       {/* Search */}
       <div className="px-3 pb-2">
-        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-muted/50 rounded-lg border border-border">
-          <Search className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0" />
+        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-card rounded-lg border border-border/80 focus-within:ring-2 focus-within:ring-primary/30 focus-within:border-primary/50 transition-all">
+          <Search className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search conversations..."
-            className="flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/50 outline-none"
+            placeholder="Search traces…"
+            className="flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/60 outline-none"
           />
         </div>
       </div>
@@ -78,12 +78,15 @@ export default function ConversationLogList() {
             <button
               key={c.conversation_id}
               onClick={() => fetchLog(c.conversation_id)}
-              className={`w-full text-left px-3 py-2.5 rounded-lg transition-colors duration-fast ${
+              className={`relative w-full text-left px-3 py-2.5 rounded-lg transition-all duration-fast overflow-hidden ${
                 isActive
-                  ? 'bg-primary/10 border border-primary/20'
-                  : 'hover:bg-muted/60 border border-transparent'
+                  ? 'bg-primary/[0.10] ring-1 ring-inset ring-primary/25'
+                  : 'hover:bg-accent/60'
               }`}
             >
+              {isActive && (
+                <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-primary" />
+              )}
               <div className="flex items-center justify-between mb-1">
                 <span
                   className={`text-xs font-mono font-semibold shrink-0 ${
@@ -92,14 +95,14 @@ export default function ConversationLogList() {
                 >
                   {c.short_name || `C${c.conversation_id}`}
                 </span>
-                <span className="text-[10px] text-muted-foreground/60 shrink-0 ml-2">
+                <span className="text-[10px] font-mono tabular-nums text-muted-foreground/70 shrink-0 ml-2">
                   {formatDate(c.last_ts)}
                 </span>
               </div>
               <div className="text-xs text-muted-foreground truncate mb-1.5">
                 {c.title || `Conversation ${c.conversation_id}`}
               </div>
-              <div className="flex items-center gap-3 text-[10px] text-muted-foreground/70">
+              <div className="flex items-center gap-3 font-mono tabular-nums text-[10px] text-muted-foreground/75">
                 <span className="flex items-center gap-0.5">
                   <Wrench className="h-2.5 w-2.5" />
                   {c.total_tool_calls || 0}

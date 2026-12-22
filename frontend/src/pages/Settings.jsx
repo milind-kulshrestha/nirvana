@@ -14,16 +14,19 @@ const SECTIONS = [
 
 export default function Settings() {
   return (
-    <div className="min-h-full">
+    <div className="min-h-full obsidian-grid-bg">
       <div className="max-w-5xl mx-auto px-5 py-6">
         <PageHeader
           title="Settings"
           subtitle="Configure providers, permissions, appearance, and workspace defaults"
         />
 
-        <div className="grid grid-cols-1 md:grid-cols-[210px_1fr] gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-6">
           {/* Sub-nav */}
-          <nav className="surface-card rounded-xl p-1.5 space-y-0.5 self-start">
+          <nav className="surface-card rounded-xl p-2 space-y-0.5 self-start md:sticky md:top-5">
+            <div className="px-2.5 pt-1 pb-1.5 text-[10px] font-mono font-semibold uppercase tracking-[0.09em] text-muted-foreground/75">
+              Configuration
+            </div>
             {SECTIONS.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}

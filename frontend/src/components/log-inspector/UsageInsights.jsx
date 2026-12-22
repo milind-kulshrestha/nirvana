@@ -41,10 +41,10 @@ export default function UsageInsights() {
   const tools = Object.entries(report.by_tool || {}).sort((a, b) => b[1] - a[1]);
 
   return (
-    <div className="border-b border-border">
+    <div className="border-b border-border/80">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-muted/60 transition-colors duration-fast"
+        className="w-full flex items-center gap-2 px-3.5 py-2.5 text-left hover:bg-accent/55 transition-colors duration-fast"
       >
         {open ? (
           <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
@@ -53,9 +53,9 @@ export default function UsageInsights() {
         )}
         <BarChart3 className="h-3.5 w-3.5 text-primary shrink-0" />
         <span className="text-xs font-semibold text-foreground">
-          Last {report.days} days
+          Last {report.days}d
         </span>
-        <span className="ml-auto text-[10px] text-muted-foreground/70">
+        <span className="ml-auto font-mono tabular-nums text-[10.5px] text-muted-foreground">
           {formatCost(report.total_cost, 2)} · {totalTokens.toLocaleString()} tok
         </span>
       </button>
@@ -161,9 +161,9 @@ export default function UsageInsights() {
 
 function Stat({ label, value }) {
   return (
-    <div className="rounded-lg bg-muted/50 px-2.5 py-2">
-      <div className="text-[10px] text-muted-foreground/70">{label}</div>
-      <div className="text-sm font-semibold text-foreground tabular-nums">
+    <div className="surface-card rounded-lg px-2.5 py-2">
+      <div className="text-[10px] uppercase tracking-[0.06em] text-muted-foreground">{label}</div>
+      <div className="text-[13px] font-mono font-semibold text-foreground tabular-nums mt-0.5">
         {value}
       </div>
     </div>

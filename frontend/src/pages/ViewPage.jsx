@@ -117,72 +117,83 @@ export default function ViewPage() {
   }
 
   return (
-    <div className={`h-full overflow-y-auto bg-background transition-opacity duration-250 ${loading ? 'opacity-60' : 'opacity-100'}`}>
-      <div className="max-w-3xl mx-auto px-6 py-6 space-y-4">
-        {/* Header */}
-        <div className="flex items-start gap-2">
+    <div className={`h-full overflow-y-auto bg-background obsidian-grid-bg transition-opacity duration-250 ${loading ? 'opacity-60' : 'opacity-100'}`}>
+      {/* Sticky obsidian view header */}
+      <div className="glass-bar sticky top-0 z-10 border-b border-border/80 px-6 py-3.5">
+        <div className="max-w-4xl mx-auto flex items-start justify-between gap-4">
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg font-semibold text-foreground truncate">
-              {view.title}
-            </h1>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-[18px] font-bold tracking-[-0.02em] text-foreground truncate">
+                {view.title}
+              </h1>
+              {(view.subjects ?? []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {view.subjects.map((sym) => (
+                    <span
+                      key={sym}
+                      className="px-2 py-0.5 rounded-md bg-primary/12 text-primary ring-1 ring-inset ring-primary/25 text-[10.5px] font-mono font-semibold"
+                    >
+                      {sym}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
             {view.description && (
-              <p className="text-sm text-muted-foreground">{view.description}</p>
-            )}
-            {(view.subjects ?? []).length > 0 && (
-              <div className="flex gap-1.5 mt-1.5">
-                {view.subjects.map((sym) => (
-                  <span
-                    key={sym}
-                    className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono text-muted-foreground"
-                  >
-                    {sym}
-                  </span>
-                ))}
-              </div>
+              <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                {view.description}
+              </p>
             )}
           </div>
-          {view.workflow && (
-            <button
-              data-testid="view-refresh"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium
-                transition-colors shrink-0 disabled:opacity-60
-                ${refreshError ? 'text-destructive hover:bg-destructive/10' : 'text-foreground hover:bg-muted'}`}
-              title={refreshError ? 'Refresh failed — retry' : 'Re-run this view’s workflow'}
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
-                strokeWidth={2}
-              />
-              {refreshError ? 'Failed' : 'Refresh'}
-            </button>
-          )}
-          {/* Workflow views send you to the config page; the view itself is
-              pure output. Plain views keep the raw-JSON escape hatch. */}
-          {view.workflow ? (
-            <button
-              onClick={() => navigate(`/workflows/${slug}`)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium
-                text-foreground hover:bg-muted transition-colors shrink-0"
-              title="Configure this workflow"
-            >
-              <Settings className="h-3.5 w-3.5" strokeWidth={2} />
-              Configure
-            </button>
-          ) : (
-            <button
-              onClick={() => navigate(`/files/views/${slug}`)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium
-                text-foreground hover:bg-muted transition-colors shrink-0"
-              title="Edit the view JSON"
-            >
-              <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
-              Edit
-            </button>
-          )}
-        </div>
 
+          <div className="flex items-center gap-2 shrink-0">
+            {view.workflow && (
+              <button
+                data-testid="view-refresh"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border
+                  transition-all shrink-0 disabled:opacity-60 active:scale-[0.98]
+                  ${refreshError
+                    ? 'bg-destructive/15 border-destructive/30 text-destructive hover:bg-destructive/20'
+                    : 'bg-primary/15 border-primary/30 text-primary hover:bg-primary/25'}`}
+                title={refreshError ? 'Refresh failed — retry' : 'Re-run this view’s workflow'}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
+                  strokeWidth={2}
+                />
+                {refreshError ? 'Failed' : 'Refresh'}
+              </button>
+            )}
+            {/* Workflow views send you to the config page; the view itself is
+                pure output. Plain views keep the raw-JSON escape hatch. */}
+            {view.workflow ? (
+              <button
+                onClick={() => navigate(`/workflows/${slug}`)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary/80 border border-border/80 text-xs font-medium
+                  text-foreground hover:bg-accent hover:border-primary/40 transition-colors shrink-0 active:scale-[0.98]"
+                title="Configure this workflow"
+              >
+                <Settings className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={2} />
+                Configure
+              </button>
+            ) : (
+              <button
+                onClick={() => navigate(`/files/views/${slug}`)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary/80 border border-border/80 text-xs font-medium
+                  text-foreground hover:bg-accent hover:border-primary/40 transition-colors shrink-0 active:scale-[0.98]"
+                title="Edit the view JSON"
+              >
+                <Pencil className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={2} />
+                Edit
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-4xl mx-auto px-6 py-6 space-y-4">
         {/* Blocks */}
         {(view.blocks ?? []).map((block, i) => (
           <BlockRenderer key={i} block={block} resolved={resolved[i]} />
