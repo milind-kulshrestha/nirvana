@@ -38,6 +38,7 @@ class NumericClaim(StrictResultModel):
     unit: str
     as_of: str | None = None
     source: str | None = None
+    raw: str | None = None
 
 
 class NumericArtifact(StrictResultModel):
@@ -53,6 +54,7 @@ def claim_from_tool_result(
     unit: str,
     tool_use_id: str,
     envelope: Any,
+    raw: str | None = None,
 ) -> NumericClaim:
     """Build a claim for a figure drawn from a session tool-call result.
 
@@ -65,15 +67,19 @@ def claim_from_tool_result(
         meta = envelope.get("meta")
         if isinstance(meta, dict):
             as_of = meta.get("as_of")
-    return NumericClaim(value=value, unit=unit, as_of=as_of, source=tool_use_id)
+    return NumericClaim(
+        value=value, unit=unit, as_of=as_of, source=tool_use_id, raw=raw
+    )
 
 
-def recalled_claim(*, value: float, unit: str) -> NumericClaim:
+def recalled_claim(
+    *, value: float, unit: str, raw: str | None = None
+) -> NumericClaim:
     """Build a claim for a model-recalled figure with no backing tool call.
 
     ``source`` is ``None`` (never a fabricated id); #256 blocks on it later.
     """
-    return NumericClaim(value=value, unit=unit, as_of=None, source=None)
+    return NumericClaim(value=value, unit=unit, as_of=None, source=None, raw=raw)
 
 
 # Figure patterns → (regex, unit). Anchored on the marker ($, %, x) so a bare
@@ -215,6 +221,7 @@ def _extract_numeric_artifact(
     claims: list[NumericClaim] = []
     for pattern, unit in _FIGURE_PATTERNS:
         for m in pattern.finditer(masked):
+            raw_text = m.group(0)
             raw_num = m.group(1).replace(",", "")
             val = float(raw_num)
             suffix = m.group(2).lower() if m.lastindex and m.lastindex >= 2 and m.group(2) else ""
@@ -232,9 +239,10 @@ def _extract_numeric_artifact(
                         unit=unit,
                         tool_use_id=tool_id,
                         envelope=env,
+                        raw=raw_text,
                     )
                 )
             else:
-                claims.append(recalled_claim(value=val, unit=unit))
+                claims.append(recalled_claim(value=val, unit=unit, raw=raw_text))
 
     return NumericArtifact(prose=text, claims=claims)

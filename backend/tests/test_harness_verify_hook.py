@@ -177,3 +177,25 @@ async def test_feedback_injected_into_next_turn_context():
     # If session_memory was mutated back to a real dict (assignment), check it
     if isinstance(conv.session_memory, dict):
         assert "verifier_feedback" not in conv.session_memory
+
+
+@pytest.mark.asyncio
+async def test_disclosure_event_is_structured_and_deduplicated():
+    """Multiple unverified figures produce deduplicated checks_failed and structured raw entries."""
+    events = await _run(
+        "Stock A is $14.18 (+10.8%), Stock B is $1,054 (+5.1%), Stock C is $14.18, "
+        "Stock D is $20.00, Stock E is $30.00, Stock F is $40.00."
+    )
+    d = next(e for e in events if e["type"] == "verifier_disclosure")
+    # checks_failed must be deduplicated (not repeated per figure)
+    assert d["checks_failed"] == ["provenance"]
+    assert d["total_claims"] == 8
+    assert d["verified_count"] == 0
+    # $14.18 appeared twice, so deduplicated unverified list has 7 entries
+    assert d["unverified_count"] == 7
+    raws = [u["raw"] for u in d["unverified"]]
+    assert "$14.18" in raws
+    assert "$1,054" in raws
+    assert "10.8%" in raws
+    # disclosure text is capped instead of dumping every failure verbatim
+    assert "+3 more" in d["disclosure"]

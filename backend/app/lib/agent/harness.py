@@ -38,7 +38,10 @@ from app.lib.agent.prompts import (
 )
 from app.lib.agent.scratchpad import Scratchpad, extract_query_arg
 from app.lib.agent import result_store
-from app.lib.agent.claims_verifier import verify_analysis
+from app.lib.agent.claims_verifier import (
+    build_verification_summary,
+    verify_analysis,
+)
 from app.lib.agent.numeric_claims import _extract_numeric_artifact
 from app.lib.agent.builtin_tools import build_builtin_registry, resolve_activity_text
 from app.lib.agent.tool_protocol import MutationTrigger, ToolClassification, ToolContext
@@ -1019,7 +1022,10 @@ class InvestmentAgent:
                 ):
                     verifier_repair_attempts += 1
                     failed_checks = sorted({f.check for f in vr.failures})
-                    detail = "; ".join(f.detail for f in vr.failures)
+                    shown_failures = vr.failures[:10]
+                    detail = "; ".join(f.detail for f in shown_failures)
+                    if len(vr.failures) > len(shown_failures):
+                        detail += f" (+{len(vr.failures) - len(shown_failures)} more)"
                     turn_log.log_context_event(
                         "verifier_retry",
                         iteration=iteration,
@@ -1068,11 +1074,18 @@ class InvestmentAgent:
                 }
 
                 if vr is not None and not vr.passed:
+                    summary = build_verification_summary(artifact, vr, verify_calls)
                     yield {
                         "type": "verifier_disclosure",
-                        "checks_failed": [f.check for f in vr.failures],
+                        "checks_failed": summary["checks_failed"],
                         "disclosure": vr.disclosure,
                         "repaired": vr.repaired,
+                        "total_claims": summary["total_claims"],
+                        "verified_count": summary["verified_count"],
+                        "unverified_count": summary["unverified_count"],
+                        "stale_count": summary["stale_count"],
+                        "unverified": summary["unverified"],
+                        "stale": summary["stale"],
                     }
                     # Persist feedback for next-turn injection (#279). Ephemeral:
                     # read and cleared at the start of the following stream_response.
@@ -1087,14 +1100,31 @@ class InvestmentAgent:
                             )
                             if conv is not None:
                                 existing = dict(conv.session_memory or {})
-                                checks = ", ".join(f.check for f in vr.failures)
-                                detail = "; ".join(f.detail for f in vr.failures)
+                                checks = ", ".join(summary["checks_failed"])
+                                shown_unverified = [
+                                    u["raw"] for u in summary["unverified"][:10]
+                                ]
+                                extra = len(summary["unverified"]) - len(
+                                    shown_unverified
+                                )
+                                if shown_unverified:
+                                    detail = ", ".join(shown_unverified)
+                                    if extra > 0:
+                                        detail += f" (+{extra} more)"
+                                else:
+                                    shown_failures = vr.failures[:10]
+                                    detail = "; ".join(
+                                        f.detail for f in shown_failures
+                                    )
+                                    if len(vr.failures) > len(shown_failures):
+                                        detail += f" (+{len(vr.failures) - len(shown_failures)} more)"
                                 existing["verifier_feedback"] = (
-                                    f"[VERIFIER] The previous answer was withheld. "
+                                    f"[VERIFIER] Some figures in the previous answer "
+                                    f"lacked tool-result provenance. "
                                     f"Failed checks: {checks}. "
-                                    f"Unresolved figures: {detail}. "
+                                    f"Unverified figures: {detail}. "
                                     f"To resolve: call the appropriate market data tool "
-                                    f"and cite the tool_use_id as the source."
+                                    f"or compute them in execute_python."
                                 )
                                 conv.session_memory = existing
                                 self.db.commit()

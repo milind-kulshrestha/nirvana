@@ -57,6 +57,8 @@ const useCanvasStore = create((set, get) => ({
               reason: msg.reason ?? msg.metadata?.reason ?? null,
               action: msg.action ?? msg.metadata?.action ?? null,
               notices: msg.notices || [],
+              verifierDisclosure:
+                msg.verifierDisclosure ?? msg.metadata?.verifier_disclosure ?? null,
             },
             metadata: {
               pinned: false,
@@ -66,21 +68,6 @@ const useCanvasStore = create((set, get) => ({
             order: i,
           };
 
-      // Emit a discrete verifier_disclosure block after the message (#279).
-      if (msg.verifierDisclosure) {
-        return [
-          msgBlock,
-          {
-            id: `${msgBlock.id}_vd`,
-            type: 'verifier_disclosure',
-            sourceMessageId: msg.id,
-            role: null,
-            content: msg.verifierDisclosure,
-            metadata: { pinned: false, createdAt: msgBlock.metadata.createdAt },
-            order: i,
-          },
-        ];
-      }
       return [msgBlock];
     });
 

@@ -54,6 +54,9 @@ const useChatStore = create((set, get) => ({
   selectedAgent: safeStorage.getItem('nirvana_selected_agent') || null,
   selectedSkills: readJSONArray('nirvana_selected_skills'),
   selectedInstructions: readJSONArray('nirvana_selected_instructions'),
+  composerDraft: '',
+
+  setComposerDraft: (draft) => set({ composerDraft: draft }),
 
   // Model selection
   setSelectedModel: (model) => {
@@ -561,8 +564,8 @@ const useChatStore = create((set, get) => ({
       }
 
       case 'verifier_disclosure': {
-        // Attach disclosure to the last assistant message so canvasStore can
-        // render it as a distinct block below the prose (#279).
+        // Attach structured provenance metadata to the last assistant message so
+        // MessageBlock can tag unverified figures inline and show a compact pill.
         const { messages: msgs } = get();
         const lastAssistant = [...msgs].reverse().find((m) => m.role === 'assistant');
         if (lastAssistant) {
@@ -575,6 +578,12 @@ const useChatStore = create((set, get) => ({
                       checks_failed: event.checks_failed,
                       disclosure: event.disclosure,
                       repaired: event.repaired,
+                      total_claims: event.total_claims,
+                      verified_count: event.verified_count,
+                      unverified_count: event.unverified_count,
+                      stale_count: event.stale_count,
+                      unverified: event.unverified,
+                      stale: event.stale,
                     },
                   }
                 : m

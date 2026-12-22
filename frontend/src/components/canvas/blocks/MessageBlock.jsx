@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -6,6 +7,8 @@ import AttachmentChip from '../AttachmentChip';
 import ToolResultArtifact from './artifacts/ToolResultArtifact';
 import ExecArtifacts from './artifacts/ExecArtifacts';
 import MutationResult from './MutationResult';
+import VerifierDisclosureBlock from './VerifierDisclosureBlock';
+import { buildProvenanceMarkdownComponents } from './annotateUnverifiedFigures';
 import { isMutationTool } from './mutationTools';
 
 function toolChipLabel(tc) {
@@ -40,9 +43,23 @@ function subagentDot(sa) {
 }
 
 export default function MessageBlock({ block }) {
-  const { isStreaming, messages } = useChatStore();
-  const { text, toolCalls, thinking, notices, status, reason, action } = block.content || {};
+  const { isStreaming, messages, sendMessage } = useChatStore();
+  const content = block.content;
+  const { text, toolCalls, thinking, notices, status, reason, action } = content || {};
+  const verifierDisclosure = content?.verifierDisclosure;
   const componentContext = block.metadata?.componentContext || null;
+
+  const markdownComponents = useMemo(
+    () => buildProvenanceMarkdownComponents(verifierDisclosure),
+    [verifierDisclosure]
+  );
+
+  const handleVerifyFigures = (unverifiedItems) => {
+    if (isStreaming || !unverifiedItems?.length) return;
+    const sample = unverifiedItems.slice(0, 12).map((u) => u.raw).join(', ');
+    const extra = unverifiedItems.length > 12 ? ` (+${unverifiedItems.length - 12} more)` : '';
+    sendMessage(`Please verify these figures using market data tools or Python: ${sample}${extra}`);
+  };
 
   // Check if this is the last assistant block currently streaming
   const isLastAssistant =
@@ -171,8 +188,17 @@ export default function MessageBlock({ block }) {
       {/* Content */}
       <div className="text-sm text-foreground leading-relaxed">
         <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:text-foreground prose-p:text-foreground prose-strong:text-foreground prose-code:text-primary prose-code:bg-muted/60 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{text || ''}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+            {text || ''}
+          </ReactMarkdown>
         </div>
+
+        {verifierDisclosure && block.role === 'assistant' && !isLastAssistant && (
+          <VerifierDisclosureBlock
+            disclosure={verifierDisclosure}
+            onVerify={!isStreaming ? handleVerifyFigures : undefined}
+          />
+        )}
 
         {isLastAssistant && (
           <span className="mt-2 inline-block w-2 h-4 bg-primary/60 animate-pulse rounded-sm" />

@@ -298,11 +298,15 @@ def verify_analysis(
     disclosure = ""
     if not passed:
         checks = sorted({f.check for f in failures})
+        shown = failures[:5]
+        detail_text = "; ".join(f.detail for f in shown)
+        if len(failures) > len(shown):
+            detail_text += f" (+{len(failures) - len(shown)} more)"
         disclosure = (
             "Incomplete: numeric result withheld pending "
             + ", ".join(checks)
             + " — "
-            + "; ".join(f.detail for f in failures)
+            + detail_text
         )
 
     if turn_logger is not None:
@@ -311,6 +315,76 @@ def verify_analysis(
     return VerifierResult(
         passed=passed, failures=failures, disclosure=disclosure, repaired=repaired
     )
+
+
+def _format_claim_label(claim: NumericClaim) -> str:
+    """Human-readable label for a claim when raw matched text isn't set."""
+    if claim.raw:
+        return claim.raw
+    if claim.unit == "usd":
+        return f"${claim.value:g}"
+    if claim.unit == "percent":
+        return f"{claim.value:g}%"
+    if claim.unit == "ratio":
+        return f"{claim.value:g}x"
+    return f"{claim.value:g}{claim.unit}"
+
+
+def build_verification_summary(
+    artifact: NumericArtifact,
+    result: VerifierResult,
+    session_tool_calls: dict[str, Any],
+) -> dict[str, Any]:
+    """Build a compact, deduplicated provenance summary for UI inline tagging.
+
+    Nothing is withheld — unverified and stale figures are returned as structured
+    entries so the frontend can tag them inline and render a collapsible pill.
+    """
+    now = datetime.now(timezone.utc)
+    unverified: list[dict[str, Any]] = []
+    seen_unverified: set[str] = set()
+    stale: list[dict[str, Any]] = []
+    seen_stale: set[str] = set()
+    verified_count = 0
+
+    for claim in artifact.claims:
+        label = _format_claim_label(claim)
+        if claim.source is None or claim.source not in session_tool_calls:
+            if label not in seen_unverified:
+                seen_unverified.add(label)
+                unverified.append(
+                    {
+                        "raw": label,
+                        "value": claim.value,
+                        "unit": claim.unit,
+                        "reason": "not_in_tool_results",
+                    }
+                )
+        else:
+            env = session_tool_calls.get(claim.source)
+            if env is not None and _is_stale(claim, env, now=now):
+                if label not in seen_stale:
+                    seen_stale.add(label)
+                    stale.append(
+                        {
+                            "raw": label,
+                            "value": claim.value,
+                            "unit": claim.unit,
+                            "as_of": claim.as_of,
+                        }
+                    )
+            else:
+                verified_count += 1
+
+    return {
+        "total_claims": len(artifact.claims),
+        "verified_count": verified_count,
+        "unverified_count": len(unverified),
+        "stale_count": len(stale),
+        "unverified": unverified,
+        "stale": stale,
+        "checks_failed": sorted({f.check for f in result.failures}),
+    }
 
 
 def _log_decision(

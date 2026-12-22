@@ -19,10 +19,14 @@ MAX_CONTEXT_MESSAGES = 20
 
 
 def _assistant_metadata(
-    usage: dict | None, thinking: str, tool_calls: list[dict] | None = None
+    usage: dict | None,
+    thinking: str,
+    tool_calls: list[dict] | None = None,
+    verifier_disclosure: dict | None = None,
 ) -> dict | None:
-    """Assistant-message metadata: usage, streamed thinking (#310) and tool-call
-    records (#326 — handles, not outputs; the data lives in the result store)."""
+    """Assistant-message metadata: usage, streamed thinking (#310), tool-call
+    records (#326 — handles, not outputs; the data lives in the result store),
+    and structured numeric provenance verification."""
     metadata = {}
     if usage:
         metadata["usage"] = usage
@@ -30,6 +34,8 @@ def _assistant_metadata(
         metadata["thinking"] = thinking
     if tool_calls:
         metadata["tool_calls"] = tool_calls
+    if verifier_disclosure:
+        metadata["verifier_disclosure"] = verifier_disclosure
     return metadata or None
 
 
@@ -247,6 +253,7 @@ class ChatService:
         full_response = ""
         thinking = ""
         usage_data = None
+        verifier_disclosure = None
         failed = False
         fail_reason = None
         fail_action = None
@@ -258,6 +265,7 @@ class ChatService:
             elif event["type"] == "verifier_retry":
                 # Draft answer failed verification; reset before the repair pass streams.
                 full_response = ""
+                verifier_disclosure = None
             elif event["type"] == "thinking":
                 thinking += event["content"]
             elif event["type"] in ("tool_call", "tool_result"):
@@ -265,6 +273,10 @@ class ChatService:
             elif event["type"] == "done":
                 full_response = event.get("content", full_response)
                 usage_data = event.get("usage")
+            elif event["type"] == "verifier_disclosure":
+                verifier_disclosure = {
+                    k: v for k, v in event.items() if k != "type"
+                }
             elif event["type"] in ("error", "incomplete", "malformed"):
                 # Mid-stream failure: the tokens so far are a partial, untrusted
                 # answer. It is kept, flagged incomplete (#326), never as a
@@ -292,7 +304,9 @@ class ChatService:
             self.save_assistant_message(
                 conversation,
                 full_response,
-                metadata=_assistant_metadata(usage_data, thinking, tool_calls),
+                metadata=_assistant_metadata(
+                    usage_data, thinking, tool_calls, verifier_disclosure
+                ),
             )
 
         # Extract memory facts in background (non-blocking). Extraction is
@@ -450,6 +464,7 @@ class ChatService:
         full_response = ""
         thinking = ""
         usage_data = None
+        verifier_disclosure = None
         async for event in agent.stream_response(
             messages, resume_context=resume_context
         ):
@@ -458,18 +473,25 @@ class ChatService:
             elif event["type"] == "verifier_retry":
                 # Draft answer failed verification; reset before the repair pass streams.
                 full_response = ""
+                verifier_disclosure = None
             elif event["type"] == "thinking":
                 thinking += event["content"]
             elif event["type"] == "done":
                 full_response = event.get("content", full_response)
                 usage_data = event.get("usage")
+            elif event["type"] == "verifier_disclosure":
+                verifier_disclosure = {
+                    k: v for k, v in event.items() if k != "type"
+                }
             yield event
 
         if full_response:
             self.save_assistant_message(
                 conversation,
                 full_response,
-                metadata=_assistant_metadata(usage_data, thinking),
+                metadata=_assistant_metadata(
+                    usage_data, thinking, verifier_disclosure=verifier_disclosure
+                ),
             )
 
         yield {"type": "done", "conversation_id": conversation.id}
