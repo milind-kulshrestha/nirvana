@@ -9,11 +9,11 @@ executes in a thread because ``run_daily_briefing`` is sync and owns a session.
 import logging
 import threading
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.briefing import BriefingRun
+from app.models.briefing import BriefingRun, Signal
 from app.models.user import User
 from app.routes.auth import get_current_user
 
@@ -63,3 +63,45 @@ def trigger_run(
 
     threading.Thread(target=_run, name="briefing-manual-run", daemon=True).start()
     return {"status": "started", "force": force}
+
+
+@router.get("/outcomes")
+def list_signal_outcomes(
+    status: str | None = Query(default=None),  # scored | pending
+    limit: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return historical briefing signal outcomes ("did last week's signal play out?")."""
+    from app.routes.inbox import build_outcomes_summary, _serialize_signal_outcome
+
+    summary = build_outcomes_summary(db, current_user.id, limit=limit)
+    if status in ("scored", "pending"):
+        q = db.query(Signal).filter(
+            Signal.user_id == current_user.id,
+            Signal.subject_type == "symbol",
+        )
+        if status == "scored":
+            q = q.filter(Signal.outcome_score.isnot(None))
+        else:
+            q = q.filter(Signal.outcome_score.is_(None))
+        rows = q.order_by(Signal.run_date.desc(), Signal.id.desc()).limit(limit).all()
+        summary["signals"] = [_serialize_signal_outcome(s) for s in rows]
+    return summary
+
+
+@router.post("/outcomes/evaluate")
+def run_outcomes_now(
+    lookback_days: int = Query(default=7, ge=1, le=60),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Score any mature unscored signals immediately and return updated outcomes."""
+    from app.lib.briefing.outcomes import evaluate_signal_outcomes
+    from app.routes.inbox import build_outcomes_summary
+
+    stats = evaluate_signal_outcomes(db, lookback_days=lookback_days)
+    return {
+        "stats": stats,
+        "outcomes": build_outcomes_summary(db, current_user.id),
+    }

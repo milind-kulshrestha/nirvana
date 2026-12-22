@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import useChatStore from '../../stores/chatStore';
 import useInboxStore from '../../stores/inboxStore';
 import {
@@ -18,6 +19,12 @@ import {
   Bot,
   ShieldAlert,
   Activity,
+  Eye,
+  Zap,
+  BellOff,
+  RotateCcw,
+  Target,
+  RefreshCw,
 } from 'lucide-react';
 
 const QUICK_PROMPTS = [
@@ -62,21 +69,43 @@ const KIND_META = {
   },
   workflow_completed: {
     label: 'Report',
-    cls: 'bg-secondary text-foreground/85',
+    cls: 'bg-secondary text-foreground/85 border border-border/60',
   },
   outcome_review: {
     label: 'Outcomes',
-    cls: 'bg-primary/12 text-primary',
+    cls: 'bg-primary/12 text-primary ring-1 ring-inset ring-primary/25',
   },
 };
+
+function buildActPrompt(item) {
+  switch (item.kind) {
+    case 'alert_triggered':
+      return `Investigate why ${item.symbol || 'this alert'} triggered (${item.title}${item.summary ? `: ${item.summary}` : ''}) and recommend whether to adjust my position or alert threshold.`;
+    case 'alert_investigation':
+      return `Based on the ${item.symbol || ''} investigation ("${item.title}"), what concrete next step should I take on my position or watchlist?`;
+    case 'briefing_ready':
+      return `Walk me through today's Daily Briefing ("${item.title}") and highlight the top 3 concrete action items for my portfolio.`;
+    case 'outcome_review':
+      return `Review our recent signal outcomes (${item.summary || item.title}) — what worked, what missed, and how should I adjust my watchlist or alert rules?`;
+    default:
+      return `Summarize the key takeaways and concrete next actions from "${item.title}"${item.summary ? `: ${item.summary}` : ''}.`;
+  }
+}
 
 export default function WelcomeState() {
   const navigate = useNavigate();
   const { sendMessage, conversations, loadConversations, selectConversation } = useChatStore();
   const pulse = useInboxStore((s) => s.pulse);
+  const snoozedItems = useInboxStore((s) => s.snoozedItems);
+  const evaluatingOutcomes = useInboxStore((s) => s.evaluatingOutcomes);
   const fetchPulse = useInboxStore((s) => s.fetchPulse);
+  const fetchSnoozed = useInboxStore((s) => s.fetchSnoozed);
   const markStatus = useInboxStore((s) => s.markStatus);
+  const snoozeItem = useInboxStore((s) => s.snoozeItem);
   const markAllRead = useInboxStore((s) => s.markAllRead);
+  const evaluateOutcomes = useInboxStore((s) => s.evaluateOutcomes);
+
+  const [showSnoozed, setShowSnoozed] = useState(false);
 
   useEffect(() => {
     loadConversations();
@@ -88,12 +117,14 @@ export default function WelcomeState() {
   const inbox = pulse?.inbox || [];
   const upcomingEvents = pulse?.upcoming_events || [];
   const unreadCount = pulse?.unread_count || 0;
+  const snoozedCount = pulse?.snoozed_count || 0;
   const pendingCount = pulse?.pending_actions_count || 0;
   const armedCount = pulse?.armed_alerts_count || 0;
   const briefing = pulse?.latest_briefing;
   const regime = pulse?.regime;
+  const outcomes = pulse?.outcomes || null;
 
-  const handleOpenInboxItem = (item) => {
+  const handleInspectInboxItem = (item) => {
     if (item.status === 'unread') markStatus(item.id, 'read');
     if (item.conversation_id) {
       selectConversation(item.conversation_id);
@@ -103,14 +134,57 @@ export default function WelcomeState() {
       navigate(`/views/${item.view_slug}`);
       return;
     }
+    if (item.kind === 'outcome_review') {
+      document.getElementById('signal-outcomes')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (item.kind === 'alert_triggered') {
+      navigate('/alerts');
+      return;
+    }
     if (item.symbol) {
-      sendMessage(`Investigate ${item.symbol}: ${item.summary || item.title}`);
+      navigate('/watchlists');
     }
   };
 
+  const handleActOnInboxItem = (item) => {
+    if (item.status === 'unread') markStatus(item.id, 'read');
+    sendMessage(buildActPrompt(item));
+  };
+
+  const handleSnoozeInboxItem = async (item, hours = 4) => {
+    await snoozeItem(item.id, hours);
+    toast.success(`Snoozed "${item.title}" for ${hours >= 24 ? '24h' : `${hours}h`}`);
+  };
+
+  const handleToggleSnoozed = async () => {
+    const next = !showSnoozed;
+    setShowSnoozed(next);
+    if (next) {
+      await fetchSnoozed();
+    }
+  };
+
+  const handleEvaluateOutcomes = async () => {
+    const res = await evaluateOutcomes(7);
+    if (res?.error) {
+      toast.error(res.error);
+      return;
+    }
+    const count = res?.stats?.evaluated || 0;
+    if (count > 0) {
+      toast.success(`Scored ${count} mature signal${count > 1 ? 's' : ''}`);
+    } else {
+      toast.info('All mature 7-day signals are already scored');
+    }
+  };
+
+  const showInboxSection = inbox.length > 0 || snoozedCount > 0;
+  const outcomeSignals = outcomes?.signals || [];
+
   return (
-    <div className="flex-1 flex items-start justify-center px-6 py-7 overflow-y-auto">
-      <div className="w-full max-w-3xl space-y-6">
+    <div className="flex-1 flex items-start justify-center px-6 py-7 overflow-y-auto obsidian-grid-bg">
+      <div className="w-full max-w-4xl space-y-6">
         {/* Hero */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -141,7 +215,7 @@ export default function WelcomeState() {
               >
                 <FileText className="h-3.5 w-3.5 text-success" />
                 <span className="font-medium text-foreground">Briefing</span>
-                <span className="font-mono text-[10.5px] text-muted-foreground">
+                <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
                   {briefing.run_date}
                 </span>
               </button>
@@ -180,10 +254,10 @@ export default function WelcomeState() {
           </div>
         </div>
 
-        {/* Companion Inbox (Proactive Outputs) */}
-        {inbox.length > 0 && (
+        {/* Companion Inbox (Proactive Outputs with Inspect / Act / Snooze) */}
+        {showInboxSection && (
           <section data-testid="companion-inbox" className="surface-card rounded-xl overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-border/70 bg-surface-1/60 flex items-center justify-between gap-2">
+            <div className="px-4 py-2.5 border-b border-border/70 bg-surface-1/60 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <Bot className="h-3.5 w-3.5 text-primary" />
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-foreground">
@@ -195,95 +269,315 @@ export default function WelcomeState() {
                   </span>
                 )}
               </div>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={markAllRead}
-                  className="text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  Mark all read
-                </button>
-              )}
-            </div>
-            <div className="divide-y divide-border/50">
-              {inbox.map((item) => {
-                const badge = KIND_META[item.kind] || KIND_META.workflow_completed;
-                const isUnread = item.status === 'unread';
-                return (
-                  <div
-                    key={item.id}
-                    className={`px-4 py-3 flex items-start justify-between gap-3 transition-colors ${
-                      isUnread ? 'bg-primary/[0.04]' : 'hover:bg-accent/40'
+              <div className="flex items-center gap-2">
+                {snoozedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleToggleSnoozed}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono transition-colors ${
+                      showSnoozed
+                        ? 'bg-primary/15 text-primary ring-1 ring-inset ring-primary/30'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-accent'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => handleOpenInboxItem(item)}
-                      className="flex-1 min-w-0 text-left group"
+                    <BellOff className="h-3 w-3" />
+                    {snoozedCount} snoozed
+                  </button>
+                )}
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllRead}
+                    className="text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    Mark all read
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {inbox.length > 0 ? (
+              <div className="divide-y divide-border/50">
+                {inbox.map((item) => {
+                  const badge = KIND_META[item.kind] || KIND_META.workflow_completed;
+                  const isUnread = item.status === 'unread';
+                  return (
+                    <div
+                      key={item.id}
+                      className={`px-4 py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-3 transition-colors ${
+                        isUnread ? 'bg-primary/[0.04]' : 'hover:bg-accent/35'
+                      }`}
                     >
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {isUnread && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
-                        )}
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold uppercase tracking-wide ${badge.cls}`}
-                        >
-                          {badge.label}
-                        </span>
-                        {item.symbol && (
-                          <span className="font-mono text-[11px] font-bold text-foreground">
-                            {item.symbol}
-                          </span>
-                        )}
-                        <span className="text-[12.5px] font-semibold text-foreground group-hover:text-primary transition-colors truncate">
-                          {item.title}
-                        </span>
-                        <span className="text-[10.5px] font-mono tabular-nums text-muted-foreground ml-auto">
-                          {formatRelativeTime(item.created_at)}
-                        </span>
-                      </div>
-                      {item.summary && (
-                        <p className="text-xs text-muted-foreground mt-1 line-clamp-2 leading-relaxed">
-                          {item.summary}
-                        </p>
-                      )}
-                    </button>
-                    <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                      {item.kind === 'alert_triggered' && !item.conversation_id && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            markStatus(item.id, 'read');
-                            sendMessage(`Investigate why ${item.symbol} triggered: ${item.summary || item.title}`);
-                          }}
-                          className="px-2 py-1 rounded-md bg-primary/15 text-primary hover:bg-primary/25 text-[11px] font-medium transition-colors"
-                        >
-                          Investigate
-                        </button>
-                      )}
-                      {isUnread && (
-                        <button
-                          type="button"
-                          onClick={() => markStatus(item.id, 'read')}
-                          title="Mark read"
-                          className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                        </button>
-                      )}
                       <button
                         type="button"
-                        onClick={() => markStatus(item.id, 'dismissed')}
-                        title="Dismiss"
-                        className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent"
+                        onClick={() => handleInspectInboxItem(item)}
+                        className="flex-1 min-w-0 text-left group"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {isUnread && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                          )}
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold uppercase tracking-wide ${badge.cls}`}
+                          >
+                            {badge.label}
+                          </span>
+                          {item.symbol && (
+                            <span className="font-mono text-[11px] font-bold text-foreground">
+                              {item.symbol}
+                            </span>
+                          )}
+                          <span className="text-[12.5px] font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                            {item.title}
+                          </span>
+                          <span className="text-[10.5px] font-mono tabular-nums text-muted-foreground ml-auto">
+                            {formatRelativeTime(item.created_at)}
+                          </span>
+                        </div>
+                        {item.summary && (
+                          <p className="text-xs text-muted-foreground mt-1 line-clamp-2 leading-relaxed">
+                            {item.summary}
+                          </p>
+                        )}
                       </button>
+
+                      {/* One-click Inspect / Act / Snooze controls */}
+                      <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleInspectInboxItem(item)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-secondary/80 hover:bg-accent text-foreground/90 border border-border/70 text-[11px] font-medium transition-colors active:scale-[0.98]"
+                          title="Inspect source thread, view, or alert"
+                        >
+                          <Eye className="h-3 w-3 text-muted-foreground" />
+                          Inspect
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleActOnInboxItem(item)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-primary/15 hover:bg-primary/25 text-primary ring-1 ring-inset ring-primary/30 text-[11px] font-semibold transition-colors active:scale-[0.98]"
+                          title="Act on this item in a new Companion turn"
+                        >
+                          <Zap className="h-3 w-3" />
+                          Act
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSnoozeInboxItem(item, 4)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent text-[11px] font-medium transition-colors"
+                          title="Snooze for 4 hours"
+                        >
+                          <Clock className="h-3 w-3" />
+                          Snooze
+                        </button>
+                        {isUnread && (
+                          <button
+                            type="button"
+                            onClick={() => markStatus(item.id, 'read')}
+                            title="Mark read"
+                            aria-label="Mark read"
+                            className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => markStatus(item.id, 'dismissed')}
+                          title="Dismiss"
+                          aria-label="Dismiss"
+                          className="p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="px-4 py-4 text-xs text-muted-foreground flex items-center justify-between">
+                <span>Inbox clear — {snoozedCount} snoozed item{snoozedCount === 1 ? '' : 's'} waiting.</span>
+              </div>
+            )}
+
+            {/* Snoozed items tray */}
+            {showSnoozed && snoozedItems.length > 0 && (
+              <div className="border-t border-border/70 bg-surface-1/40 divide-y divide-border/40">
+                <div className="px-4 py-1.5 text-[10px] font-mono uppercase tracking-[0.08em] text-muted-foreground">
+                  Snoozed Items
+                </div>
+                {snoozedItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="px-4 py-2 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      {item.symbol && (
+                        <span className="font-mono text-[11px] font-bold text-foreground">
+                          {item.symbol}
+                        </span>
+                      )}
+                      <span className="text-muted-foreground truncate">{item.title}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => markStatus(item.id, 'unread')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-secondary hover:bg-accent text-foreground text-[11px] font-medium shrink-0"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Wake
+                    </button>
                   </div>
-                );
-              })}
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Signal Outcomes — "Did last week's signal play out?" */}
+        {outcomes && (
+          <section
+            id="signal-outcomes"
+            data-testid="signal-outcomes"
+            className="surface-card rounded-xl overflow-hidden"
+          >
+            <div className="px-4 py-2.5 border-b border-border/70 bg-surface-1/60 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2">
+                <Target className="h-3.5 w-3.5 text-primary" />
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-foreground">
+                  Signal Outcomes
+                </span>
+                <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                  Did last week’s calls play out?
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                {outcomes.scored_count > 0 && (
+                  <>
+                    <span className="px-2 py-0.5 rounded-md bg-secondary/90 border border-border/60 font-mono text-[10.5px] tabular-nums text-foreground">
+                      Hit rate{' '}
+                      <strong
+                        className={
+                          outcomes.hit_rate_pct >= 50 ? 'text-success' : 'text-destructive'
+                        }
+                      >
+                        {outcomes.hit_rate_pct}%
+                      </strong>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-secondary/90 border border-border/60 font-mono text-[10.5px] tabular-nums text-foreground">
+                      Avg 7d{' '}
+                      <strong
+                        className={
+                          outcomes.avg_return_pct >= 0 ? 'text-success' : 'text-destructive'
+                        }
+                      >
+                        {outcomes.avg_return_pct >= 0 ? '+' : ''}
+                        {outcomes.avg_return_pct.toFixed(2)}%
+                      </strong>
+                    </span>
+                  </>
+                )}
+                <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                  {outcomes.scored_count} scored · {outcomes.pending_count} pending
+                </span>
+                <button
+                  type="button"
+                  onClick={handleEvaluateOutcomes}
+                  disabled={evaluatingOutcomes}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-secondary/80 hover:bg-accent border border-border/70 text-[11px] font-medium text-foreground transition-colors disabled:opacity-50"
+                  title="Score mature 7-day briefing signals against realized closing prices"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 text-primary ${evaluatingOutcomes ? 'animate-spin' : ''}`}
+                  />
+                  Check outcomes
+                </button>
+              </div>
             </div>
+
+            {outcomeSignals.length > 0 ? (
+              <div className="divide-y divide-border/50">
+                {outcomeSignals.map((sig) => {
+                  const isScored = sig.outcome_score != null;
+                  const isPos = isScored && sig.outcome_score >= 0;
+                  return (
+                    <div
+                      key={sig.id}
+                      className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-accent/35 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-[12px] font-bold text-foreground">
+                            {sig.subject}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-secondary text-[10px] font-mono uppercase tracking-wide text-muted-foreground">
+                            {sig.signal_type}
+                          </span>
+                          <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                            {sig.run_date}
+                          </span>
+                          {sig.recommended_move && sig.recommended_move !== 'none' && (
+                            <span className="text-[10.5px] font-mono text-primary/90">
+                              · {sig.recommended_move}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11.5px] text-muted-foreground truncate mt-0.5">
+                          {sig.outcome_note || sig.why_now || sig.evidence}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isScored ? (
+                          <span
+                            className={`px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold tabular-nums ${
+                              isPos
+                                ? 'bg-success/15 text-success ring-1 ring-inset ring-success/25'
+                                : 'bg-destructive/15 text-destructive ring-1 ring-inset ring-destructive/25'
+                            }`}
+                          >
+                            {isPos ? '+' : ''}
+                            {sig.outcome_score.toFixed(2)}%
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-mono text-[10.5px]">
+                            Pending 7d
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            sendMessage(
+                              isScored
+                                ? `Review why ${sig.subject} (${sig.signal_type} signal on ${sig.run_date}) moved ${sig.outcome_score >= 0 ? '+' : ''}${sig.outcome_score.toFixed(2)}% (${sig.outcome_note || sig.evidence}). What is the takeaway now?`
+                                : `Check current progress on the ${sig.subject} (${sig.signal_type}) signal from ${sig.run_date}: ${sig.evidence}`
+                            )
+                          }
+                          className="px-2 py-1 rounded-md text-[11px] font-medium text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+                        >
+                          Review
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="px-4 py-4 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span>
+                  Briefing signals are automatically tracked and scored against realized 7-day closing prices.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => sendMessage('Run my daily market briefing and identify key signals for my holdings.')}
+                  className="shrink-0 text-primary hover:underline font-medium"
+                >
+                  Generate signals →
+                </button>
+              </div>
+            )}
           </section>
         )}
 

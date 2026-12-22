@@ -212,3 +212,101 @@ def test_inbox_and_desk_pulse_routes(db):
 
     after = client.get("/api/inbox")
     assert after.json()["unread_count"] == 0
+
+    # Snooze for 4 hours removes item from active feed & pulse
+    snoozed = client.patch(
+        f"/api/inbox/{item_id}", json={"status": "snoozed", "snooze_hours": 4}
+    )
+    assert snoozed.status_code == 200
+    assert snoozed.json()["status"] == "snoozed"
+    assert snoozed.json()["snoozed_until"] is not None
+
+    pulse_while_snoozed = client.get("/api/inbox/pulse").json()
+    assert pulse_while_snoozed["snoozed_count"] == 1
+    assert len(pulse_while_snoozed["inbox"]) == 0
+
+    # Expired snooze automatically resurfaces as unread
+    past_dt = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    client.patch(
+        f"/api/inbox/{item_id}",
+        json={"status": "snoozed", "snoozed_until": past_dt},
+    )
+    pulse_resurfaced = client.get("/api/inbox/pulse").json()
+    assert pulse_resurfaced["snoozed_count"] == 0
+    assert pulse_resurfaced["unread_count"] == 1
+    assert len(pulse_resurfaced["inbox"]) == 1
+    assert pulse_resurfaced["inbox"][0]["status"] == "unread"
+
+
+def test_briefing_outcomes_endpoint_and_pulse_summary(db):
+    from app.routes import briefing as briefing_routes
+
+    run = BriefingRun(user_id=1, run_date=date(2026, 7, 1), status="completed")
+    db.add(run)
+    db.flush()
+    db.add_all(
+        [
+            Signal(
+                user_id=1,
+                run_id=run.id,
+                run_date=date(2026, 7, 1),
+                subject="NVDA",
+                subject_type="symbol",
+                signal_type="earnings",
+                evidence="Datacenter beat",
+                score=88,
+                recommended_move="review-position",
+                included_in_briefing=True,
+                outcome_score=6.4,
+                outcome_note="7d move +6.40% ($120.00 → $127.68)",
+            ),
+            Signal(
+                user_id=1,
+                run_id=run.id,
+                run_date=date(2026, 7, 1),
+                subject="INTC",
+                subject_type="symbol",
+                signal_type="guidance",
+                evidence="Foundry margin pressure",
+                score=65,
+                recommended_move="watch",
+                included_in_briefing=True,
+                outcome_score=-2.4,
+                outcome_note="7d move -2.40% ($30.00 → $29.28)",
+            ),
+            Signal(
+                user_id=1,
+                run_id=run.id,
+                run_date=date.today(),
+                subject="AAPL",
+                subject_type="symbol",
+                signal_type="product",
+                evidence="New cycle",
+                score=75,
+                included_in_briefing=True,
+            ),
+        ]
+    )
+    db.commit()
+
+    app = FastAPI()
+    app.include_router(briefing_routes.router, prefix="/api/briefing")
+    app.include_router(inbox_routes.router, prefix="/api/inbox")
+    user = db.query(User).filter_by(id=1).one()
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    client = TestClient(app)
+
+    res = client.get("/api/briefing/outcomes")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["scored_count"] == 2
+    assert data["pending_count"] == 1
+    assert data["hit_rate_pct"] == 50.0
+    assert data["avg_return_pct"] == 2.0
+    assert len(data["signals"]) == 3
+
+    pulse = client.get("/api/inbox/pulse").json()
+    assert pulse["outcomes"]["scored_count"] == 2
+    assert pulse["outcomes"]["hit_rate_pct"] == 50.0

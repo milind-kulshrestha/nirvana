@@ -37,8 +37,9 @@ class InboxItem(Base):
     symbol = Column(String(40), nullable=True, index=True)
     title = Column(String(200), nullable=False)
     summary = Column(Text, nullable=True)
-    # unread | read | dismissed
+    # unread | read | snoozed | dismissed
     status = Column(String(20), nullable=False, default="unread", index=True)
+    snoozed_until = Column(DateTime, nullable=True, index=True)
     alert_id = Column(Integer, nullable=True)
     conversation_id = Column(Integer, nullable=True)
     view_slug = Column(String(120), nullable=True)
