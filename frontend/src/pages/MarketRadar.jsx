@@ -409,24 +409,55 @@ function SectorHeatmapSection({ sectors, error, onAskSector }) {
   );
 }
 
-function NewsSection({ items, error }) {
+function NewsSection({ items, error, lastFetched, onFetchFresh, refreshing }) {
   return (
     <Section
       title="News on your holdings"
       icon={Newspaper}
       testId="radar-news"
       badge={
-        items.length > 0 ? (
-          <span className="text-[10.5px] font-mono tabular-nums text-muted-foreground">
-            {items.length} headline{items.length !== 1 ? 's' : ''}
-          </span>
-        ) : null
+        <div className="flex items-center gap-2">
+          {lastFetched && (
+            <span
+              className="text-[10.5px] font-mono tabular-nums text-muted-foreground"
+              title={`Feeds last fetched ${new Date(lastFetched).toLocaleString()}`}
+            >
+              Synced {formatRelativeTime(lastFetched)}
+            </span>
+          )}
+          {items.length > 0 && (
+            <span className="text-[10.5px] font-mono tabular-nums text-primary font-semibold">
+              {items.length} headline{items.length !== 1 ? 's' : ''}
+            </span>
+          )}
+        </div>
       }
     >
       {error ? (
         <SectionError error={error} />
       ) : items.length === 0 ? (
-        <Muted>No headlines on your holdings in the last 36h</Muted>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <Muted>No headlines on your holdings in the last 36h</Muted>
+            {lastFetched && (
+              <p className="text-[11px] font-mono text-muted-foreground/75 mt-1">
+                Last RSS sync: {formatRelativeTime(lastFetched)}
+              </p>
+            )}
+          </div>
+          {onFetchFresh && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onFetchFresh}
+              disabled={refreshing}
+              className="h-7 text-xs bg-surface/60 border-border/80 hover:bg-accent"
+            >
+              <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin text-primary' : ''}`} />
+              Fetch fresh feeds
+            </Button>
+          )}
+        </div>
       ) : (
         <ul className="divide-y divide-border/55">
           {items.map((n) => (
@@ -470,7 +501,7 @@ function NewsSection({ items, error }) {
   );
 }
 
-function ConvergenceSection({ clusters, error }) {
+function ConvergenceSection({ clusters, recentSignals = [], error, onRunBriefing, briefingStarted }) {
   return (
     <Section
       title="Converging signals"
@@ -481,13 +512,72 @@ function ConvergenceSection({ clusters, error }) {
           <span className="text-[10.5px] font-mono tabular-nums text-primary">
             {clusters.length} active
           </span>
+        ) : recentSignals.length > 0 ? (
+          <span className="text-[10.5px] font-mono tabular-nums text-muted-foreground">
+            {recentSignals.length} recent
+          </span>
         ) : null
       }
     >
       {error ? (
         <SectionError error={error} />
       ) : clusters.length === 0 ? (
-        <Muted>No converging signals</Muted>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <Muted>No converging signals</Muted>
+              <p className="text-[11px] text-muted-foreground/80 mt-0.5">
+                Clusters appear when 2+ briefing signals stack on the same subject within 14 days.
+              </p>
+            </div>
+            {onRunBriefing && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onRunBriefing}
+                disabled={briefingStarted}
+                className="h-7 text-xs bg-surface/60 border-border/80 hover:bg-accent"
+              >
+                <Sparkles className="h-3 w-3 text-primary" />
+                {briefingStarted ? 'Briefing running…' : 'Run Daily Briefing'}
+              </Button>
+            )}
+          </div>
+          {recentSignals.length > 0 && (
+            <div className="pt-2.5 border-t border-border/60">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground mb-2">
+                Recent individual signals (14d)
+              </div>
+              <ul className="divide-y divide-border/45">
+                {recentSignals.slice(0, 5).map((s) => (
+                  <li key={s.id} className="py-1.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span className="font-mono font-semibold text-foreground shrink-0">
+                        {s.subject}
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-secondary/90 text-muted-foreground border border-border/60 shrink-0">
+                        {s.signal_type}
+                      </span>
+                      {s.why_now && (
+                        <span className="text-[11px] text-muted-foreground truncate">
+                          {s.why_now}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                      <span className="text-muted-foreground">{s.run_date}</span>
+                      {s.score != null && (
+                        <span className="font-bold text-primary min-w-[22px] text-right">
+                          {s.score}
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       ) : (
         <ul className="space-y-2">
           {clusters.map((c) => {
@@ -541,11 +631,15 @@ export default function MarketRadar() {
   const [snap, setSnap] = useState(null);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
+  const [briefingStarted, setBriefingStarted] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/radar/snapshot`, { credentials: 'include' });
+      const url = force
+        ? `${API_BASE}/api/radar/snapshot?refresh=true`
+        : `${API_BASE}/api/radar/snapshot`;
+      const res = await fetch(url, { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setSnap(await res.json());
       setFetchError(null);
@@ -556,9 +650,21 @@ export default function MarketRadar() {
     }
   }, []);
 
+  const triggerBriefing = useCallback(async () => {
+    setBriefingStarted(true);
+    try {
+      await fetch(`${API_BASE}/api/briefing/run?force=true`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+    } catch {
+      setBriefingStarted(false);
+    }
+  }, []);
+
   useEffect(() => {
-    refresh();
-    const id = setInterval(refresh, POLL_MS);
+    refresh(false);
+    const id = setInterval(() => refresh(false), POLL_MS);
     return () => clearInterval(id);
   }, [refresh]);
 
@@ -611,7 +717,7 @@ export default function MarketRadar() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={refresh}
+                  onClick={() => refresh(true)}
                   disabled={loading}
                   className="h-8 bg-card border-border/85 hover:bg-accent"
                 >
@@ -626,11 +732,17 @@ export default function MarketRadar() {
           />
           {fetchError && !snap && <SectionError error={fetchError} />}
           {!snap && !fetchError && (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="lg:col-span-2 surface-card rounded-xl h-32 animate-pulse" />
-              <div className="lg:col-span-2 surface-card rounded-xl h-36 animate-pulse" />
-              <div className="surface-card rounded-xl h-56 animate-pulse" />
-              <div className="surface-card rounded-xl h-56 animate-pulse" />
+            <div className="space-y-4">
+              <div className="surface-card rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs text-muted-foreground">
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
+                <span>Syncing live macro regime, sector heatmap, and holdings telemetry…</span>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="lg:col-span-2 surface-card rounded-xl h-32 animate-pulse" />
+                <div className="lg:col-span-2 surface-card rounded-xl h-36 animate-pulse" />
+                <div className="surface-card rounded-xl h-56 animate-pulse" />
+                <div className="surface-card rounded-xl h-56 animate-pulse" />
+              </div>
             </div>
           )}
           {snap && (
@@ -656,9 +768,21 @@ export default function MarketRadar() {
                 </div>
               )}
               <RegimeSection regime={snap.regime} error={errors.regime} />
-              <ConvergenceSection clusters={snap.convergence || []} error={errors.convergence} />
+              <ConvergenceSection
+                clusters={snap.convergence || []}
+                recentSignals={snap.recent_signals || []}
+                error={errors.convergence}
+                onRunBriefing={triggerBriefing}
+                briefingStarted={briefingStarted}
+              />
               <div className="lg:col-span-2">
-                <NewsSection items={snap.holdings_news || []} error={errors.holdings_news} />
+                <NewsSection
+                  items={snap.holdings_news || []}
+                  error={errors.holdings_news}
+                  lastFetched={snap.news_last_fetched}
+                  onFetchFresh={() => refresh(true)}
+                  refreshing={loading}
+                />
               </div>
             </div>
           )}

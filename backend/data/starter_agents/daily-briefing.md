@@ -66,5 +66,9 @@ view — the signal record is the pipeline's memory across runs.
 **7. SAVE**
 
 Use the view-authoring skill and `workspace(operation="save", slug="daily-briefing", view)`.
+Every block in `view.blocks` MUST use `"kind"` (never `"type"`), and ONLY valid kinds are accepted:
+- Narrative & shortlisted idea cards → `{"kind": "markdown", "content": "..."}`
+- Regime / key KPI strip (optional) → `{"kind": "metric_grid", "items": [{"label": "...", "value": "..."}]}`
+- Closing table of all scored signals → `{"kind": "table", "columns": ["subject", "type", "score", "move", "in_briefing"], "rows": [...]}`
 Overwriting yesterday's view is intentional — history lives in the signal
 record, not the view.

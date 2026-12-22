@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -228,7 +229,7 @@ def parse_feed(xml_text: str, feed_url: str, feed_name: str) -> list[FeedItem]:
 def fetch_all_feeds(
     config: dict, *, http_get=httpx.get, now: datetime | None = None
 ) -> list[FeedItem]:
-    """Fetch and parse every configured feed. A failing feed is skipped.
+    """Fetch and parse every configured feed in parallel. A failing feed is skipped.
 
     Dated items older than ``lookback_hours`` (compared in UTC) are dropped;
     undated items are kept with ``published_missing=True``.
@@ -238,21 +239,40 @@ def fetch_all_feeds(
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     cutoff = now - timedelta(hours=config.get("lookback_hours", 36))
-    items: list[FeedItem] = []
-    for feed in config.get("feeds", []):
+    feeds = config.get("feeds", [])
+    if not feeds:
+        return []
+
+    def _fetch_one(feed: dict) -> list[FeedItem]:
         try:
             resp = http_get(feed["url"], timeout=15, follow_redirects=True)
             resp.raise_for_status()
             parsed = parse_feed(resp.text, feed["url"], feed.get("name", feed["url"]))
         except Exception:
             logger.warning("briefing: feed fetch failed: %s", feed.get("url"))
-            continue
+            return []
         fresh = [i for i in parsed if i.published_at is None or i.published_at >= cutoff]
         tier = source_tier_for(feed)
+        out: list[FeedItem] = []
         for item in fresh[:max_items]:
             item.source_tier = tier
-            items.append(item)
+            out.append(item)
+        return out
+
+    items: list[FeedItem] = []
+    if len(feeds) == 1:
+        items.extend(_fetch_one(feeds[0]))
+    else:
+        with ThreadPoolExecutor(max_workers=min(6, len(feeds))) as pool:
+            for batch in pool.map(_fetch_one, feeds):
+                items.extend(batch)
     return items
+
+
+def refresh_news_feeds(db, user_id: int, *, fetch=None) -> int:
+    """Fetch configured RSS feeds and stage + link new items for ``user_id``."""
+    items = (fetch or (lambda: fetch_all_feeds(load_feeds_config())))()
+    return stage_news_items(db, items, user_id=user_id)
 
 
 def stage_news_items(db, items: list[FeedItem], user_id: int | None = None) -> int:

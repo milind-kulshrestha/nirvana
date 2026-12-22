@@ -240,6 +240,7 @@ def run_daily_briefing(
             user_id=user.id,
             title=f"Daily Briefing — {run_date.isoformat()}",
             agent_slug=AGENT_SLUG,
+            skill_slugs=["view-authoring"],
         )
         db.add(conversation)
         db.commit()
@@ -250,7 +251,11 @@ def run_daily_briefing(
             f"Generate today's daily briefing for {run_date.strftime('%A, %B %d, %Y')}. "
             "Follow your pipeline contract: SENSE, SCORE, history, WRITE, CHECK, "
             f"LOG with record_signals, then save it with workspace (operation "
-            f"'save') at slug '{VIEW_SLUG}'."
+            f"'save') at slug '{VIEW_SLUG}'. "
+            "Important view schema: schema_version=1, title, and blocks where EVERY "
+            "block uses 'kind' (never 'type') from ONLY: 'markdown' ({kind, content}), "
+            "'metric_grid' ({kind, items}), 'table' ({kind, columns, rows}), 'chart', "
+            "or 'quote_card'."
         )
         db.add(Message(conversation_id=conversation.id, role="user", content=prompt))
         db.commit()

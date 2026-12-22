@@ -212,6 +212,25 @@ def evaluate_signal_outcomes_job() -> None:
         logger.exception("Scheduler: evaluate_signal_outcomes_job failed")
 
 
+def refresh_news_job() -> None:
+    """Hourly RSS feed fetch + holdings symbol linking for Market Radar."""
+    try:
+        from app.database import SessionLocal
+        from app.lib.briefing.feeds import refresh_news_feeds
+        from app.lib.briefing.runner import _resolve_local_user
+
+        db = SessionLocal()
+        try:
+            user = _resolve_local_user(db)
+            inserted = refresh_news_feeds(db, user.id)
+            if inserted:
+                logger.info("Scheduler: staged %d new RSS headline(s)", inserted)
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("Scheduler: refresh_news_job failed")
+
+
 # ---------------------------------------------------------------------------
 # Job 5: Scheduled script runs (issue #91)
 # ---------------------------------------------------------------------------
@@ -586,6 +605,18 @@ scheduler.add_job(
     ),
     id="evaluate_signal_outcomes",
     name="Evaluate briefing signal outcomes",
+    replace_existing=True,
+)
+
+# Job 4d: hourly 24/7 — keep RSS feeds + holdings symbol links fresh for Market Radar.
+scheduler.add_job(
+    refresh_news_job,
+    CronTrigger(
+        minute=10,
+        timezone=ET,
+    ),
+    id="refresh_news_feeds",
+    name="Refresh RSS news feeds and holdings links",
     replace_existing=True,
 )
 

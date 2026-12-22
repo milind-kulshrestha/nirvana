@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -119,13 +120,22 @@ def _rates_change_bp(symbol: str) -> float | None:
 
 
 def _breadth(symbols: list[str], min_symbols: int) -> float | None:
+    if not symbols:
+        return None
     above = usable = 0
-    for sym in symbols:
-        trend = _trend(sym)
-        if trend is None:
-            continue
-        usable += 1
-        above += trend > 0
+    if len(symbols) == 1:
+        trend = _trend(symbols[0])
+        if trend is not None:
+            usable = 1
+            above = int(trend > 0)
+    else:
+        workers = min(8, len(symbols))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for trend in pool.map(_trend, symbols):
+                if trend is None:
+                    continue
+                usable += 1
+                above += trend > 0
     return above / usable if usable >= min_symbols else None
 
 
@@ -152,15 +162,24 @@ def compute_regime(watchlist_symbols: list[str], cache_key: str | None = None) -
         "rates_10y": lambda: _rates_change_bp(symbols["rates_10y"]),
     }
 
-    values, subs = {}, {}
-    for key in weights:
+    def _eval(key: str):
         try:
-            values[key] = inputs[key]()
+            return key, inputs[key]()
         except Exception:
             logger.warning("market_internals: %s failed", key, exc_info=True)
-            values[key] = None
-        if values[key] is not None:
-            subs[key] = _scale(values[key], *scales[key])
+            return key, None
+
+    values, subs = {}, {}
+    keys = list(weights)
+    if len(keys) <= 1:
+        pairs = [_eval(k) for k in keys]
+    else:
+        with ThreadPoolExecutor(max_workers=min(5, len(keys))) as pool:
+            pairs = list(pool.map(_eval, keys))
+    for key, val in pairs:
+        values[key] = val
+        if val is not None:
+            subs[key] = _scale(val, *scales[key])
 
     live_weight = sum(weights[k] for k in subs)
     components = []

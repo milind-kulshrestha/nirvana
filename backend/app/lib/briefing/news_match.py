@@ -12,6 +12,7 @@ worldmonitor's ``matchesMarketHeadline``:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import re
 
@@ -103,13 +104,20 @@ def link_news_items(db, items, user_id: int, *, company_name=None) -> int:
     if not items or not universe:
         return 0
     lookup = company_name or globals()["company_name"]
-    names: dict[str, str | None] = {}
-    for sym in universe:
+    symbols = sorted(universe)
+
+    def _safe_name(sym: str) -> tuple[str, str | None]:
         try:
-            names[sym] = lookup(sym)
+            return sym, lookup(sym)
         except Exception:
             logger.warning("news_match: no company name for %s", sym, exc_info=True)
-            names[sym] = None
+            return sym, None
+
+    if len(symbols) <= 1:
+        names = dict(_safe_name(s) for s in symbols)
+    else:
+        with ThreadPoolExecutor(max_workers=min(8, len(symbols))) as pool:
+            names = dict(pool.map(_safe_name, symbols))
 
     existing = {
         (row[0], row[1])

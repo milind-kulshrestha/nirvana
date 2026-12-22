@@ -91,6 +91,7 @@ def test_happy_path_completes(db, patched):
 
     conv = db.query(Conversation).one()
     assert conv.agent_slug == "daily-briefing"
+    assert conv.skill_slugs == ["view-authoring"]
     assert row.conversation_id == conv.id
     roles = [m.role for m in db.query(Message).order_by(Message.id).all()]
     assert roles == ["user", "assistant"]

@@ -148,11 +148,20 @@ describe('MarketRadar', () => {
     });
   });
 
-  it('shows empty states for no news and no convergence', async () => {
-    stubSnapshot({ ...SNAPSHOT, holdings_news: [], convergence: [] });
+  it('shows empty states for no news and no convergence and renders recent signals fallback', async () => {
+    stubSnapshot({
+      ...SNAPSHOT,
+      holdings_news: [],
+      convergence: [],
+      recent_signals: [
+        { id: 40, subject: 'MU', signal_type: 'earnings', score: 90, run_date: '2026-12-18', why_now: 'Strong guide' },
+      ],
+    });
     const { container, unmount } = await mount();
     expect(container.textContent).toContain('No headlines on your holdings in the last 36h');
     expect(container.textContent).toContain('No converging signals');
+    expect(container.textContent).toContain('MU');
+    expect(container.textContent).toContain('Strong guide');
     await unmount();
   });
 

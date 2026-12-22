@@ -54,6 +54,8 @@ def _quote(symbol):
 def client(monkeypatch):
     import app.models  # noqa: F401 — register all ORM models on Base.metadata
 
+    radar_routes.clear_cache()
+
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -139,11 +141,15 @@ def test_snapshot_shape(client):
         "sectors",
         "holdings_news",
         "convergence",
+        "recent_signals",
+        "news_last_fetched",
         "errors",
     }
     assert body["regime"] == REGIME
     assert body["convergence"] == [{"subject": "AAPL", "convergence_score": 80}]
     assert body["errors"] == {}
+    assert body["recent_signals"] == []
+    assert body["news_last_fetched"] is not None
     assert [t["symbol"] for t in body["tiles"]] == radar_routes.TILE_SYMBOLS
     assert [s["symbol"] for s in body["sectors"]] == [
         sym for sym, _ in radar_routes.SECTOR_ETFS
@@ -202,3 +208,36 @@ def test_failing_legs_degrade_not_500(client, monkeypatch):
     assert body["sectors"] == []
     assert set(body["errors"]) == {"regime", "convergence", "tiles", "sectors"}
     assert len(body["holdings_news"]) == 2
+
+
+def test_snapshot_cache_and_force_refresh(client, monkeypatch):
+    calls = {"quote": 0, "news": 0}
+    orig_quote = radar_routes.market_data.get_quote
+
+    def counting_quote(sym):
+        calls["quote"] += 1
+        return orig_quote(sym)
+
+    monkeypatch.setattr(radar_routes.market_data, "get_quote", counting_quote)
+    monkeypatch.setattr(
+        radar_routes.briefing_feeds,
+        "refresh_news_feeds",
+        lambda db, uid: calls.__setitem__("news", calls["news"] + 1) or 0,
+    )
+
+    first = client.get("/api/radar/snapshot")
+    assert first.status_code == 200
+    after_first = calls["quote"]
+    assert after_first > 0
+    assert calls["news"] == 0
+
+    # Second call within TTL hits the cache without re-fetching quotes.
+    second = client.get("/api/radar/snapshot")
+    assert second.status_code == 200
+    assert calls["quote"] == after_first
+
+    # ?refresh=true bypasses cache and triggers live RSS feed staging.
+    third = client.get("/api/radar/snapshot?refresh=true")
+    assert third.status_code == 200
+    assert calls["quote"] > after_first
+    assert calls["news"] == 1
