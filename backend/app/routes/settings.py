@@ -142,3 +142,58 @@ async def reset_to_starters(current_user: User = Depends(get_current_user)):
     except Exception as exc:  # pragma: no cover — defensive guard
         raise HTTPException(status_code=500, detail=f"reset failed: {exc}")
     return {"restored": summary}
+
+
+# ---------------------------------------------------------------------------
+# MCP server connection test / tool discovery (Epic H5 / #205)
+# ---------------------------------------------------------------------------
+
+
+@router.post("/mcp-servers/{slug}/test")
+async def test_mcp_server(
+    slug: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Connect to one configured MCP server and return its discovered tools."""
+    import asyncio
+
+    from app.lib.files import mcp_servers as mcp_files
+    from app.lib.files.base import SlugError
+    from app.lib.mcp import bridge
+
+    try:
+        server = mcp_files.get_server(slug)
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if server is None:
+        raise HTTPException(status_code=404, detail=f"MCP server '{slug}' not found")
+
+    timeout = float(server.timeout_seconds or 15.0)
+    try:
+        conn = await asyncio.wait_for(bridge._connect_default(server), timeout=timeout)
+        specs = await asyncio.wait_for(conn.list_tools(), timeout=timeout)
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "ok": False,
+            "slug": slug,
+            "tool_count": 0,
+            "tools": [],
+            "error": str(exc) or exc.__class__.__name__,
+        }
+
+    tools = [
+        {
+            "name": f"mcp__{slug}__{s['name']}",
+            "raw_name": s["name"],
+            "description": s.get("description") or "",
+        }
+        for s in specs
+        if isinstance(s, dict) and s.get("name")
+    ]
+    return {
+        "ok": True,
+        "slug": slug,
+        "tool_count": len(tools),
+        "tools": tools,
+        "error": None,
+    }

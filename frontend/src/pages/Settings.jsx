@@ -1,11 +1,12 @@
 import { NavLink, Outlet } from 'react-router-dom';
-import { Key, Shield, Eye, Sliders, Palette, Info } from 'lucide-react';
+import { Key, Shield, Plug, Eye, Sliders, Palette, Info } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import { selectedClasses } from '../lib/selectedState';
 
 const SECTIONS = [
   { to: 'api-keys', label: 'API Keys', icon: Key },
   { to: 'permissions', label: 'Permissions', icon: Shield },
+  { to: 'mcp-servers', label: 'MCP Servers', icon: Plug },
   { to: 'privacy', label: 'Privacy & Memory', icon: Eye },
   { to: 'defaults', label: 'Model Defaults', icon: Sliders },
   { to: 'appearance', label: 'Appearance', icon: Palette },

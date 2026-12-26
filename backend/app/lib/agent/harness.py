@@ -344,8 +344,11 @@ class InvestmentAgent:
         )
 
     def _model_context_window(self) -> int:
+        model = getattr(self, "model", None)
+        if not model:
+            return 200_000
         for entry in get_model_registry():
-            if entry.get("id") == self.model:
+            if entry.get("id") == model:
                 cw = entry.get("context_window")
                 if isinstance(cw, int) and cw > 0:
                     return cw

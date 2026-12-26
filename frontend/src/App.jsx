@@ -15,6 +15,7 @@ const Watchlists = lazy(() => import('./pages/Watchlists'));
 const Settings = lazy(() => import('./pages/Settings'));
 const ApiKeysPage = lazy(() => import('./components/settings/ApiKeysPage'));
 const PermissionsPage = lazy(() => import('./components/settings/PermissionsPage'));
+const McpServersPage = lazy(() => import('./components/settings/McpServersPage'));
 const PrivacyPage = lazy(() => import('./components/settings/PrivacyPage'));
 const DefaultsPage = lazy(() => import('./components/settings/DefaultsPage'));
 const AppearancePage = lazy(() => import('./components/settings/AppearancePage'));
@@ -128,6 +129,7 @@ function App() {
             <Route index element={<Navigate to="api-keys" replace />} />
             <Route path="api-keys" element={<ApiKeysPage />} />
             <Route path="permissions" element={<PermissionsPage />} />
+            <Route path="mcp-servers" element={<McpServersPage />} />
             <Route path="privacy" element={<PrivacyPage />} />
             <Route path="defaults" element={<DefaultsPage />} />
             <Route path="appearance" element={<AppearancePage />} />

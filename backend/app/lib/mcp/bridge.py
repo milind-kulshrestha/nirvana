@@ -20,6 +20,7 @@ exposes the minimal MCP surface — ``async def list_tools() -> list[dict]`` and
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import logging
 from typing import Any, Awaitable, Callable, Protocol
@@ -96,6 +97,10 @@ async def _connect_default(server: MCPServer) -> MCPConnection:
         from app.lib.mcp.stdio import StdioMCPConnection
 
         return StdioMCPConnection(server)
+    if server.transport == "http":
+        from app.lib.mcp.http import HttpMCPConnection
+
+        return HttpMCPConnection(server)
     raise NotImplementedError(f"transport {server.transport!r} not supported")
 
 
@@ -106,34 +111,51 @@ def _bind_invoke(conn: MCPConnection) -> InvokeFn:
     return invoke
 
 
+_DEFAULT_ASSEMBLE_TIMEOUT = 15.0
+
+
+async def _assemble_one_server(
+    server: MCPServer, connect: ConnectFn
+) -> list[Tool]:
+    timeout = float(server.timeout_seconds or _DEFAULT_ASSEMBLE_TIMEOUT)
+    try:
+        conn = await asyncio.wait_for(connect(server), timeout=timeout)
+        specs = await asyncio.wait_for(conn.list_tools(), timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 — one bad server must not break assembly
+        logger.warning("MCP server '%s' skipped: %s", server.slug, exc)
+        return []
+
+    invoke = _bind_invoke(conn)
+    out: list[Tool] = []
+    for spec in specs:
+        try:
+            out.append(mcp_tool_to_harness(server.slug, spec, invoke))
+        except Exception as exc:  # noqa: BLE001 — skip a malformed tool spec
+            logger.warning("MCP tool from '%s' skipped: %s", server.slug, exc)
+    return out
+
+
 async def assemble_mcp_tools(
     *,
     servers: list[MCPServer] | None = None,
     connect: ConnectFn = _connect_default,
 ) -> list[Tool]:
-    """Adapt every enabled MCP server's tools into harness ``Tool`` objects.
+    """Adapt every enabled MCP server's tools concurrently into harness ``Tool``s.
 
-    Failures are isolated per server: a server that raises on connect or
-    ``list_tools`` is logged and skipped, never propagated.
+    Failures and timeouts are isolated per server: a slow or broken server is
+    logged and skipped, never delaying or breaking healthy servers.
     """
     if servers is None:
         servers = list_servers(enabled_only=True)
 
-    tools: list[Tool] = []
-    for server in servers:
-        if not server.enabled:
-            continue
-        try:
-            conn = await connect(server)
-            specs = await conn.list_tools()
-        except Exception as exc:  # noqa: BLE001 — one bad server must not break assembly
-            logger.warning("MCP server '%s' skipped: %s", server.slug, exc)
-            continue
+    enabled = [s for s in servers if s.enabled]
+    if not enabled:
+        return []
 
-        invoke = _bind_invoke(conn)
-        for spec in specs:
-            try:
-                tools.append(mcp_tool_to_harness(server.slug, spec, invoke))
-            except Exception as exc:  # noqa: BLE001 — skip a malformed tool spec
-                logger.warning("MCP tool from '%s' skipped: %s", server.slug, exc)
+    batches = await asyncio.gather(
+        *(_assemble_one_server(s, connect) for s in enabled)
+    )
+    tools: list[Tool] = []
+    for batch in batches:
+        tools.extend(batch)
     return tools

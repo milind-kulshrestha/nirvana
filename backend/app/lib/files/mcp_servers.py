@@ -47,7 +47,7 @@ from app.lib.files.base import (
 logger = logging.getLogger(__name__)
 
 _KIND = "mcp-servers"
-_TRANSPORTS = ("in-process", "stdio")
+_TRANSPORTS = ("in-process", "stdio", "http")
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,10 @@ class MCPServer:
     command: str | None
     args: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
+    # http
+    url: str | None = None
+    headers: dict[str, str] = field(default_factory=dict)
+    timeout_seconds: float | None = None
     path: Path | None = None
     raw: dict[str, Any] = field(default_factory=dict)
 
@@ -78,10 +82,15 @@ class MCPServer:
         }
         if self.transport == "in-process":
             d["module"] = self.module
+        elif self.transport == "http":
+            d["url"] = self.url
+            d["headers"] = dict(self.headers)
         else:
             d["command"] = self.command
             d["args"] = list(self.args)
             d["env"] = dict(self.env)
+        if self.timeout_seconds is not None:
+            d["timeout_seconds"] = self.timeout_seconds
         return d
 
 
@@ -114,6 +123,22 @@ def _validate_payload(slug: str, data: Any) -> dict[str, Any]:
         module = data.get("module")
         if not isinstance(module, str) or not module:
             raise FrontmatterError(f"mcp '{slug}' (in-process) missing 'module'")
+    elif transport == "http":
+        from urllib.parse import urlparse
+
+        url = data.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise FrontmatterError(f"mcp '{slug}' (http) missing 'url'")
+        parsed = urlparse(url.strip())
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise FrontmatterError(
+                f"mcp '{slug}' (http) 'url' must be a valid http(s) URL"
+            )
+        headers = data.get("headers", {})
+        if not isinstance(headers, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in headers.items()
+        ):
+            raise FrontmatterError(f"mcp '{slug}' (http) 'headers' must be str->str")
     else:
         command = data.get("command")
         if not isinstance(command, str) or not command:
@@ -126,6 +151,12 @@ def _validate_payload(slug: str, data: Any) -> dict[str, Any]:
             isinstance(k, str) and isinstance(v, str) for k, v in env.items()
         ):
             raise FrontmatterError(f"mcp '{slug}' (stdio) 'env' must be str->str")
+    timeout = data.get("timeout_seconds")
+    if timeout is not None:
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise FrontmatterError(
+                f"mcp '{slug}' 'timeout_seconds' must be a positive number"
+            )
     return data
 
 
@@ -142,6 +173,9 @@ def _build(slug: str, path: Path, data: dict[str, Any]) -> MCPServer:
         command=data.get("command") if transport == "stdio" else None,
         args=list(data.get("args", []) or []),
         env=dict(data.get("env", {}) or {}),
+        url=str(data["url"]).strip() if transport == "http" and data.get("url") else None,
+        headers=dict(data.get("headers", {}) or {}) if transport == "http" else {},
+        timeout_seconds=float(data["timeout_seconds"]) if data.get("timeout_seconds") is not None else None,
         path=path,
         raw=dict(data),
     )
