@@ -185,7 +185,25 @@ def _validate_block(slug: str, i: int, block: Any) -> None:
     elif kind == "quote_card":
         if "binding" not in block:
             raise FrontmatterError(f"{where}: quote_card block requires a 'binding'")
-    # compute: reserved — accepted as-is, never resolved or executed.
+    elif kind == "compute":
+        # Legacy placeholder compute blocks (no 'script') stay valid; script-backed
+        # compute blocks validate slug and optional params dict (Epic H4 / #204).
+        if "script" in block and block["script"] is not None:
+            script_slug = block["script"]
+            if not isinstance(script_slug, str) or not script_slug.strip():
+                raise FrontmatterError(
+                    f"{where}: compute 'script' must be a non-empty string slug"
+                )
+            try:
+                validate_slug(script_slug)
+            except SlugError as exc:
+                raise FrontmatterError(f"{where}: invalid compute script slug: {exc}") from exc
+        if "params" in block and block["params"] is not None:
+            if not isinstance(block["params"], dict):
+                raise FrontmatterError(f"{where}: compute 'params' must be an object")
+        if "label" in block and block["label"] is not None:
+            if not isinstance(block["label"], str):
+                raise FrontmatterError(f"{where}: compute 'label' must be a string")
 
     # Validate any binding present at a block-level slot. metric_grid item
     # bindings are validated by validate_metric_item above, alongside the rest

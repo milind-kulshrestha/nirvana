@@ -523,6 +523,9 @@ class PythonExecutionResult(StrictResultModel):
     stderr_truncated: bool
     artifacts: list[dict[str, Any]]
     duration_ms: int
+    persistent: bool = False
+    variables: list[str] = []
+    kernel_restarted: bool = False
 
 
 class ScriptExecutionResult(StrictResultModel):

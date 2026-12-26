@@ -630,32 +630,62 @@ def classify_tool_input(tool_input: dict) -> ToolClassification:
 async def handle_execute_python(input: dict, ctx: ToolContext) -> ToolResult:
     """Run agent-authored Python in a per-conversation sandbox workspace.
 
+    When ``conversation_id`` is bound and ``persistent`` is true (default),
+    executes inside a long-lived per-conversation kernel session so variables
+    and DataFrames survive across calls (Epic H4 / #204). Pass ``reset=True``
+    to clear namespace state or ``persistent=False`` for a one-shot subprocess.
+
     Tier A (pure compute / data-bridge reads) reaches here already auto-allowed;
     Tier B reaches here only after the Ask gate approved it. Either way the run
     itself is best-effort: a timeout or non-zero exit is reported as *structured
     output*, never as ``ToolResult.error`` — the harness circuit breaker keys on
     ``error``, and a single runaway script must not trip it (GH #90).
     """
+    import asyncio
+
     code = input.get("code", "")
     capabilities = input.get("capabilities", []) or []
     timeout = int(input.get("_timeout", _DEFAULT_TIMEOUT))
+    persistent_flag = bool(input.get("persistent", True))
+    reset = bool(input.get("reset", False))
 
     classification = classify_source(code, capabilities)
-    workspace = _workspace_for(getattr(ctx, "conversation_id", None))
+    conv_id = getattr(ctx, "conversation_id", None)
+    workspace = _workspace_for(conv_id)
 
     # Inject the read-only data bridge. Best-effort: a missing cache must not
     # block a pure-compute script that never touches market data.
     try:
-        inject_data_bridge(
-            workspace, conversation_id=getattr(ctx, "conversation_id", None)
+        await asyncio.to_thread(
+            inject_data_bridge, workspace, conversation_id=conv_id
         )
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("execute_python: data bridge injection failed: %s", exc)
 
-    result = run_python(code, workspace=workspace, timeout=timeout)
+    use_kernel = persistent_flag and conv_id is not None
+    variables: list[str] = []
+    kernel_restarted = False
 
-    conv = getattr(ctx, "conversation_id", None)
-    conv = str(conv) if conv is not None else "adhoc"
+    if use_kernel:
+        from app.lib.agent.kernel_session import default_kernel_manager
+
+        kres = await asyncio.to_thread(
+            default_kernel_manager.execute,
+            str(conv_id),
+            code,
+            workspace=workspace,
+            timeout=timeout,
+            reset=reset,
+        )
+        result = kres
+        variables = kres.variables
+        kernel_restarted = kres.kernel_restarted
+    else:
+        result = await asyncio.to_thread(
+            run_python, code, workspace=workspace, timeout=timeout
+        )
+
+    conv = str(conv_id) if conv_id is not None else "adhoc"
     artifacts = enrich_artifacts(result.artifacts, conv=conv)
 
     return ToolResult(
@@ -670,5 +700,8 @@ async def handle_execute_python(input: dict, ctx: ToolContext) -> ToolResult:
             "stderr_truncated": result.stderr_truncated,
             "artifacts": artifacts,
             "duration_ms": result.duration_ms,
+            "persistent": use_kernel,
+            "variables": variables,
+            "kernel_restarted": kernel_restarted,
         }
     )

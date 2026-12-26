@@ -23,7 +23,13 @@ export default function BlockRenderer({ block, resolved }) {
       fallback={<RawCollapsible value={block} label="block failed to render" />}
     >
       <Suspense fallback={null}>
-        <Renderer block={block} resolved={resolved} />
+        <Renderer
+          block={block}
+          resolved={resolved}
+          renderNested={(nestedBlock, nestedResolved) => (
+            <BlockRenderer block={nestedBlock} resolved={nestedResolved} />
+          )}
+        />
       </Suspense>
     </ErrorBoundary>
   );

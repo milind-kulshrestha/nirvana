@@ -9,9 +9,11 @@ TOOL_DEFINITIONS = [
     {
         "name": "execute_python",
         "description": (
-            "Execute Python in a per-conversation sandbox workspace for ad-hoc "
-            "analytics the builtin tools can't express — backtests, factor "
+            "Execute Python in a persistent per-conversation sandbox kernel for "
+            "iterative analytics the builtin tools can't express — backtests, factor "
             "screens, statistical tests, custom transforms, and charts. "
+            "Variables and DataFrames persist across calls in the same conversation "
+            "(pass `reset: true` to clear state). "
             "pandas, numpy, scipy, statsmodels, matplotlib, and duckdb are "
             "available. A read-only `nirvana_data` module is auto-injected: "
             "`nirvana_data.history(symbol)` returns a daily-OHLCV DataFrame, "
@@ -46,6 +48,20 @@ TOOL_DEFINITIONS = [
                     "description": (
                         "Elevated capabilities the script needs. Declaring any "
                         "capability routes the run through the approval gate."
+                    ),
+                },
+                "reset": {
+                    "type": "boolean",
+                    "description": (
+                        "Clear all variables in the conversation kernel before "
+                        "executing `code` (default false)."
+                    ),
+                },
+                "persistent": {
+                    "type": "boolean",
+                    "description": (
+                        "Keep kernel state across calls in this conversation "
+                        "(default true; set false for an isolated one-shot run)."
                     ),
                 },
             },

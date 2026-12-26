@@ -162,13 +162,19 @@ async def start_scheduler():
 
 @app.on_event("shutdown")
 async def stop_scheduler():
-    """Shut down the background scheduler gracefully."""
+    """Shut down the background scheduler and persistent Python kernels gracefully."""
     try:
         from app.lib.scheduler import scheduler
 
         if scheduler.running:
             scheduler.shutdown(wait=False)
             print("✓ Background scheduler stopped")
+    except Exception:
+        pass
+    try:
+        from app.lib.agent.kernel_session import default_kernel_manager
+
+        default_kernel_manager.shutdown_all()
     except Exception:
         pass
 
