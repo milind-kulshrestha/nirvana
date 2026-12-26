@@ -47,12 +47,40 @@ def _validation_details(exc: ValidationError) -> list[dict[str, str]]:
 
 
 async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolResult:
+    from app.lib.agent.hooks import run_hooks
+
     tool_name = getattr(tool, "name", "unknown")
+    conv_id = getattr(ctx, "conversation_id", None)
+
+    pre = await run_hooks(
+        "pre_tool_use",
+        {"conversation_id": conv_id, "tool_input": tool_input},
+        tool_name=tool_name,
+    )
+    if pre.blocked:
+        return ToolResult(
+            error=pre.reason or f"Tool '{tool_name}' blocked by pre_tool_use hook.",
+            error_code="hook_blocked",
+        )
+    if pre.updated_input is not None:
+        tool_input = pre.updated_input
+
     try:
         result = await tool.handler(tool_input, ctx)
     except Exception as exc:
         logger.warning("Tool %s failed: %s", tool_name, exc)
-        return ToolResult(error=str(exc), error_code="tool_execution_error")
+        result = ToolResult(error=str(exc), error_code="tool_execution_error")
+        await run_hooks(
+            "post_tool_use",
+            {
+                "conversation_id": conv_id,
+                "tool_input": tool_input,
+                "is_error": True,
+                "error": result.error,
+            },
+            tool_name=tool_name,
+        )
+        return result
 
     if not isinstance(result, ToolResult):
         return _invalid_result(
@@ -68,6 +96,16 @@ async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolRe
         )
 
     if result.is_error:
+        await run_hooks(
+            "post_tool_use",
+            {
+                "conversation_id": conv_id,
+                "tool_input": tool_input,
+                "is_error": True,
+                "error": result.error,
+            },
+            tool_name=tool_name,
+        )
         return result
 
     result_model = getattr(tool, "result_model", UntypedToolResult)
@@ -90,6 +128,15 @@ async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolRe
         )
 
     result.output = validated.model_dump(mode="json")
+    await run_hooks(
+        "post_tool_use",
+        {
+            "conversation_id": conv_id,
+            "tool_input": tool_input,
+            "is_error": False,
+        },
+        tool_name=tool_name,
+    )
     return result
 
 

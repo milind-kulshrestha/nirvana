@@ -548,6 +548,16 @@ class CodingTaskResult(StrictResultModel):
     note: str | None = None
 
 
+class SkillManageResult(StrictResultModel):
+    op: str | None = None
+    slug: str | None = None
+    name: str | None = None
+    path: str | None = None
+    pinned: bool | None = None
+    status: str | None = None
+    usage: dict[str, dict[str, Any]] | None = None
+
+
 class UndoResult(StrictResultModel):
     status: str
     message: str
@@ -615,4 +625,5 @@ BUILTIN_RESULT_MODELS: dict[str, type[BaseModel]] = {
     "execute_python": PythonExecutionResult,
     "run_script": ScriptExecutionResult,
     "delegate_task": DelegateTaskResult,
+    "skill_manage": SkillManageResult,
 }

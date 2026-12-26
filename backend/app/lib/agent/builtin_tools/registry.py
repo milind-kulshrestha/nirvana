@@ -104,6 +104,7 @@ TOOL_AFFECTED_RESOURCES: dict[str, tuple[str, ...]] = {
     # A workspace save supersedes a same-slug legacy research/*.md, so BOTH the
     # views and research surfaces must refetch on confirm-resume (#223).
     "workspace": ("views", "research"),
+    "skill_manage": ("skills",),
 }
 
 
@@ -1174,5 +1175,29 @@ def build_builtin_registry() -> ToolRegistry:
     from app.lib.agent.delegate_task import build_delegate_task_tool
 
     registry.register(build_delegate_task_tool())
+
+    from app.lib.agent.skill_manage import (
+        SKILL_MANAGE_SCHEMA,
+        classify_skill_manage,
+        handle_skill_manage,
+    )
+
+    registry.register(
+        Tool(
+            name="skill_manage",
+            description=(
+                "Create, patch, pin, archive, or inspect usage of agent-authored "
+                "skills under the 'agent-' namespace (~/.nirvana/skills/agent-<slug>/). "
+                "Human-authored skills are read-only and cannot be modified."
+            ),
+            input_schema=SKILL_MANAGE_SCHEMA,
+            result_model=BUILTIN_RESULT_MODELS["skill_manage"],
+            classification=ToolClassification.WRITE,
+            dynamic_classification=classify_skill_manage,
+            handler=handle_skill_manage,
+            display_name="Manage Agent Skills",
+            activity_template="Managing skill {slug} ({op})",
+        )
+    )
 
     return registry

@@ -343,13 +343,21 @@ class InvestmentAgent:
             status="interrupted",
         )
 
+    def _model_context_window(self) -> int:
+        for entry in get_model_registry():
+            if entry.get("id") == self.model:
+                cw = entry.get("context_window")
+                if isinstance(cw, int) and cw > 0:
+                    return cw
+        return 200_000
+
     async def _assemble_tool_pool(self) -> None:
         """Assemble and freeze the tool registry (IP5 invariant).
 
         Called once per stream_response invocation. Built-in tools are joined by
-        the enabled MCP servers' tools (Phase 3a, #99) before the freeze. The
-        MCP merge is best-effort: a failure in the subsystem is logged and the
-        pool still freezes with the built-ins so the turn always proceeds.
+        the enabled MCP servers' tools (Phase 3a, #99), then progressive tool
+        disclosure (#134) replaces large MCP catalogs behind search/describe/call
+        bridges if they exceed 10% of the model context window, before freeze.
         """
         if self.registry.is_frozen:
             return
@@ -359,6 +367,11 @@ class InvestmentAgent:
             logger.warning(
                 "MCP tool assembly failed; continuing with built-ins", exc_info=True
             )
+        from app.lib.agent.tool_disclosure import apply_progressive_disclosure
+
+        self._visible_tool_schemas = apply_progressive_disclosure(
+            self.registry, context_window=self._model_context_window()
+        )
         self.registry.freeze()
 
     def _get_memory_facts(self) -> list[dict]:
@@ -490,7 +503,20 @@ class InvestmentAgent:
         """
         # Assemble external tools then freeze the pool for the session (IP5).
         await self._assemble_tool_pool()
-        all_tool_schemas = self.registry.to_api_schemas()
+        all_tool_schemas = getattr(
+            self, "_visible_tool_schemas", None
+        ) or self.registry.to_api_schemas()
+
+        from app.lib.agent.hooks import run_hooks
+
+        await run_hooks(
+            "session_start",
+            {
+                "conversation_id": self.conversation_id,
+                "user_id": self.user_id,
+                "model": self.model,
+            },
+        )
 
         # Extract query from last user message
         last_message = messages[-1]
@@ -1752,6 +1778,14 @@ class InvestmentAgent:
             if should_compact(
                 token_count=token_count, threshold=self.config.context_threshold
             ):
+                await run_hooks(
+                    "pre_compaction",
+                    {
+                        "conversation_id": self.conversation_id,
+                        "token_count": token_count,
+                        "threshold": self.config.context_threshold,
+                    },
+                )
                 result = compact_context(
                     scratchpad=scratchpad,
                     token_count=token_count,

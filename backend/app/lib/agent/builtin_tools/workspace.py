@@ -391,6 +391,9 @@ async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
         return ToolResult(error=f"Invalid skill slug '{slug}': {exc}")
     if skill is None:
         return ToolResult(error=f"Skill '{slug}' not found.")
+    from app.lib.agent.skill_manage import record_skill_usage
+
+    record_skill_usage(slug)
     return ToolResult(output=skill.body)
 
 
