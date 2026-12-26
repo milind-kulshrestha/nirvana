@@ -2,36 +2,36 @@
 
 ## Most Imported Files (change these carefully)
 
-- `frontend/src/stores/chatStore.js` — imported by **31** files
-- `frontend/src/config.js` — imported by **21** files
-- `frontend/src/stores/pinsStore.js` — imported by **9** files
-- `frontend/src/stores/filesStore.js` — imported by **6** files
-- `frontend/src/stores/layoutStore.js` — imported by **5** files
-- `frontend/src/stores/aiContextStore.js` — imported by **5** files
-- `frontend/src/stores/canvasStore.js` — imported by **4** files
-- `frontend/src/stores/etfStore.js` — imported by **4** files
-- `frontend/src/stores/authStore.js` — imported by **3** files
-- `frontend/src/stores/themeStore.js` — imported by **3** files
-- `frontend/src/components/ui/button.jsx` — imported by **3** files
-- `frontend/src/components/ErrorBoundary.jsx` — imported by **3** files
-- `frontend/src/components/canvas/blocks/artifacts/ToolResultArtifact.jsx` — imported by **3** files
-- `frontend/src/stores/logStore.js` — imported by **3** files
-- `frontend/src/hooks/useAISerializable.js` — imported by **2** files
-- `frontend/src/components/SendToAIButton.jsx` — imported by **2** files
-- `frontend/src/components/StockRow.jsx` — imported by **2** files
-- `frontend/src/components/CandlestickChart.jsx` — imported by **2** files
-- `frontend/src/components/InsiderTrades.jsx` — imported by **2** files
-- `frontend/src/components/Fundamentals.jsx` — imported by **2** files
+- `backend/app/lib/agent/tool_protocol.py` — imported by **78** files
+- `backend/app/database.py` — imported by **75** files
+- `frontend/src/stores/chatStore.js` — imported by **64** files
+- `backend/app/models/user.py` — imported by **57** files
+- `backend/app/lib/agent/builtin_tools/__init__.py` — imported by **34** files
+- `backend/app/lib/agent/harness.py` — imported by **34** files
+- `frontend/src/config.js` — imported by **32** files
+- `backend/app/lib/files/base.py` — imported by **31** files
+- `backend/app/lib/agent/tool_registry.py` — imported by **28** files
+- `backend/app/routes/auth.py` — imported by **28** files
+- `backend/app/lib/agent/config.py` — imported by **25** files
+- `backend/app/models/conversation.py` — imported by **22** files
+- `backend/app/lib/config_manager.py` — imported by **21** files
+- `backend/app/models/briefing.py` — imported by **21** files
+- `backend/app/lib/agent/turn_logger.py` — imported by **20** files
+- `backend/app/models/watchlist_item.py` — imported by **19** files
+- `backend/app/config.py` — imported by **18** files
+- `backend/app/models/watchlist.py` — imported by **18** files
+- `backend/app/lib/market_data.py` — imported by **17** files
+- `backend/app/lib/files/views.py` — imported by **16** files
 
 ## Import Map (who imports what)
 
-- `frontend/src/stores/chatStore.js` ← `frontend/src/components/CommandPalette.jsx`, `frontend/src/components/SendToAIButton.jsx`, `frontend/src/components/canvas/CanvasStream.jsx`, `frontend/src/components/canvas/ThreadMemoryDrawer.jsx`, `frontend/src/components/canvas/WelcomeState.jsx` +26 more
-- `frontend/src/config.js` ← `frontend/src/App.jsx`, `frontend/src/components/OnboardingWizard.jsx`, `frontend/src/components/StockRow.jsx`, `frontend/src/components/canvas/ThreadMemoryDrawer.jsx`, `frontend/src/components/composer/CompositionChips.jsx` +16 more
-- `frontend/src/stores/pinsStore.js` ← `frontend/src/components/layout/LeftSidebar.jsx`, `frontend/src/stores/pinsStore.test.js`, `frontend/src/stores/pinsStore.test.js`, `frontend/src/stores/pinsStore.test.js`, `frontend/src/stores/pinsStore.test.js` +4 more
-- `frontend/src/stores/filesStore.js` ← `frontend/src/components/composer/CompositionChips.jsx`, `frontend/src/components/composer/ConfigureToolsModal.jsx`, `frontend/src/components/layout/LeftSidebar.jsx`, `frontend/src/components/settings/AboutPage.jsx`, `frontend/src/hooks/useFileEditor.js` +1 more
-- `frontend/src/stores/layoutStore.js` ← `frontend/src/components/CommandPalette.jsx`, `frontend/src/components/canvas/ThreadMemoryDrawer.jsx`, `frontend/src/components/layout/LeftSidebar.jsx`, `frontend/src/components/layout/RightRail.jsx`, `frontend/src/components/layout/TopBar.jsx`
-- `frontend/src/stores/aiContextStore.js` ← `frontend/src/components/SendToAIButton.jsx`, `frontend/src/components/layout/ComposeBar.jsx`, `frontend/src/components/topbar/ContextChipPicker.jsx`, `frontend/src/components/topbar/ContextChips.jsx`, `frontend/src/hooks/useAISerializable.js`
-- `frontend/src/stores/canvasStore.js` ← `frontend/src/components/CommandPalette.jsx`, `frontend/src/components/canvas/CanvasBlock.jsx`, `frontend/src/components/canvas/CanvasStream.jsx`, `frontend/src/components/canvas/blocks/NoteBlock.jsx`
-- `frontend/src/stores/etfStore.js` ← `frontend/src/pages/ETFDashboard.jsx`, `frontend/src/stores/etfStore.test.js`, `frontend/src/stores/etfStore.test.js`, `frontend/src/stores/etfStore.test.js`
-- `frontend/src/stores/authStore.js` ← `frontend/src/App.jsx`, `frontend/src/components/layout/LeftSidebar.jsx`, `frontend/src/pages/LoginNew.jsx`
-- `frontend/src/stores/themeStore.js` ← `frontend/src/components/CandlestickChart.jsx`, `frontend/src/components/settings/AppearancePage.jsx`, `frontend/src/main.jsx`
+- `backend/app/lib/agent/tool_protocol.py` ← `backend/app/lib/agent/builtin_tools/common.py`, `backend/app/lib/agent/builtin_tools/market.py`, `backend/app/lib/agent/builtin_tools/memory.py`, `backend/app/lib/agent/builtin_tools/portfolio.py`, `backend/app/lib/agent/builtin_tools/registry.py` +73 more
+- `backend/app/database.py` ← `backend/alembic/env.py`, `backend/app/lib/alerts/dispatch.py`, `backend/app/lib/alerts/evaluation.py`, `backend/app/lib/briefing/outcomes.py`, `backend/app/lib/briefing/runner.py` +70 more
+- `frontend/src/stores/chatStore.js` ← `frontend/src/components/CommandPalette.jsx`, `frontend/src/components/ResearchPanel.jsx`, `frontend/src/components/ResearchPanel.test.jsx`, `frontend/src/components/SendToAIButton.jsx`, `frontend/src/components/canvas/CanvasStream.jsx` +59 more
+- `backend/app/models/user.py` ← `backend/app/lib/agent/harness.py`, `backend/app/lib/briefing/runner.py`, `backend/app/lib/views_runner.py`, `backend/app/models/__init__.py`, `backend/app/routes/alerts.py` +52 more
+- `backend/app/lib/agent/builtin_tools/__init__.py` ← `backend/app/lib/agent/builtin_tools/registry.py`, `backend/app/lib/agent/delegate_task.py`, `backend/app/lib/agent/harness.py`, `backend/app/services/action_executor.py`, `backend/app/services/chat_service.py` +29 more
+- `backend/app/lib/agent/harness.py` ← `backend/app/lib/agent/delegate_task.py`, `backend/app/lib/agent/session_memory.py`, `backend/app/lib/alerts/dispatch.py`, `backend/app/lib/briefing/runner.py`, `backend/app/lib/views_runner.py` +29 more
+- `frontend/src/config.js` ← `frontend/src/App.jsx`, `frontend/src/components/Earnings.jsx`, `frontend/src/components/OnboardingWizard.jsx`, `frontend/src/components/ResearchPanel.jsx`, `frontend/src/components/StockRow.jsx` +27 more
+- `backend/app/lib/files/base.py` ← `backend/app/lib/agent/builtin_tools/workspace.py`, `backend/app/lib/agent/harness.py`, `backend/app/lib/agent/prompt_composition.py`, `backend/app/lib/agent/scripts.py`, `backend/app/lib/briefing/runner.py` +26 more
+- `backend/app/lib/agent/tool_registry.py` ← `backend/app/lib/agent/builtin_tools/registry.py`, `backend/app/lib/agent/delegate_task.py`, `backend/tests/test_action_resume.py`, `backend/tests/test_delegate_task.py`, `backend/tests/test_harness_activity_events.py` +23 more
+- `backend/app/routes/auth.py` ← `backend/app/main.py`, `backend/app/routes/alerts.py`, `backend/app/routes/artifacts.py`, `backend/app/routes/bindings.py`, `backend/app/routes/briefing.py` +23 more

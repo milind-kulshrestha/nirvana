@@ -1,6 +1,6 @@
 # nirvana — Wiki
 
-_Generated 2026-06-11 — re-run `npx codesight --wiki` if the codebase has changed._
+_Generated 2026-12-26 — re-run `npx codesight --wiki` if the codebase has changed._
 
 Structural map compiled from source code via AST. No LLM — deterministic, 200ms.
 
@@ -11,15 +11,22 @@ Structural map compiled from source code via AST. No LLM — deterministic, 200m
 - [Overview](./overview.md)
 - [Database](./database.md)
 - [Auth](./auth.md)
+- [Alerts](./alerts.md)
+- [Artifacts](./artifacts.md)
+- [Bindings](./bindings.md)
+- [Briefing](./briefing.md)
+- [Calendar](./calendar.md)
 - [Chat](./chat.md)
-- [Etf](./etf.md)
+- [Diagnostics](./diagnostics.md)
 - [Files](./files.md)
+- [Inbox](./inbox.md)
 - [Logs](./logs.md)
 - [Memory](./memory.md)
 - [Portfolio](./portfolio.md)
+- [Radar](./radar.md)
+- [Scheduler](./scheduler.md)
 - [Securities](./securities.md)
 - [Settings](./settings.md)
-- [Skills](./skills.md)
 - [Watchlists](./watchlists.md)
 - [Infra](./infra.md)
 - [Ui](./ui.md)
@@ -27,10 +34,10 @@ Structural map compiled from source code via AST. No LLM — deterministic, 200m
 
 ## Quick Stats
 
-- Routes: **61**
-- Models: **11**
-- Components: **58**
-- Env vars: **13** required, **5** with defaults
+- Routes: **75**
+- Models: **17**
+- Components: **94**
+- Env vars: **19** required, **11** with defaults
 
 ## How to Use
 
@@ -57,4 +64,4 @@ These exist in your codebase but are **not** reflected in wiki articles:
 When in doubt, search the source. The wiki is a starting point, not a complete inventory.
 
 ---
-_Last compiled: 2026-06-11 · 17 articles · [codesight](https://github.com/Houseofmvps/codesight)_
+_Last compiled: 2026-12-26 · 24 articles · [codesight](https://github.com/Houseofmvps/codesight)_

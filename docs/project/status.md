@@ -1,8 +1,31 @@
 # Project Status
 
-**Last Updated:** 2026-06-08
+**Last Updated:** 2026-12-26
 
-## Current Status: Portfolio Fuzzy Account Filtering (Complete)
+## Current Status: Obsidian Terminal + Autonomous Companion + Market Radar (Complete)
+
+The December consolidation sprint (`87c297c` through `19272d2`) landed on `main`:
+
+- **Obsidian Terminal UI (`DESIGN.md`):** Rolled out across the entire shell and every surface — `Watchlists` split-pane Command Deck + Boards view, `Portfolio` Deck/Table + `PositionInspector`, `MarketRadar` luminous regime orb + tile sparklines + 11-sector heatmap + parallelized TTL snapshot, `AgentHub` + inline figure provenance badges, `Calendar`, `Alerts`, `Views`, `Research`, `Workflows`, `Logs`, and `Settings`.
+- **Autonomous Companion & Grounding:** Added Companion Inbox (`InboxItem`, snooze, outcome reviews), briefing signal outcomes tracking (`outcomes.py`, weekly scheduler job, `/api/briefing/outcomes`), inline provenance annotations for unverified/stale figures, expanded SEC EDGAR filings tools, batch-shaped market read tools + `web_fetch`, and refactored `builtin_tools/` into a domain package (`market.py`, `portfolio.py`, `workspace.py`, `memory.py`, `registry.py`).
+- **Research Turns & Market Intelligence:** All children of Epic #314 (live thinking/plans, subagent streaming, tool result handles, long-history + FRED macro series, plain-language error surfacing) and Market Intelligence (#181-#186) are complete on `main`.
+- **Legacy Pruning (`87c297c`):** Removed ETF Dashboard, Prediction Markets, `run_coding_task`, and legacy `SkillManager` to focus on the core research harness and companion surfaces.
+- **Docs & Issue Hygiene (2026-12-26):** Closed completed/superseded issues (#314, #136, #283, #148, #85, #108, #138) and stale PR #125; regenerated `.codesight/` (75 routes, 17 models, 94 components, 23 wiki articles) and refreshed `CLAUDE.md`, `AGENTS.md`, `README.md`, and `status.md`.
+
+### Active Focus (Track B + Track C)
+1. **Track C — Deepen the Market & Companion Loop**
+   - Declarative agent-editable dashboards (Layer 1: `~/.nirvana/dashboards/radar.json` + dynamic snapshot/renderer + `dashboard` agent tool + live refresh, enabling the agent to add sections like International ETFs directly onto Market Radar).
+   - Wire FRED `2s10s` curve (`DGS10` - `DGS2`) and `HY OAS` (`BAMLH0A0HYM2`) into `market_internals.py` regime composite (A2).
+   - Feed briefing signal outcomes back into future briefings and research context.
+   - Incremental daily price-history append + warm-on-add (#193) and symbol search/autocomplete UI (#72).
+2. **Track B — Harness Capability Ceiling (Epics H3-H5)**
+   - **H4 (#204):** Code execution v2 (persistent Python kernel + per-conversation workspace) and programmatic tool calling (#131) + `compute` dashboard widgets.
+   - **H3 (#203):** Lifecycle hooks, agent-authored skills (#129), and progressive tool disclosure (#134).
+   - **H5 (#205):** Full MCP client (multi-server stdio + HTTP routed through Allow/Ask/Deny permissions).
+
+---
+
+## Earlier Status: Portfolio Fuzzy Account Filtering (2026-06-08, Complete)
 
 Portfolio positions now carry an `account_type` (Alembic `c4a1f2d3e5b6`), and
 both the portfolio routes and the `get_portfolio_positions` /

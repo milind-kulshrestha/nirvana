@@ -6,7 +6,7 @@ The Logs subsystem handles **2 routes** and touches: auth, db.
 
 ## Routes
 
-- `GET` `` → in: Use [auth, db]
+- `GET` `/insights` → in: Use [auth]
   `backend/app/routes/logs.py`
 - `GET` `/{conversation_id}` params(conversation_id) → in: Use [auth, db]
   `backend/app/routes/logs.py`

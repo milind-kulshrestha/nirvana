@@ -5,8 +5,47 @@
 - `backend/alembic/versions/20260207_1331_e4889cd8305d_add_ai_agent_models.py` — function upgrade: () -> None, function downgrade: () -> None
 - `backend/alembic/versions/20260511_1200_b7f3e8a1d2c4_add_conversation_composition.py` — function upgrade: () -> None, function downgrade: () -> None
 - `backend/alembic/versions/20260607_1000_c4a1f2d3e5b6_add_portfolio_account_type.py` — function upgrade: () -> None, function downgrade: () -> None
+- `backend/alembic/versions/20260620_1200_d5b2c3a4e6f7_add_calendar_events.py` — function upgrade: () -> None, function downgrade: () -> None
+- `backend/alembic/versions/20260628_1200_a7c3e1f4b2d8_add_alerts.py` — function upgrade: () -> None, function downgrade: () -> None
+- `backend/alembic/versions/20260706_1200_b8d4f2a5c3e9_add_briefing_tables.py` — function upgrade: () -> None, function downgrade: () -> None
+- `backend/alembic/versions/20260707_1200_c9e5a3b6d4f0_widen_alert_symbol.py` — function upgrade: () -> None, function downgrade: () -> None
+- `backend/alembic/versions/20260816_1200_d1f6a2b3c4e5_add_state_log_trigger.py` — function upgrade: () -> None, function downgrade: () -> None
+- `backend/alembic/versions/20260925_1200_e2a7b3c4d5f6_add_news_item_tier_freshness.py` — function upgrade: () -> None, function downgrade: () -> None
+- `backend/alembic/versions/20260926_1200_f3b8c4d5e6a7_add_news_symbol_links.py` — function upgrade: () -> None, function downgrade: () -> None
+- `backend/alembic/versions/20261220_1200_a4c9d5e6f7b8_add_inbox_items_and_alert_triggers.py` — function upgrade: () -> None, function downgrade: () -> None
 - `frontend/src/hooks/useAISerializable.js` — function useAISerializable: (componentId, serializeFn) => void
+- `frontend/src/lib/alertNotifications.js` — function diffFiredAlerts: (prev, alerts) => void, function runAlertPoll: ({...}, prevWatermarks, notify }) => void
+- `frontend/src/lib/format.js`
+  - function fmtCurrency: (n) => void
+  - function fmtCompact: (n) => void
+  - function fmtPct: (n, {...}) => void
+  - function fmtDelta: (n, render) => void
+  - function fmtNumber: (n) => void
+- `frontend/src/lib/isTauri.js` — function isTauri: () => void
+- `frontend/src/lib/notificationRouter.js` — function setLastNotificationRoute: (route) => void, function getLastNotificationRoute: () => void
+- `frontend/src/lib/notifyFiredAlert.js` — function notifyFiredAlert: (alert, {...}, showToast }) => void
+- `frontend/src/lib/schedule.js`
+  - function humanizeSchedule: (schedule) => void
+  - function humanizeCronTrigger: (cronFields) => void
+  - function nextScheduleRun: (schedule, now) => void
+- `frontend/src/lib/scroll.js` — function isPinnedToBottom: (el) => void
+- `frontend/src/lib/sendNativeNotification.js` — function sendNativeNotification: (alert) => void
+- `frontend/src/lib/streamIdle.js` — function idleSeconds: (now, lastEventAt) => void
+- `frontend/src/lib/symbolNotes.js`
+  - function isTickerSubject: (subject) => void
+  - function noteSymbol: (view) => void
+  - function findSymbolNote: (views, symbol) => void
+  - function demo: () => void
 - `frontend/src/lib/utils.js` — function cn: (...inputs) => void
+- `frontend/src/stores/chatStore.js` — function emitStateChanged, const STATE_CHANGED_EVENT
+- `frontend/src/stores/chatStreamHelpers.js`
+  - function matchToolCall: (toolCalls, event) => void
+  - function upsertToolCall: (toolCalls, call) => void
+  - function applySubagentStep: (toolCalls, event) => void
+  - function consumeSseStream: (res, onEvent) => void
+  - function resourcesForEvent
+  - function updateMutationToolCall
+  - _...3 more_
 - `scripts/analyze_agent_logs.py`
   - function read_log: (path) -> list[dict]
   - function normalize_cid: (raw) -> str

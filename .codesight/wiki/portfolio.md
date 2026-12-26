@@ -8,11 +8,11 @@ The Portfolio subsystem handles **4 routes** and touches: auth, db.
 
 - `POST` `/import` → in: UploadFile [auth, db, upload]
   `backend/app/routes/portfolio.py`
-- `GET` `/positions` → in: Sessio [auth, db, upload]
+- `GET` `/positions` → in: Sessio [auth, db]
   `backend/app/routes/portfolio.py`
-- `PATCH` `/accounts/{account_number}` params(account_number) [auth, db, upload]
+- `PATCH` `/accounts/{account_number}` params(account_number) [auth, db]
   `backend/app/routes/portfolio.py`
-- `DELETE` `/positions` → in: Sessio [auth, db, upload]
+- `DELETE` `/positions` → in: Sessio [auth, db]
   `backend/app/routes/portfolio.py`
 
 ## Source Files

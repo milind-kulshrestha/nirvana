@@ -1,5 +1,89 @@
 # Schema
 
+### Alert
+- id: Integer (pk)
+- user_id: Integer (fk, index)
+- symbol: String
+- condition_type: String
+- params: JSON (default)
+- repeat: Boolean (default)
+- status: String (default)
+- message: String (nullable)
+- on_trigger: String (nullable, default)
+- on_trigger_prompt: String (nullable)
+- on_trigger_view_slug: String (nullable)
+- last_triggered_at: DateTime (nullable)
+- created_at: DateTime (default)
+
+### BriefingRun
+- id: Integer (pk)
+- user_id: Integer (fk, index)
+- run_date: Date (index)
+- status: String (default)
+- started_at: DateTime (default)
+- completed_at: DateTime (nullable)
+- conversation_id: Integer (fk, nullable)
+- view_slug: String (default)
+- news_count: Integer (nullable)
+- signal_count: Integer (nullable)
+- shortlist_count: Integer (nullable)
+- error: Text (nullable)
+
+### Signal
+- id: Integer (pk)
+- user_id: Integer (fk, index)
+- run_id: Integer (fk, index)
+- run_date: Date (index)
+- subject: String (index)
+- subject_type: String (default)
+- signal_type: String
+- evidence: Text
+- source_name: String (nullable)
+- source_url: String (nullable)
+- published_at: DateTime (nullable)
+- confidence: Float (nullable)
+- score: Integer (nullable)
+- why_now: Text (nullable)
+- recommended_move: String (nullable)
+- included_in_briefing: Boolean (default)
+- outcome_note: Text (nullable)
+- outcome_score: Float (nullable)
+- created_at: DateTime (default)
+
+### NewsItem
+- id: Integer (pk)
+- guid_hash: String (unique, index)
+- feed_name: String
+- feed_url: String
+- title: Text
+- link: String
+- summary: Text (nullable)
+- source_kind: String (default)
+- source_tier: Integer (default)
+- published_missing: Boolean (default)
+- published_at: DateTime (nullable)
+- fetched_at: DateTime (default)
+
+### NewsSymbolLink
+- id: Integer (pk)
+- news_item_id: Integer (fk, index)
+- symbol: String (index)
+- match_kind: String
+- matched_text: String
+
+### CalendarEvent
+- id: Integer (pk)
+- event_type: String
+- title: String
+- event_date: Date
+- event_time: String (nullable)
+- ticker: String (nullable)
+- importance: String (default)
+- source: String
+- meta_json: JSON (nullable)
+- created_at: DateTime (default)
+- updated_at: DateTime (default)
+
 ### Conversation
 - id: Integer (pk)
 - user_id: Integer (fk, index)
@@ -14,9 +98,20 @@
 - model: String (nullable)
 - _relations_: user: User, messages: Message, memory_facts: MemoryFact, pending_actions: PendingAction
 
-### EtfCustomSymbol
-- symbol: String (pk)
-- added_at: DateTime (default)
+### InboxItem
+- id: Integer (pk)
+- user_id: Integer (fk, index)
+- kind: String (index)
+- symbol: String (nullable, index)
+- title: String
+- summary: Text (nullable)
+- status: String (default, index)
+- snoozed_until: DateTime (nullable, index)
+- alert_id: Integer (nullable)
+- conversation_id: Integer (nullable)
+- view_slug: String (nullable)
+- meta_json: JSON (nullable)
+- created_at: DateTime (default, index)
 
 ### MemoryFact
 - id: Integer (pk)
@@ -90,6 +185,7 @@
 - applied_at: DateTime (default)
 - pending_action_id: Integer (nullable)
 - source: String (default)
+- trigger: String (nullable)
 
 ### User
 - id: Integer (pk)

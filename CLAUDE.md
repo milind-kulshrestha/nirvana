@@ -9,9 +9,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | File | Contains |
 |------|----------|
 | `.codesight/CODESIGHT.md` | Full route table, schema, components, libs, config, middleware, dependency graph |
-| `.codesight/routes.md` | All 61 API routes with methods, paths, tags |
-| `.codesight/schema.md` | All 11 DB models with fields, types, relations |
-| `.codesight/components.md` | All 58 UI components with props |
+| `.codesight/routes.md` | All 75 API routes with methods, paths, tags |
+| `.codesight/schema.md` | All 17 DB models with fields, types, relations |
+| `.codesight/components.md` | All 94 UI components with props |
 | `.codesight/graph.md` | Import dependency graph + high-impact files |
 | `.codesight/config.md` | Environment variables |
 
@@ -61,9 +61,9 @@ epic is grilled and ready to build as one batch. State lives in
 
 ## Project Overview
 
-Native desktop investment-research workspace with live market data and an AI agent that runs analytics, edits app state, and pins artifacts. The agent is the primary interface; pages (Watchlists, Portfolio, ETF, Discover) are dashboards the agent can read from and write to.
+Native desktop investment-research workspace with live market data and an AI agent that runs analytics, edits app state, and pins artifacts. The agent is the primary interface; built-in surfaces (Watchlists, Portfolio, Market Radar, Calendar, Alerts, Views, Research, Workflows) are dashboards the agent can read from and write to.
 
-**Stack:** FastAPI + SQLAlchemy + SQLite/PostgreSQL · React 19 + Vite + TailwindCSS + shadcn/ui + Zustand · Tauri v2 (Python sidecar) · LiteLLM (OpenRouter by default, `openrouter/anthropic/claude-sonnet-4.6`; direct provider keys still work) · yfinance + SEC EDGAR + DuckDB cache · APScheduler
+**Stack:** FastAPI + SQLAlchemy + SQLite/PostgreSQL · React 19 + Vite + TailwindCSS + shadcn/ui + Zustand · Tauri v2 (Python sidecar) · LiteLLM (OpenRouter by default, `openrouter/anthropic/claude-sonnet-4.6`; direct provider keys still work) · yfinance + SEC EDGAR + FRED + DuckDB cache · APScheduler
 
 ## Quick Start
 
@@ -166,11 +166,11 @@ For the full file/component/library inventory, see `.codesight/CODESIGHT.md`.
   DB/migrations (#52), UI (#53), agent tools (#54), storage (#55).
 - **Agent harness:** `docs/Harness/index.md` — read before touching `app/lib/agent/`
 - **Active plans:** `docs/plans/`
-- **Design guide:** `docs/design/DESIGN_GUIDE.md`
+- **Design system:** `DESIGN.md` (`Obsidian Terminal` tokens, layout, and rollout) · `docs/design/DESIGN_GUIDE.md`
 
 ## Conventions
 
-- **New tools** → `app/lib/agent/builtin_tools.py` via `build_builtin_registry()`. Tools consume envelopes from `market_data.*` — never call `wrap_market_result` directly.
+- **New tools** → `app/lib/agent/builtin_tools/` (`market.py`, `portfolio.py`, `workspace.py`, `memory.py`) registered in `app/lib/agent/builtin_tools/registry.py` via `build_builtin_registry()`. Tools consume envelopes from `market_data.*` — never call `wrap_market_result` directly.
 - **Mutations** → permission pipeline + `StateLog` entry. Destructive/external actions require `Ask`.
 - **Tests** → Vitest + `happy-dom` (frontend, `*.test.js`); pytest + SQLite (backend, `backend/tests/test_*.py`). No Docker required.
 - **Path alias** → `@/` = `frontend/src/` (vite.config.js).

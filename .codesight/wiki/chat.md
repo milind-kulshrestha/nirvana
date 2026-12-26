@@ -6,19 +6,19 @@ The Chat subsystem handles **7 routes** and touches: auth, db, cache.
 
 ## Routes
 
-- `GET` `/conversations` [auth, db, cache]
+- `GET` `/conversations` [auth]
   `backend/app/routes/chat.py`
-- `POST` `/conversations` → in: Use [auth, db, cache]
+- `POST` `/conversations` → in: Use [auth]
   `backend/app/routes/chat.py`
-- `GET` `/conversations/{conversation_id}/messages` params(conversation_id) [auth, db, cache]
+- `GET` `/conversations/{conversation_id}/messages` params(conversation_id) [auth, db]
   `backend/app/routes/chat.py`
-- `DELETE` `/conversations/{conversation_id}` params(conversation_id) [auth, db, cache]
+- `DELETE` `/conversations/{conversation_id}` params(conversation_id) [auth, db]
   `backend/app/routes/chat.py`
-- `POST` `/send` → in: Use [auth, db, cache]
+- `POST` `/send` → in: Use [auth, cache]
   `backend/app/routes/chat.py`
-- `POST` `/actions/{action_id}/reject` params(action_id) → in: Use [auth, db, cache]
+- `POST` `/actions/{action_id}/reject` params(action_id) → in: Use [auth]
   `backend/app/routes/chat.py`
-- `GET` `/actions/pending` [auth, db, cache]
+- `GET` `/actions/pending` [auth]
   `backend/app/routes/chat.py`
 
 ## Source Files

@@ -1,24 +1,37 @@
 # Test Coverage
 
-> **28%** of routes and models are covered by tests
-> 60 test files found
+> **36%** of routes and models are covered by tests
+> 203 test files found
 
 ## Covered Routes
 
+- GET:/
+- GET:/conditions
 - GET:
+- POST:
+- POST:/run
+- POST:/send
+- GET:/actions/pending
+- GET:/api/diagnostics/versions
 - GET:/api/settings
 - PUT:/api/settings
 - GET:/api/settings/models
+- GET:/api/settings/schedule-options
 - GET:/api/settings/status
 - GET:/api/settings/permissions
 - PUT:/api/settings/permissions
 - POST:/api/settings/reset-starters
-- POST:
 
 ## Covered Models
 
+- Alert
+- BriefingRun
+- Signal
+- NewsItem
+- NewsSymbolLink
+- CalendarEvent
 - Conversation
-- EtfCustomSymbol
+- InboxItem
 - MemoryFact
 - Message
 - PendingAction

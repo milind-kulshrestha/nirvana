@@ -2,12 +2,10 @@
 
 > **Navigation aid.** Route list and file locations extracted via AST. Read the source files listed below before implementing or modifying this subsystem.
 
-The Watchlists subsystem handles **6 routes** and touches: auth, db.
+The Watchlists subsystem handles **5 routes** and touches: auth, db.
 
 ## Routes
 
-- `POST` `` → in: CreateWatchlistRequest, out: list [auth, db]
-  `backend/app/routes/watchlists.py`
 - `DELETE` `/{watchlist_id}` params(watchlist_id) → out: list [auth, db]
   `backend/app/routes/watchlists.py`
 - `PATCH` `/{watchlist_id}` params(watchlist_id) → out: list [auth, db]
