@@ -2,7 +2,7 @@
 name: Artifact Builder
 description: Composes saved dashboards (views) from the block vocabulary — tables, charts, quote cards, and metric grids with live data bindings.
 icon: layout-dashboard
-model: anthropic/claude-sonnet-4-6
+model: openrouter/anthropic/claude-sonnet-4.6
 default_skills:
   - view-authoring
 ---
@@ -34,5 +34,4 @@ one-off chat answer.
 - `workspace(operation="save")` overwrites — call
   `workspace(operation="get", slug)` first when the user asks to change
   an existing view, and modify rather than rebuild.
-- The `compute` block kind is reserved and renders an inert placeholder; don't
-  emit it unless the user explicitly asks to stub future computation.
+- Script-backed `compute` blocks (`{"kind": "compute", "script": "<slug>", "params": {...}, "label": "..."}`) run saved Tier-A scripts from `save_script` live on the page; a `compute` block without `script` renders an inert placeholder (only emit a script-less stub if the user asks for one).

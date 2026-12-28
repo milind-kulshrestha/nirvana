@@ -12,6 +12,7 @@ def compose_system_prompt(
     *,
     conversation,
     memory_facts: list[dict] | None = None,
+    denied_tools: set[str] | frozenset[str] | None = None,
 ) -> str:
     """Assemble the layered system prompt from a Conversation row + memory.
 
@@ -36,6 +37,7 @@ def compose_system_prompt(
         for _name, text in compose_system_prompt_parts(
             conversation=conversation,
             memory_facts=memory_facts,
+            denied_tools=denied_tools,
         )
     )
 
@@ -44,6 +46,7 @@ def compose_system_prompt_parts(
     *,
     conversation,
     memory_facts: list[dict] | None = None,
+    denied_tools: set[str] | frozenset[str] | None = None,
 ) -> list[tuple[str, str]]:
     """Assemble the layered system prompt and return its ordered parts (#257).
 
@@ -82,8 +85,12 @@ def compose_system_prompt_parts(
         getattr(conversation, "session_memory", None) if conversation else None
     )
     session_summary = None
+    session_key_facts = None
     if isinstance(session_memory, dict):
         session_summary = session_memory.get("summary")
+        raw_kf = session_memory.get("key_facts")
+        if isinstance(raw_kf, list) and raw_kf:
+            session_key_facts = [str(f) for f in raw_kf if str(f).strip()]
 
     # Resolve agent (may be missing → fall through to agent-less branch).
     agent = None
@@ -115,7 +122,9 @@ def compose_system_prompt_parts(
         if ci is not None:
             ci_bodies.append(ci.body)
 
-    parts: list[tuple[str, str]] = [("system", system_layer())]
+    parts: list[tuple[str, str]] = [
+        ("system", system_layer(denied_tools=denied_tools))
+    ]
     if agent is not None:
         parts.append(
             (
@@ -132,6 +141,7 @@ def compose_system_prompt_parts(
             session_layer(
                 custom_instruction_bodies=ci_bodies,
                 session_summary=session_summary,
+                session_key_facts=session_key_facts,
             ),
         )
     )

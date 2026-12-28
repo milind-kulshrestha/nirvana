@@ -324,14 +324,42 @@ class ChatService:
                     conversation_id=conversation.id,
                 )
                 if result.is_success:
+                    import difflib
+
+                    existing_facts = (
+                        self.db.query(MemoryFact)
+                        .filter(MemoryFact.user_id == self.user_id)
+                        .all()
+                    )
                     for fact in result.facts:
-                        memory = MemoryFact(
-                            user_id=self.user_id,
-                            conversation_id=conversation.id,
-                            fact_type=fact.fact_type.value,
-                            content=fact.content,
+                        ftype = fact.fact_type.value
+                        content = fact.content.strip()
+                        if not content:
+                            continue
+                        dup = next(
+                            (
+                                ef
+                                for ef in existing_facts
+                                if ef.fact_type == ftype
+                                and difflib.SequenceMatcher(
+                                    None, ef.content.lower(), content.lower()
+                                ).ratio()
+                                > 0.85
+                            ),
+                            None,
                         )
-                        self.db.add(memory)
+                        if dup is not None:
+                            dup.content = content
+                            dup.conversation_id = conversation.id
+                        else:
+                            memory = MemoryFact(
+                                user_id=self.user_id,
+                                conversation_id=conversation.id,
+                                fact_type=ftype,
+                                content=content,
+                            )
+                            self.db.add(memory)
+                            existing_facts.append(memory)
                     self.db.commit()
         except Exception as e:
             logger.error(f"Memory extraction failed: {e}")

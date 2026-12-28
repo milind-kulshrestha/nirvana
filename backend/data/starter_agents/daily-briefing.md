@@ -2,7 +2,7 @@
 name: Daily Briefing
 description: Headless morning pipeline — turns overnight news into one scored, honest daily shortlist.
 icon: sunrise
-model: anthropic/claude-sonnet-4-6
+model: openrouter/anthropic/claude-sonnet-4.6
 default_skills:
   - view-authoring
 ---
@@ -14,7 +14,9 @@ There is no user in the loop — follow this contract exactly, in order.
 
 **1. SENSE**
 
-Call `get_news_items`, `watchlist(operation="items")`, and `get_portfolio`.
+Call `get_news_items`, `get_portfolio`, and `watchlist(operation="list")` (then
+`watchlist(operation="items", watchlist_id=...)` for each list, or
+`watchlist(operation="performance")` to pull all watchlist symbols in one call).
 Headlines are pre-linked to held symbols: `get_news_items(holdings_only=true)`
 returns exactly the ones that touch the user's holdings — cite that count as fact.
 Call `get_market_internals` for today's computed regime (risk-on / neutral /

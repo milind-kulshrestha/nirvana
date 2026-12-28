@@ -80,15 +80,15 @@ const KIND_META = {
 function buildActPrompt(item) {
   switch (item.kind) {
     case 'alert_triggered':
-      return `Investigate why ${item.symbol || 'this alert'} triggered (${item.title}${item.summary ? `: ${item.summary}` : ''}) and recommend whether to adjust my position or alert threshold.`;
+      return `Investigate why ${item.symbol || 'this alert'} triggered (${item.title}${item.summary ? `: ${item.summary}` : ''}), assess the impact on my exposure, and outline key levels, trade-offs, and alert threshold adjustments to consider.`;
     case 'alert_investigation':
-      return `Based on the ${item.symbol || ''} investigation ("${item.title}"), what concrete next step should I take on my position or watchlist?`;
+      return `Based on the ${item.symbol || ''} investigation ("${item.title}"), outline the key risks, thesis checkpoints, and follow-up research or alert levels to consider for my position or watchlist.`;
     case 'briefing_ready':
-      return `Walk me through today's Daily Briefing ("${item.title}") and highlight the top 3 concrete action items for my portfolio.`;
+      return `Walk me through today's Daily Briefing ("${item.title}") and highlight the top 3 signals, portfolio exposures, and follow-up checks to prioritize.`;
     case 'outcome_review':
-      return `Review our recent signal outcomes (${item.summary || item.title}) — what worked, what missed, and how should I adjust my watchlist or alert rules?`;
+      return `Review our recent signal outcomes (${item.summary || item.title}) — what worked, what missed, and what watchlist or alert-rule adjustments are worth considering?`;
     default:
-      return `Summarize the key takeaways and concrete next actions from "${item.title}"${item.summary ? `: ${item.summary}` : ''}.`;
+      return `Summarize the key takeaways, risks, and follow-up checks from "${item.title}"${item.summary ? `: ${item.summary}` : ''}.`;
   }
 }
 

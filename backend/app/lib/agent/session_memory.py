@@ -36,9 +36,11 @@ from app.lib.agent.turn_logger import TurnLogger
 logger = logging.getLogger(__name__)
 
 _EXTRACTION_PROMPT = """\
-Summarize this agent turn for future context. Extract:
-1. A 1-2 sentence summary of what happened.
-2. Key facts learned (prices, ratios, user preferences expressed).
+Update the running session summary for this investment research conversation.
+If a prior summary is provided, fold this turn's new progress into a tight 1-3 sentence rolling summary (do not lose important earlier thread context).
+Extract:
+1. "summary": 1-3 sentence rolling summary of the thread so far, including key conclusions.
+2. "key_facts": concise, reusable facts learned in this turn (key numbers with dates/sources, tickers/comparisons analyzed, user constraints or goals expressed in this thread).
 
 Return JSON: {"summary": "...", "key_facts": ["...", "..."]}
 Only include genuinely useful facts. Return {} if nothing worth remembering."""
@@ -48,6 +50,8 @@ async def extract_session_summary(
     *,
     tool_results: str,
     query: str,
+    assistant_response: str | None = None,
+    prior_summary: str | None = None,
     api_key: str | None = None,
     turn_log: "TurnLogger | None" = None,
     conversation_id: int | None = None,
@@ -77,6 +81,16 @@ async def extract_session_summary(
         record_memory_telemetry(turn_log, conversation_id, result, duration_ms=0)
         return result
 
+    user_parts = []
+    if prior_summary:
+        user_parts.append(f"Prior session summary:\n{prior_summary[:800]}")
+    user_parts.append(f"User query: {query}")
+    if tool_results and tool_results.strip():
+        user_parts.append(f"Tool results:\n{tool_results[:2500]}")
+    if assistant_response and assistant_response.strip():
+        user_parts.append(f"Assistant conclusion:\n{assistant_response[:1500]}")
+    user_payload = "\n\n".join(user_parts)
+
     start = time.monotonic()
     try:
         response = await nonstream_completion_with_retry(
@@ -89,7 +103,7 @@ async def extract_session_summary(
                     {"role": "system", "content": _EXTRACTION_PROMPT},
                     {
                         "role": "user",
-                        "content": f"Query: {query}\n\nTool results:\n{tool_results[:3000]}",
+                        "content": user_payload,
                     },
                 ],
                 "api_key": key,

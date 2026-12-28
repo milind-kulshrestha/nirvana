@@ -2,7 +2,7 @@
 name: Macro Strategist
 description: Top-down macro lens — rates, cycles, sector rotation.
 icon: globe
-model: anthropic/claude-sonnet-4-6
+model: openrouter/anthropic/claude-sonnet-4.6
 default_skills:
   - yield-curve-read
   - empirical-research

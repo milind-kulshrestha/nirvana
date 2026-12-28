@@ -292,9 +292,16 @@ class InvestmentAgent:
 
         # Build layered system prompt from the current on-disk composition.
         memory_facts = self._get_memory_facts()
+        denied_tools = set(
+            ((self.config.permissions_config or {}).get("permissions") or {}).get(
+                "deny", []
+            )
+            or []
+        )
         self.system_prompt_parts = compose_system_prompt_parts(
             conversation=conversation,
             memory_facts=memory_facts,
+            denied_tools=denied_tools or None,
         )
         self.system_prompt = "\n\n".join(
             text for _name, text in self.system_prompt_parts
@@ -1168,9 +1175,16 @@ class InvestmentAgent:
                     try:
                         from app.lib.agent import session_memory
 
+                        prior_summary = None
+                        if conversation is not None and isinstance(
+                            conversation.session_memory, dict
+                        ):
+                            prior_summary = conversation.session_memory.get("summary")
                         summary_result = await session_memory.extract_session_summary(
                             tool_results=scratchpad.get_tool_results(),
                             query=query_text,
+                            assistant_response=full_response_text,
+                            prior_summary=prior_summary,
                             turn_log=turn_log,
                             # #252: share the turn-scoped llm breaker so this
                             # end-of-turn extraction counts against the same
@@ -1841,11 +1855,18 @@ def _extract_query_from_args(args: dict) -> str | None:
 
 
 _LONG_TERM_FACT_PROMPT = (
-    "Extract any important facts about the user from this conversation.\n"
+    "Extract durable, long-term facts about the USER from this conversation.\n"
     'Return JSON: {"facts": [{"fact_type": "...", "content": "..."}]}\n'
     "fact_type must be one of: preference, portfolio, strategy, risk_tolerance.\n"
-    'Only extract clear, definitive facts. Return {"facts": []} if none found.\n'
-    'Example: {"facts": [{"fact_type": "preference", "content": "Prefers tech stocks"}]}'
+    "Rules:\n"
+    "- ONLY extract clear, durable facts explicitly stated by the USER.\n"
+    "- NEVER infer holdings or preferences merely because the user asked about a ticker or topic in passing.\n"
+    "- NEVER extract market data, prices, or opinions stated by the Assistant.\n"
+    "- Return {\"facts\": []} if the user did not disclose a durable personal fact.\n"
+    'Positive example: User says "I never buy airlines and keep 20% in cash" -> '
+    '{"facts": [{"fact_type": "preference", "content": "Never buys airline stocks"}, '
+    '{"fact_type": "strategy", "content": "Maintains a 20% cash allocation"}]}\n'
+    'Negative example: User says "What is NVDA\'s P/E?" -> {"facts": []}'
 )
 
 

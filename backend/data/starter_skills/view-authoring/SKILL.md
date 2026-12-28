@@ -56,9 +56,9 @@ Static: `{"kind": "chart", "series": [{"date": "2026-06-01", "close": 120.5}]}`
 ### quote_card
 Always bound: `{"kind": "quote_card", "binding": {"source": "quote", "symbol": "NVDA"}}`
 
-### compute (reserved)
-Accepted on save, renders an inert placeholder, never executes. Avoid unless
-asked to stub future computation.
+### compute
+Script-backed (live): `{"kind": "compute", "script": "momentum-screen", "params": {"top_n": 10}, "label": "Momentum screen"}`
+Runs a saved Tier-A Python script (from `save_script`) on load/refresh via `POST /api/bindings/compute` and renders its output/artifacts. A `compute` block without `script` renders an inert placeholder — only omit `script` when explicitly stubbing future computation.
 
 ## Binding sources
 

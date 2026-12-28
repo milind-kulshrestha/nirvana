@@ -43,7 +43,6 @@ RUN_DENY = (
     "execute_python",
     "run_script",
     "save_script",
-    "delete_watchlist",
     "export_report",
     "propose_action",
 )

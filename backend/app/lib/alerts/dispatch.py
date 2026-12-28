@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 INVESTIGATION_TIMEOUT_SECONDS = 300
 INVESTIGATION_ALLOW = (
     "stocks",
+    "filings",
     "macro",
     "calendar",
     "get_portfolio",
@@ -87,19 +88,20 @@ def _build_investigation_prompt(event: dict) -> str:
     breaking = event.get("breaking") or {}
     custom = (event.get("on_trigger_prompt") or "").strip()
 
+    headline = breaking.get("headline") or breaking.get("title")
     trigger_desc = f"{symbol} triggered alert `{cond}`"
     if price is not None and "threshold" in params:
         trigger_desc += f" (current price ${price:.2f}, threshold ${params['threshold']})"
-    elif breaking.get("title"):
-        trigger_desc += f" on breaking news: \"{breaking['title']}\""
+    elif headline:
+        trigger_desc += f" on breaking news: \"{headline}\""
 
     lines = [
         f"Autonomous alert investigation: {trigger_desc}.",
-        "Investigate concisely and give the user an actionable brief:",
-        f"1. Pull the latest quote and recent price action for {symbol}.",
+        "Investigate concisely and give the user an actionable, balanced brief (no buy/sell orders):",
+        f"1. Pull the latest quote and recent price action for {symbol} via `stocks(operation='quote')` and `stocks(operation='history')`.",
         f"2. Check if {symbol} is in the user's portfolio (`get_portfolio`) or upcoming calendar (`calendar`).",
-        f"3. Search recent news (`get_news_items` / `web_search`) to explain *why* this triggered.",
-        "4. Summarize in 3–5 tight bullet points: What happened, Why it matters for the user's exposure, and What to watch next.",
+        f"3. Search recent news (`get_news_items` / `web_search`) and recent SEC filings (`filings`) if material to explain *why* this triggered.",
+        "4. Summarize in 3–5 tight bullet points: What happened, Why it matters for the user's exposure, and Key levels / catalysts to watch next.",
     ]
     if custom:
         lines.append(f"User's custom focus: {custom}")
@@ -229,10 +231,12 @@ def dispatch_triggered_alert(event: dict, *, db=None, background: bool = True) -
         cond = event.get("condition_type", "")
         price = event.get("price")
         msg = event.get("message") or f"{symbol} triggered {cond}"
+        breaking = event.get("breaking") or {}
+        breaking_headline = breaking.get("headline") or breaking.get("title")
         if price is not None and f"{price:.2f}" not in msg:
             summary = f"{msg} (price: ${price:.2f})"
-        elif event.get("breaking", {}).get("title"):
-            summary = f"{msg} — {event['breaking']['title']}"
+        elif breaking_headline:
+            summary = f"{msg} — {breaking_headline}"
         else:
             summary = msg
 

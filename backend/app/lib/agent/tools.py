@@ -199,9 +199,10 @@ TOOL_DEFINITIONS = [
     {
         "name": "propose_action",
         "description": (
-            "Propose an action for the user to confirm. Use this when you want to "
-            "modify the user's data (add stock, remove stock, create alert). "
-            "The user must approve before it executes."
+            "Legacy confirmation wrapper for custom actions that lack a dedicated tool. "
+            "Do NOT call this for watchlists, alerts, or workspace saves — call the "
+            "dedicated `watchlist`, `alerts`, or `workspace` tools directly (they "
+            "automatically propose user confirmation)."
         ),
         "input_schema": {
             "type": "object",
@@ -315,7 +316,11 @@ TOOL_DEFINITIONS = [
     },
     {
         "name": "create_monitor",
-        "description": "Create a background price monitor/alert for a symbol",
+        "description": (
+            "Legacy shorthand to create a price alert (persists an armed Alert row). "
+            "Prefer `alerts(operation='create')`, which supports price alerts, "
+            "breaking-news alerts, updates, and autonomous `on_trigger` actions."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {
@@ -364,7 +369,12 @@ TOOL_DEFINITIONS = [
     },
     {
         "name": "heartbeat",
-        "description": "View or update the periodic monitoring checklist (~/.nirvana/HEARTBEAT.md).",
+        "description": (
+            "View or update the manual markdown checklist at ~/.nirvana/HEARTBEAT.md. "
+            "Note: this file is NOT automatically evaluated by the scheduler — use "
+            "`alerts` for automated price/news monitoring or a `workspace` view with "
+            "`workflow.schedule` for recurring reviews."
+        ),
         "input_schema": {
             "type": "object",
             "properties": {

@@ -1,6 +1,6 @@
 ---
 name: Earnings recap
-description: Summarize a company's most recent earnings report — beats/misses, guide, key call quotes. Use when the user asks about "last earnings" or "Q&lt;N&gt;".
+description: Summarize a company's most recent earnings report in chat — beats/misses, guide, key call quotes. Use when the user asks about "last earnings" or "Q<N>" (use `earnings-analysis` instead when saving/updating a persistent research note).
 ---
 
 ## Workflow
@@ -43,6 +43,6 @@ How did the stock move on the print? One sentence with the % change.
 
 ## Output standards
 
-- Cite each number: `(Q1 earnings release, yfinance)` or `(10-Q, p. 12)`.
+- Cite each number with its actual source, filing date, and section: `(yfinance, as of <as_of>)` or `(10-Q filed YYYY-MM-DD, Item 2 — MD&A)`. Never invent page numbers.
 - If the SEC filing isn't available yet (filed late), note it: "10-Q not yet
   filed as of [date]."

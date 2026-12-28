@@ -42,7 +42,6 @@ RUN_DENY = (
     "execute_python",
     "run_script",
     "save_script",
-    "delete_watchlist",
     "export_report",
     "propose_action",
 )
@@ -352,22 +351,26 @@ def run_view_workflow(
 def _earnings_summary_workflow(symbol: str, event_date, view_slug: str) -> dict:
     """Synthetic workflow for one post-earnings summary run.
 
-    Default persona (no agent_slug) with a prompt that pulls the print, searches
-    the web for transcript/commentary/analyst reactions, then saves the result
-    as a view so it lands in the sidebar with no manual indexing step.
+    Default persona (no agent_slug) with a prompt that pulls the print, checks
+    primary SEC filings, searches the web for transcript/commentary/analyst
+    reactions, then saves a schema-valid view so it lands in the sidebar.
     """
     return {
         "prompt": (
             f"{symbol} reported earnings today ({event_date}). Write a concise "
             f"post-earnings summary. Steps:\n"
-            f"1. Fetch {symbol}'s latest earnings/financial data.\n"
-            f"2. Web-search for the earnings call transcript, management "
-            f"commentary, and analyst reactions to this print.\n"
-            f"3. Synthesize: headline beat/miss, guidance, key drivers, and the "
-            f"market/analyst reaction.\n"
-            f"Finally, call workspace with operation 'save', slug '{view_slug}', "
-            f"and a view whose title is '{symbol} Earnings — {event_date}' "
-            f"holding your summary as prose blocks."
+            f"1. Fetch {symbol}'s latest earnings, quote, and fundamentals via `stocks`, "
+            f"and check `filings(operation='list', symbol='{symbol}', forms=['8-K', '10-Q', '10-K'])` "
+            f"for the latest primary release.\n"
+            f"2. Use `web_search(category='financial report')` for the earnings call transcript, "
+            f"management commentary, guidance, and analyst reactions.\n"
+            f"3. Synthesize: headline beat/miss, guidance, key drivers, risks, and market reaction.\n"
+            f"Finally, call `workspace(operation='save', slug='{view_slug}', view=...)` with a valid "
+            f"view object: `schema_version: 1`, `title: '{symbol} Earnings — {event_date}'`, "
+            f"`subjects: ['{symbol}']`, and `blocks` where EVERY block uses `kind` (never `type`) "
+            f"from ONLY: `markdown` (`{{kind: 'markdown', content: '...'}}`), `metric_grid` "
+            f"(`{{kind: 'metric_grid', items: [{{label, value, trend?}}]}}`), or `table` "
+            f"(`{{kind: 'table', columns: [...], rows: [...]}}`)."
         ),
     }
 

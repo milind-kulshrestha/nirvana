@@ -158,8 +158,12 @@ async def run_child(
     bounded by ``budget_s``: a stuck provider or tool call ends the child with
     its findings so far instead of hanging the parent turn (#321, C188).
     """
-    # Shared stable layer: tool policy, data freshness and data-limit rules
-    # apply to children too (#320).
+    # Shared read-only stable layer: tool policy, data freshness and data-limit
+    # rules apply to children without write-tool noise, plus today's date so
+    # time-relative queries ("recent", "YTD", "latest 10-K") stay grounded.
+    from datetime import date
+
+    today = date.today().strftime("%B %d, %Y")
     system_prompt = (
         "You are a focused research subagent. Work the single goal below using "
         "the read-only tools available, then write a concise summary of your "
@@ -169,7 +173,8 @@ async def run_child(
         "result handles you created (e.g. `r3`, `r4`), exact date spans / "
         "`as_of` timestamps, and any missing, proxied, or errored data so the "
         "parent analyst can compute directly on your handles without re-fetching.\n\n"
-        + system_layer()
+        + system_layer(read_only=True)
+        + f"\n\nCurrent date: {today}"
     )
     query = goal if not context else f"{goal}\n\nContext:\n{context}"
 
