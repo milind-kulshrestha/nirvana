@@ -135,6 +135,7 @@ function App() {
             <Route path="appearance" element={<AppearancePage />} />
             <Route path="about" element={<AboutPage />} />
           </Route>
+          <Route path="files/skills/:slug/file/*" element={<FileEditor />} />
           <Route path="files/:kind/:slug" element={<FileEditor />} />
           <Route path="views" element={<ViewsLayout />}>
             <Route index element={<ViewsIndex />} />

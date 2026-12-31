@@ -63,6 +63,7 @@ export default function GlobalTopNav() {
   const setMode = useThemeStore((s) => s.setMode);
   const agentDrawerOpen = useLayoutStore((s) => s.agentDrawerOpen);
   const toggleAgentDrawer = useLayoutStore((s) => s.toggleAgentDrawer);
+  const showDesk = useLayoutStore((s) => s.showDesk);
   const pulse = useInboxStore((s) => s.pulse);
   const isStreaming = useChatStore((s) => s.isStreaming);
 
@@ -89,7 +90,12 @@ export default function GlobalTopNav() {
         {PILLARS.map(({ id, label, path, icon: Icon, match }) => {
           const active = match(pathname);
           return (
-            <Link key={id} to={path} className={navItemClasses(active)}>
+            <Link
+              key={id}
+              to={path}
+              onClick={id === 'desk' ? showDesk : undefined}
+              className={navItemClasses(active)}
+            >
               <Icon
                 className={`h-3.5 w-3.5 shrink-0 transition-colors ${
                   active

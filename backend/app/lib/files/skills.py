@@ -197,6 +197,93 @@ def delete_skill(slug: str) -> bool:
     return True
 
 
+_SUBFILE_DIRS = frozenset({"references", "scripts", "templates"})
+
+
+def _resolve_subfile(slug: str, rel_path: str) -> Path:
+    """Resolve a safe path inside ``~/.nirvana/skills/<slug>/``.
+
+    Allows ``SKILL.md`` or files under ``references/``, ``scripts/``,
+    ``templates/`` (no traversal).
+    """
+    skill_dir = slug_path(_KIND, slug)
+    if not skill_dir.is_dir():
+        raise FileNotFoundError(f"skill '{slug}' not found")
+    clean = (rel_path or "").strip().lstrip("/")
+    if not clean:
+        raise SlugError("subfile path is required")
+    parts = Path(clean).parts
+    if any(p in ("..", ".") for p in parts):
+        raise SlugError("path traversal is not allowed")
+    if clean != "SKILL.md" and (len(parts) < 2 or parts[0] not in _SUBFILE_DIRS):
+        raise SlugError(
+            "skill files must be SKILL.md or live under references/, scripts/, or templates/"
+        )
+    resolved_root = skill_dir.resolve()
+    target = (skill_dir / Path(*parts)).resolve()
+    if resolved_root not in target.parents:
+        raise SlugError("path escapes skill directory")
+    return target
+
+
+def list_skill_tree(slug: str) -> list[dict[str, Any]]:
+    """Return every file inside ``~/.nirvana/skills/<slug>/``."""
+    skill_dir = slug_path(_KIND, slug)
+    if not skill_dir.is_dir():
+        raise FileNotFoundError(f"skill '{slug}' not found")
+    items: list[dict[str, Any]] = []
+    md = skill_dir / "SKILL.md"
+    if md.is_file():
+        items.append({"path": "SKILL.md", "folder": None, "name": "SKILL.md"})
+    for sub in sorted(_SUBFILE_DIRS):
+        sub_dir = skill_dir / sub
+        if not sub_dir.is_dir():
+            continue
+        for entry in sorted(sub_dir.rglob("*")):
+            if entry.is_file():
+                rel = entry.relative_to(skill_dir).as_posix()
+                items.append({"path": rel, "folder": sub, "name": entry.name})
+    return items
+
+
+def read_subfile(slug: str, rel_path: str) -> str:
+    target = _resolve_subfile(slug, rel_path)
+    if not target.is_file():
+        raise FileNotFoundError(f"skills/{slug}/{rel_path} not found")
+    return target.read_text()
+
+
+def write_subfile(slug: str, rel_path: str, text: str) -> None:
+    target = _resolve_subfile(slug, rel_path)
+    if target.name == "SKILL.md" and target.parent == slug_path(_KIND, slug).resolve():
+        save_skill_text(slug, text)
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+    invalidate_caches(_KIND, slug)
+
+
+def delete_subfile(slug: str, rel_path: str) -> bool:
+    target = _resolve_subfile(slug, rel_path)
+    if target.name == "SKILL.md" and target.parent == slug_path(_KIND, slug).resolve():
+        raise SlugError("Cannot delete SKILL.md directly — delete the entire skill instead")
+    if not target.is_file():
+        return False
+    target.unlink()
+    # Clean empty parent folder (references/, scripts/, templates/)
+    parent = target.parent
+    skill_root = slug_path(_KIND, slug).resolve()
+    while parent != skill_root and parent.is_dir():
+        try:
+            next(parent.iterdir())
+            break
+        except StopIteration:
+            parent.rmdir()
+            parent = parent.parent
+    invalidate_caches(_KIND, slug)
+    return True
+
+
 def get_skill_catalog() -> list[dict[str, str]]:
     """Compact `{slug, description}` list used by the persona-layer prompt."""
     return [s.catalog_entry() for s in list_skills()]

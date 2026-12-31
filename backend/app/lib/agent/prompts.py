@@ -164,6 +164,7 @@ def system_layer(
     *,
     read_only: bool = False,
     denied_tools: set[str] | frozenset[str] | None = None,
+    available_skill_slugs: set[str] | frozenset[str] | None = None,
 ) -> str:
     """Stable, cache-friendly system prompt layer.
 
@@ -180,11 +181,23 @@ def system_layer(
     if read_only:
         excluded |= _WRITE_ONLY_TOOLS | {"delegate_task"}
 
-    tool_sections = [
-        f"- **{tool_name}**: {prose}"
-        for tool_name, prose in TOOL_PROSE.items()
-        if tool_name not in excluded
-    ]
+    has_view_authoring = (
+        True
+        if available_skill_slugs is None
+        else ("view-authoring" in available_skill_slugs)
+    )
+
+    tool_sections = []
+    for tool_name, prose in TOOL_PROSE.items():
+        if tool_name in excluded:
+            continue
+        if tool_name == "workspace" and not has_view_authoring:
+            prose = (
+                "Unified store for research notes and composed dashboard views via `operation` "
+                "(`save`, `get`, `search`, `run`, `delete`). Check `get`/`search` before "
+                "overwriting an existing note."
+            )
+        tool_sections.append(f"- **{tool_name}**: {prose}")
     tools_section = "\n".join(tool_sections)
 
     python_available = "execute_python" not in excluded

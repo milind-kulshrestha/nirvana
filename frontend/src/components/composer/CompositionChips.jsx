@@ -26,6 +26,7 @@ export default function CompositionChips({
   onModelChange,
   skills,
   instructions,
+  mcpServers = null,
   onToolsChange,
   disabled,
 }) {
@@ -45,7 +46,10 @@ export default function CompositionChips({
       .catch(() => {});
   }, [loadKind]);
 
-  const totalTools = skills.length + instructions.length;
+  const totalTools =
+    skills.length +
+    instructions.length +
+    (Array.isArray(mcpServers) ? mcpServers.length : 0);
 
   const currentAgent = agents.find((a) => a.slug === agent);
   const agentLabel = currentAgent ? currentAgent.name : 'No agent';
@@ -133,6 +137,7 @@ export default function CompositionChips({
         onOpenChange={setToolsOpen}
         skills={skills}
         instructions={instructions}
+        mcpServers={mcpServers}
         onApply={onToolsChange}
       />
     </div>

@@ -31,6 +31,11 @@ class ToolRegistry:
             if tool.name not in self._tools:
                 self._tools[tool.name] = tool
 
+    def unregister(self, name: str) -> bool:
+        """Remove a tool before freeze (used to prune inactive skill/MCP tools)."""
+        self._guard_mutation()
+        return self._tools.pop(name, None) is not None
+
     def freeze(self) -> None:
         """Finalize the pool; subsequent mutations raise RegistryFrozenError."""
         self._frozen = True

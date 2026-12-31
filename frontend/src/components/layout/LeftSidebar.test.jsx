@@ -35,13 +35,16 @@ vi.mock('react-router-dom', async (importOriginal) => {
 vi.mock('../../stores/pinsStore', () => ({
   default: (selector) =>
     selector({
+      threadIds: [],
+      files: [],
       isFilePinned: () => false,
       pinFile: () => {},
       unpinFile: () => {},
     }),
 }));
 
-import { FileRow } from './LeftSidebar';
+import LeftSidebar, { FileRow } from './LeftSidebar';
+import useLayoutStore from '../../stores/layoutStore';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -126,6 +129,66 @@ describe('FileRow navigation (GH #70 — Library rows open the JSON editor)', ()
     // Active rows carry the primary highlight classes.
     const button = container.querySelector('button');
     expect(button.className).toContain('text-primary');
+    await act(async () => {
+      root.unmount();
+      container.remove();
+    });
+  });
+});
+
+describe('LeftSidebar Nirvana brand logo navigation', () => {
+  beforeEach(() => {
+    navigate.mockClear();
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [],
+    });
+  });
+
+  it('clicking the expanded Nirvana logo navigates to Desk and resets deskView', async () => {
+    useLayoutStore.setState({ sidebarCollapsed: false, deskView: 'thread' });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/portfolio']}>
+          <LeftSidebar />
+        </MemoryRouter>,
+      );
+    });
+    const logoBtn = container.querySelector('button[aria-label="Nirvana — Go to Desk"]');
+    expect(logoBtn).toBeTruthy();
+    await act(async () => {
+      logoBtn.click();
+    });
+    expect(navigate).toHaveBeenCalledWith('/');
+    expect(useLayoutStore.getState().deskView).toBe('desk');
+    await act(async () => {
+      root.unmount();
+      container.remove();
+    });
+  });
+
+  it('clicking the collapsed N logo navigates to Desk and resets deskView', async () => {
+    useLayoutStore.setState({ sidebarCollapsed: true, deskView: 'thread' });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/watchlists']}>
+          <LeftSidebar />
+        </MemoryRouter>,
+      );
+    });
+    const logoBtn = container.querySelector('button[aria-label="Nirvana — Go to Desk"]');
+    expect(logoBtn).toBeTruthy();
+    await act(async () => {
+      logoBtn.click();
+    });
+    expect(navigate).toHaveBeenCalledWith('/');
+    expect(useLayoutStore.getState().deskView).toBe('desk');
     await act(async () => {
       root.unmount();
       container.remove();

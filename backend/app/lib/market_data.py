@@ -42,6 +42,15 @@ _TTL_EARNINGS = 24 * 60 * 60
 _TTL_INSIDER = 24 * 60 * 60
 
 
+def _ttl(op: str, fallback: int) -> int:
+    try:
+        from app.lib.files.config_files import get_cache_ttl
+
+        return get_cache_ttl(op, fallback)
+    except Exception:
+        return fallback
+
+
 # ---------------------------------------------------------------------------
 # Chain-walk helper
 # ---------------------------------------------------------------------------
@@ -146,6 +155,7 @@ def get_quote(symbol: str) -> dict:
     sym = symbol.upper()
 
     # Cache hit?
+    ttl = _ttl("quote", _TTL_QUOTE)
     cached = market_cache.get_cached_quote(sym)
     if cached is not None:
         fetched_at = market_cache.get_quote_fetched_at(sym) or datetime.now(
@@ -155,7 +165,7 @@ def get_quote(symbol: str) -> dict:
             data=cached,
             symbol=sym,
             source="cache",
-            ttl_seconds=_TTL_QUOTE,
+            ttl_seconds=ttl,
             fetched_at=fetched_at,
         )
 
@@ -170,7 +180,7 @@ def get_quote(symbol: str) -> dict:
         logger.debug("Cache write failed for quote %s", sym, exc_info=True)
 
     return wrap_market_result(
-        data=data, symbol=sym, source=provider_name, ttl_seconds=_TTL_QUOTE
+        data=data, symbol=sym, source=provider_name, ttl_seconds=ttl
     )
 
 
@@ -327,7 +337,18 @@ def get_fred_series(
     Observations are upserted into the DuckDB ``fred_observations`` table so the
     agent can join them with ``daily_prices`` via ``stocks sql``.
     """
+    from app.lib.files.config_files import is_data_source_enabled
+
     sid = series_id.upper()
+    if not is_data_source_enabled("fred"):
+        return wrap_market_result(
+            data=None,
+            symbol=sid,
+            source="unavailable",
+            ttl_seconds=0,
+            error="FRED data source is disabled in financial-data.json.",
+            error_class="ProviderDisabled",
+        )
     if not _fred_api_key():
         return _fred_missing_key(sid)
 
@@ -363,6 +384,17 @@ def get_fred_series(
 
 def search_fred(query: str, limit: int = 10) -> dict:
     """Search FRED series by text; returns id/title/frequency/units/span."""
+    from app.lib.files.config_files import is_data_source_enabled
+
+    if not is_data_source_enabled("fred"):
+        return wrap_market_result(
+            data=None,
+            symbol=query,
+            source="unavailable",
+            ttl_seconds=0,
+            error="FRED data source is disabled in financial-data.json.",
+            error_class="ProviderDisabled",
+        )
     if not _fred_api_key():
         return _fred_missing_key(query)
     try:

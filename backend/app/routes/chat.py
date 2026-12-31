@@ -33,6 +33,7 @@ class SendMessageRequest(BaseModel):
     agent_slug: Optional[str] = None
     skill_slugs: Optional[List[str]] = None
     custom_instruction_slugs: Optional[List[str]] = None
+    mcp_server_slugs: Optional[List[str]] = None
 
 
 class ConversationResponse(BaseModel):
@@ -71,6 +72,7 @@ async def list_conversations(
             "agent_slug": c.agent_slug,
             "skill_slugs": c.skill_slugs or [],
             "custom_instruction_slugs": c.custom_instruction_slugs or [],
+            "mcp_server_slugs": c.mcp_server_slugs,
             "model": c.model,
         }
         for c in conversations
@@ -94,6 +96,7 @@ async def create_conversation(
         "agent_slug": conv.agent_slug,
         "skill_slugs": conv.skill_slugs or [],
         "custom_instruction_slugs": conv.custom_instruction_slugs or [],
+        "mcp_server_slugs": conv.mcp_server_slugs,
         "model": conv.model,
     }
 
@@ -171,6 +174,7 @@ async def send_message(
                 agent_slug=request.agent_slug,
                 skill_slugs=request.skill_slugs,
                 custom_instruction_slugs=request.custom_instruction_slugs,
+                mcp_server_slugs=request.mcp_server_slugs,
             ):
                 yield f"data: {json.dumps(event)}\n\n"
         except Exception as e:

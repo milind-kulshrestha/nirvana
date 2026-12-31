@@ -13,6 +13,12 @@ const useLayoutStore = create((set) => ({
   openAgentDrawer: () => set({ agentDrawerOpen: true }),
   closeAgentDrawer: () => set({ agentDrawerOpen: false }),
 
+  // Active Desk sub-view: 'desk' (Companion Desk overview) | 'thread' (active conversation stream)
+  deskView: 'desk',
+  setDeskView: (view) => set({ deskView: view }),
+  showDesk: () => set({ deskView: 'desk' }),
+  showThread: () => set({ deskView: 'thread' }),
+
   // Seamless drawer → Desk handoff return breadcrumb
   handoffReturnPath: null,
   handoffReturnLabel: null,

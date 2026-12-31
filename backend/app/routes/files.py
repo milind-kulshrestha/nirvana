@@ -27,6 +27,8 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.lib.files import FrontmatterError, SlugError
 from app.lib.files import agents as agents_lib
+from app.lib.files import cleanup as cleanup_lib
+from app.lib.files import config_files as config_lib
 from app.lib.files import instructions as ci_lib
 from app.lib.files import mcp_servers as mcp_lib
 from app.lib.files import research as research_lib
@@ -39,7 +41,15 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-_KINDS = {"agents", "skills", "custom-instructions", "mcp-servers", "research", "views"}
+_LIBRARY_KINDS = {
+    "agents",
+    "skills",
+    "custom-instructions",
+    "mcp-servers",
+    "research",
+    "views",
+}
+_KINDS = _LIBRARY_KINDS | {"config"}
 
 
 # ---------------------------------------------------------------------------
@@ -108,7 +118,13 @@ def _list_for_kind(kind: str) -> list[dict[str, Any]]:
         ]
     if kind == "skills":
         return [
-            {"slug": s.slug, "name": s.name, "description": s.description}
+            {
+                "slug": s.slug,
+                "name": s.name,
+                "description": s.description,
+                "has_references": s.has_references,
+                "has_scripts": s.has_scripts,
+            }
             for s in skills_lib.list_skills()
         ]
     if kind == "custom-instructions":
@@ -122,6 +138,8 @@ def _list_for_kind(kind: str) -> list[dict[str, Any]]:
         return [r.summary() for r in research_lib.list_research()]
     if kind == "views":
         return [v.summary() for v in views_lib.list_views()]
+    if kind == "config":
+        return config_lib.list_config_files()
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
 
 
@@ -142,6 +160,8 @@ def _read_one(kind: str, slug: str) -> dict[str, Any]:
             return research_lib.load_strict(slug).to_dict()
         if kind == "views":
             return views_lib.load_strict(slug).to_dict()
+        if kind == "config":
+            return config_lib.read_config(slug)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail=f"{kind}/{slug} not found")
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
@@ -188,45 +208,44 @@ def _read_raw(kind: str, slug: str) -> str:
         return research_lib.read_text(slug)
     if kind == "views":
         return views_lib.read_text(slug)
+    if kind == "config":
+        return config_lib.read_text(slug)
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
 
 
-def _write_raw(kind: str, slug: str, text: str) -> None:
+def _write_raw(kind: str, slug: str, text: str) -> str:
     """Persist editor text verbatim; loaders validate frontmatter / JSON shape."""
     if kind == "agents":
         agents_lib.save_agent_text(slug, text)
-        return
+        return text
     if kind == "skills":
         skills_lib.save_skill_text(slug, text)
-        return
+        return text
     if kind == "custom-instructions":
         ci_lib.save_instruction_text(slug, text)
-        return
+        return text
     if kind == "mcp-servers":
         mcp_lib.save_server_text(slug, text)
-        return
+        return text
     if kind == "research":
         research_lib.save_research_text(slug, text)
-        return
+        return text
     if kind == "views":
         views_lib.save_view_text(slug, text)
-        return
+        return text
+    if kind == "config":
+        return config_lib.save_config_text(slug, text)
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
 
 
-def _delete(kind: str, slug: str) -> bool:
-    if kind == "agents":
-        return agents_lib.delete_agent(slug)
-    if kind == "skills":
-        return skills_lib.delete_skill(slug)
-    if kind == "custom-instructions":
-        return ci_lib.delete_instruction(slug)
-    if kind == "mcp-servers":
-        return mcp_lib.delete_server(slug)
-    if kind == "research":
-        return research_lib.delete_research(slug)
-    if kind == "views":
-        return views_lib.delete_view(slug)
+def _delete(kind: str, slug: str, db: Session | None = None) -> bool:
+    if kind == "config":
+        raise HTTPException(
+            status_code=400,
+            detail="System config files cannot be deleted; use reset instead.",
+        )
+    if kind in _LIBRARY_KINDS:
+        return cleanup_lib.deep_delete(kind, slug, db=db)  # type: ignore[arg-type]
     raise HTTPException(status_code=404, detail=f"unknown kind {kind!r}")
 
 
@@ -307,6 +326,129 @@ async def get_view_run_status(
     return run.to_dict()
 
 
+@router.post("/config/{slug}/reset")
+async def reset_config_file(
+    slug: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Reset one system config file back to defaults (preserves API keys)."""
+    try:
+        text = config_lib.reset_config(slug)
+    except SlugError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return {"kind": "config", "slug": slug, "text": text}
+
+
+@router.get("/skills/{slug}/tree")
+async def list_skill_files(
+    slug: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List SKILL.md and all auxiliary files inside a skill directory."""
+    try:
+        return skills_lib.list_skill_tree(slug)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"skills/{slug} not found")
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/skills/{slug}/files/{subpath:path}")
+async def read_skill_subfile(
+    slug: str,
+    subpath: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        text = skills_lib.read_subfile(slug, subpath)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404, detail=f"skills/{slug}/{subpath} not found"
+        )
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"kind": "skills", "slug": slug, "subpath": subpath, "text": text}
+
+
+@router.put("/skills/{slug}/files/{subpath:path}")
+async def update_skill_subfile(
+    slug: str,
+    subpath: str,
+    payload: RawWriteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        skills_lib.write_subfile(slug, subpath, payload.text)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"skills/{slug} not found")
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except FrontmatterError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"kind": "skills", "slug": slug, "subpath": subpath, "text": payload.text}
+
+
+@router.post("/skills/{slug}/files/{subpath:path}", status_code=201)
+async def create_skill_subfile(
+    slug: str,
+    subpath: str,
+    payload: RawWriteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        skills_lib.write_subfile(slug, subpath, payload.text)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"skills/{slug} not found")
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except FrontmatterError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"kind": "skills", "slug": slug, "subpath": subpath, "text": payload.text}
+
+
+@router.delete("/skills/{slug}/files/{subpath:path}", status_code=204)
+async def delete_skill_subfile(
+    slug: str,
+    subpath: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        removed = skills_lib.delete_subfile(slug, subpath)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail=f"skills/{slug} not found")
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not removed:
+        raise HTTPException(
+            status_code=404, detail=f"skills/{slug}/{subpath} not found"
+        )
+    return None
+
+
+@router.get("/{kind}/{slug}/impact")
+async def get_delete_impact(
+    kind: str,
+    slug: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Preview everything that will be removed or cleaned up if kind/slug is deleted."""
+    if kind not in _LIBRARY_KINDS:
+        raise HTTPException(status_code=404, detail=f"unknown library kind {kind!r}")
+    if not _exists(kind, slug):
+        raise HTTPException(status_code=404, detail=f"{kind}/{slug} not found")
+    try:
+        return cleanup_lib.inspect_delete_impact(kind, slug, db=db)  # type: ignore[arg-type]
+    except SlugError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.get("/{kind}")
 async def list_files(
     kind: str,
@@ -360,12 +502,12 @@ async def update_file_raw(
     """Save editor text verbatim after frontmatter / JSON validation."""
     _check_kind(kind)
     try:
-        _write_raw(kind, slug, payload.text)
+        saved_text = _write_raw(kind, slug, payload.text)
     except SlugError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except FrontmatterError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    return {"kind": kind, "slug": slug, "text": payload.text}
+    return {"kind": kind, "slug": slug, "text": saved_text}
 
 
 @router.post("/{kind}/{slug}/raw", status_code=201)
@@ -378,15 +520,19 @@ async def create_file_raw(
 ):
     """Create from raw text; powers New / Duplicate / Rename in the sidebar."""
     _check_kind(kind)
+    if kind == "config":
+        raise HTTPException(
+            status_code=400, detail="System config files cannot be created dynamically"
+        )
     if _exists(kind, slug):
         raise HTTPException(status_code=409, detail=f"{kind}/{slug} already exists")
     try:
-        _write_raw(kind, slug, payload.text)
+        saved_text = _write_raw(kind, slug, payload.text)
     except SlugError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except FrontmatterError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    return {"kind": kind, "slug": slug, "text": payload.text}
+    return {"kind": kind, "slug": slug, "text": saved_text}
 
 
 @router.post("/{kind}/{slug}", status_code=201)
@@ -424,7 +570,7 @@ async def delete_file(
 ):
     _check_kind(kind)
     try:
-        removed = _delete(kind, slug)
+        removed = _delete(kind, slug, db=db)
     except SlugError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not removed:

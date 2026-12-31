@@ -5,6 +5,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
 import GlobalTopNav from './GlobalTopNav';
+import useLayoutStore from '../../stores/layoutStore';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -52,5 +53,18 @@ describe('GlobalTopNav (4-pillar consolidation)', () => {
     const onPortfolio = await mount('/portfolio');
     expect(onPortfolio.container.textContent).toContain('Ask AI');
     await onPortfolio.unmount();
+  });
+
+  it('switches deskView back to desk when clicking Desk from an active thread', async () => {
+    useLayoutStore.setState({ deskView: 'thread' });
+    const { container, unmount } = await mount('/');
+    const deskLink = [...container.querySelectorAll('a')].find((a) =>
+      a.textContent.includes('Desk'),
+    );
+    await act(async () => {
+      deskLink.click();
+    });
+    expect(useLayoutStore.getState().deskView).toBe('desk');
+    await unmount();
   });
 });

@@ -8,11 +8,13 @@ const KINDS = [
   'mcp-servers',
   'research',
   'views',
+  'config',
 ];
 
 const EMPTY_EDITOR = {
   kind: null,
   slug: null,
+  subpath: null,
   loaded: '', // last text known to be on disk
   draft: '', // current editor buffer
   loading: false,
@@ -68,6 +70,8 @@ const useFilesStore = create((set, get) => ({
   'mcp-servers': [],
   research: [],
   views: [],
+  config: [],
+  skillTrees: {},
   loading: {},
   errors: {},
 
@@ -79,17 +83,29 @@ const useFilesStore = create((set, get) => ({
     return e.draft !== e.loaded;
   },
 
-  openFile: async (kind, slug) => {
+  openFile: async (kind, slug, subpath = null) => {
     if (!KINDS.includes(kind)) return;
+    const normSub = subpath || null;
     // Idempotent re-entry: if we already have this exact file open, don't
     // refetch — that would silently drop the user's dirty buffer when a
     // route re-mounts (e.g. after a cancelled nav).
     const current = get().editor;
-    if (current.kind === kind && current.slug === slug && !current.error) return;
+    if (
+      current.kind === kind &&
+      current.slug === slug &&
+      (current.subpath || null) === normSub &&
+      !current.error
+    ) {
+      return;
+    }
 
-    set({ editor: { ...EMPTY_EDITOR, kind, slug, loading: true } });
+    set({ editor: { ...EMPTY_EDITOR, kind, slug, subpath: normSub, loading: true } });
     try {
-      const res = await fetch(`${API_BASE}/api/files/${kind}/${slug}/raw`, {
+      const url =
+        kind === 'skills' && normSub
+          ? `${API_BASE}/api/files/skills/${slug}/files/${normSub}`
+          : `${API_BASE}/api/files/${kind}/${slug}/raw`;
+      const res = await fetch(url, {
         credentials: 'include',
       });
       if (!res.ok) {
@@ -99,7 +115,14 @@ const useFilesStore = create((set, get) => ({
       const data = await res.json();
       const text = data.text ?? '';
       set({
-        editor: { ...EMPTY_EDITOR, kind, slug, loaded: text, draft: text },
+        editor: {
+          ...EMPTY_EDITOR,
+          kind,
+          slug,
+          subpath: normSub,
+          loaded: text,
+          draft: text,
+        },
       });
     } catch (err) {
       set((s) => ({ editor: { ...s.editor, loading: false, error: err.message } }));
@@ -111,11 +134,15 @@ const useFilesStore = create((set, get) => ({
   },
 
   saveFile: async () => {
-    const { kind, slug, draft } = get().editor;
+    const { kind, slug, subpath, draft } = get().editor;
     if (!kind || !slug) return false;
     set((s) => ({ editor: { ...s.editor, saving: true, error: null } }));
     try {
-      const res = await fetch(`${API_BASE}/api/files/${kind}/${slug}/raw`, {
+      const url =
+        kind === 'skills' && subpath
+          ? `${API_BASE}/api/files/skills/${slug}/files/${subpath}`
+          : `${API_BASE}/api/files/${kind}/${slug}/raw`;
+      const res = await fetch(url, {
         method: 'PUT',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -127,7 +154,9 @@ const useFilesStore = create((set, get) => ({
       }
       const data = await res.json();
       const saved = data.text ?? draft;
-      set((s) => ({ editor: { ...s.editor, loaded: saved, saving: false } }));
+      set((s) => ({
+        editor: { ...s.editor, loaded: saved, draft: saved, saving: false },
+      }));
       // Metadata (name/description) may have changed — refresh the sidebar list.
       get().loadKind(kind);
       return true;
@@ -135,6 +164,96 @@ const useFilesStore = create((set, get) => ({
       set((s) => ({ editor: { ...s.editor, saving: false, error: err.message } }));
       return false;
     }
+  },
+
+  resetConfigFile: async (slug) => {
+    set((s) => ({ editor: { ...s.editor, saving: true, error: null } }));
+    try {
+      const res = await fetch(`${API_BASE}/api/files/config/${slug}/reset`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        const detail = await res.json().catch(() => ({}));
+        throw new Error(detail.detail || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      const text = data.text ?? '';
+      set((s) => ({
+        editor: { ...s.editor, loaded: text, draft: text, saving: false, error: null },
+      }));
+      get().loadKind('config');
+      return true;
+    } catch (err) {
+      set((s) => ({ editor: { ...s.editor, saving: false, error: err.message } }));
+      return false;
+    }
+  },
+
+  // --- Skill directory tree & auxiliary subfiles ---------------------------
+
+  loadSkillTree: async (slug) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/files/skills/${slug}/tree`, {
+        credentials: 'include',
+      });
+      if (!res.ok) return [];
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : [];
+      set((s) => ({ skillTrees: { ...s.skillTrees, [slug]: list } }));
+      return list;
+    } catch {
+      return [];
+    }
+  },
+
+  createSkillSubfile: async (slug, subpath, text = '') => {
+    const res = await fetch(
+      `${API_BASE}/api/files/skills/${slug}/files/${subpath}`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      },
+    );
+    if (!res.ok) {
+      const detail = await res.json().catch(() => ({}));
+      throw new Error(detail.detail || `HTTP ${res.status}`);
+    }
+    await get().loadSkillTree(slug);
+    await get().loadKind('skills');
+  },
+
+  deleteSkillSubfile: async (slug, subpath) => {
+    const res = await fetch(
+      `${API_BASE}/api/files/skills/${slug}/files/${subpath}`,
+      {
+        method: 'DELETE',
+        credentials: 'include',
+      },
+    );
+    if (!res.ok && res.status !== 204) {
+      const detail = await res.json().catch(() => ({}));
+      throw new Error(detail.detail || `HTTP ${res.status}`);
+    }
+    const e = get().editor;
+    if (e.kind === 'skills' && e.slug === slug && e.subpath === subpath) {
+      set({ editor: { ...EMPTY_EDITOR } });
+    }
+    await get().loadSkillTree(slug);
+    await get().loadKind('skills');
+  },
+
+  fetchDeleteImpact: async (kind, slug) => {
+    const res = await fetch(`${API_BASE}/api/files/${kind}/${slug}/impact`, {
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const detail = await res.json().catch(() => ({}));
+      throw new Error(detail.detail || `HTTP ${res.status}`);
+    }
+    return res.json();
   },
 
   closeEditor: () => {

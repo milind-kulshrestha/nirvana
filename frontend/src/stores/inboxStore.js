@@ -4,7 +4,6 @@ import { API_BASE } from '../config';
 const useInboxStore = create((set, get) => ({
   pulse: null,
   snoozedItems: [],
-  evaluatingOutcomes: false,
   loading: false,
   error: null,
 
@@ -118,30 +117,6 @@ const useInboxStore = create((set, get) => ({
       });
     } catch {
       // ignore
-    }
-  },
-
-  evaluateOutcomes: async (lookbackDays = 7) => {
-    set({ evaluatingOutcomes: true });
-    try {
-      const res = await fetch(
-        `${API_BASE}/api/briefing/outcomes/evaluate?lookback_days=${lookbackDays}`,
-        { method: 'POST', credentials: 'include' }
-      );
-      if (!res.ok) throw new Error(`Outcome evaluation failed (${res.status})`);
-      const data = await res.json();
-      const prev = get().pulse;
-      if (prev && data.outcomes) {
-        set({ pulse: { ...prev, outcomes: data.outcomes } });
-      }
-      if (data.stats?.evaluated > 0) {
-        await get().fetchPulse();
-      }
-      set({ evaluatingOutcomes: false });
-      return data;
-    } catch (err) {
-      set({ evaluatingOutcomes: false });
-      return { error: err?.message || 'Unable to evaluate outcomes' };
     }
   },
 }));

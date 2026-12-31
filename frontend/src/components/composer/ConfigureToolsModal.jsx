@@ -67,7 +67,13 @@ function SectionHeader({ icon, label, count, tag }) {
   );
 }
 
-function ConfigureToolsForm({ onOpenChange, skills, instructions, onApply }) {
+function ConfigureToolsForm({
+  onOpenChange,
+  skills,
+  instructions,
+  mcpServers: selectedMcpServers,
+  onApply,
+}) {
   const skillCatalog = useFilesStore((s) => s.skills);
   const instructionCatalog = useFilesStore((s) => s['custom-instructions']);
   const mcpServers = useFilesStore((s) => s['mcp-servers']);
@@ -76,6 +82,12 @@ function ConfigureToolsForm({ onOpenChange, skills, instructions, onApply }) {
   // Drafts snapshot the incoming selection on open; Cancel reverts, Apply commits.
   const [draftSkills, setDraftSkills] = useState(skills);
   const [draftInstructions, setDraftInstructions] = useState(instructions);
+  const [draftMcp, setDraftMcp] = useState(() =>
+    Array.isArray(selectedMcpServers)
+      ? selectedMcpServers
+      : mcpServers.filter((m) => m.enabled !== false).map((m) => m.slug),
+  );
+  const [mcpTouched, setMcpTouched] = useState(Array.isArray(selectedMcpServers));
 
   useEffect(() => {
     // Refresh from disk in case files changed since the sidebar last loaded.
@@ -93,11 +105,14 @@ function ConfigureToolsForm({ onOpenChange, skills, instructions, onApply }) {
   };
 
   const apply = () => {
-    onApply(draftSkills, draftInstructions);
+    onApply(draftSkills, draftInstructions, mcpTouched ? draftMcp : undefined);
     onOpenChange(false);
   };
 
-  const totalSelected = draftSkills.length + draftInstructions.length;
+  const totalSelected =
+    draftSkills.length +
+    draftInstructions.length +
+    (mcpTouched ? draftMcp.length : 0);
 
   const sortedSkills = useMemo(
     () => [...skillCatalog].sort((a, b) => a.name.localeCompare(b.name)),
@@ -171,25 +186,46 @@ function ConfigureToolsForm({ onOpenChange, skills, instructions, onApply }) {
             </div>
           </section>
 
-          {/* MCP servers — Phase 3 deferred */}
+          {/* MCP servers */}
           <section>
             <SectionHeader
               icon={<Server className="h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.75} />}
               label="MCP servers"
               count={mcpServers.length}
-              tag="Coming soon"
+              tag={mcpTouched ? 'Scoped to thread' : 'All enabled'}
             />
+            {mcpServers.length === 0 && (
+              <p className="px-3 py-2 text-xs italic text-muted-foreground/60">
+                No MCP servers configured yet.
+              </p>
+            )}
             <div className="space-y-0.5">
-              {mcpServers.map((m) => (
-                <ToggleRow
-                  key={m.slug || m.name}
-                  checked={false}
-                  onToggle={() => {}}
-                  name={m.name || m.slug}
-                  description={m.description}
-                  disabled
-                />
-              ))}
+              {mcpServers.map((m) => {
+                const isDisabled = m.enabled === false;
+                const checked = !isDisabled && (mcpTouched ? draftMcp.includes(m.slug) : true);
+                return (
+                  <ToggleRow
+                    key={m.slug || m.name}
+                    checked={checked}
+                    onToggle={() => {
+                      const base = mcpTouched
+                        ? draftMcp
+                        : mcpServers
+                            .filter((s) => s.enabled !== false)
+                            .map((s) => s.slug);
+                      setMcpTouched(true);
+                      toggle(base, setDraftMcp, m.slug);
+                    }}
+                    name={m.name || m.slug}
+                    description={
+                      isDisabled
+                        ? `${m.description || ''} (disabled in config)`.trim()
+                        : m.description
+                    }
+                    disabled={isDisabled}
+                  />
+                );
+              })}
             </div>
           </section>
         </div>
@@ -216,6 +252,7 @@ export default function ConfigureToolsModal({
   onOpenChange,
   skills,
   instructions,
+  mcpServers = null,
   onApply,
 }) {
   return (
@@ -225,6 +262,7 @@ export default function ConfigureToolsModal({
           onOpenChange={onOpenChange}
           skills={skills}
           instructions={instructions}
+          mcpServers={mcpServers}
           onApply={onApply}
         />
       )}

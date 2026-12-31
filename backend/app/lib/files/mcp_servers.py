@@ -67,6 +67,7 @@ class MCPServer:
     # http
     url: str | None = None
     headers: dict[str, str] = field(default_factory=dict)
+    oauth: dict[str, Any] | None = None
     timeout_seconds: float | None = None
     path: Path | None = None
     raw: dict[str, Any] = field(default_factory=dict)
@@ -85,6 +86,8 @@ class MCPServer:
         elif self.transport == "http":
             d["url"] = self.url
             d["headers"] = dict(self.headers)
+            if self.oauth:
+                d["oauth"] = dict(self.oauth)
         else:
             d["command"] = self.command
             d["args"] = list(self.args)
@@ -139,6 +142,27 @@ def _validate_payload(slug: str, data: Any) -> dict[str, Any]:
             isinstance(k, str) and isinstance(v, str) for k, v in headers.items()
         ):
             raise FrontmatterError(f"mcp '{slug}' (http) 'headers' must be str->str")
+        oauth = data.get("oauth")
+        if oauth is not None:
+            if not isinstance(oauth, dict):
+                raise FrontmatterError(f"mcp '{slug}' (http) 'oauth' must be an object")
+            for str_key in ("client_id", "client_secret", "authorization_server"):
+                val = oauth.get(str_key)
+                if val is not None and not isinstance(val, str):
+                    raise FrontmatterError(
+                        f"mcp '{slug}' (http) 'oauth.{str_key}' must be a string"
+                    )
+            scopes = oauth.get("scopes")
+            if scopes is not None and not (
+                isinstance(scopes, str)
+                or (
+                    isinstance(scopes, list)
+                    and all(isinstance(s, str) for s in scopes)
+                )
+            ):
+                raise FrontmatterError(
+                    f"mcp '{slug}' (http) 'oauth.scopes' must be a string or list of strings"
+                )
     else:
         command = data.get("command")
         if not isinstance(command, str) or not command:
@@ -175,6 +199,7 @@ def _build(slug: str, path: Path, data: dict[str, Any]) -> MCPServer:
         env=dict(data.get("env", {}) or {}),
         url=str(data["url"]).strip() if transport == "http" and data.get("url") else None,
         headers=dict(data.get("headers", {}) or {}) if transport == "http" else {},
+        oauth=dict(data["oauth"]) if transport == "http" and isinstance(data.get("oauth"), dict) else None,
         timeout_seconds=float(data["timeout_seconds"]) if data.get("timeout_seconds") is not None else None,
         path=path,
         raw=dict(data),

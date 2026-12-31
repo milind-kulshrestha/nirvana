@@ -5,7 +5,16 @@ import useChatStore from '../../stores/chatStore';
 import useFilesStore from '../../stores/filesStore';
 import usePinsStore from '../../stores/pinsStore';
 import SlugDialog from '../workspace/SlugDialog';
-import ConfirmDialog from '../workspace/ConfirmDialog';
+import DeleteImpactDialog from '../workspace/DeleteImpactDialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../ui/dialog';
+import { Button } from '../ui/button';
 import {
   Plus,
   Search as SearchIcon,
@@ -29,12 +38,14 @@ import {
 } from './sidebarUtils';
 import {
   FILE_FOLDERS,
+  CONFIG_FOLDER,
   FOLDER_ICON_BY_KIND,
 } from './sidebar/sidebarConstants';
 import {
   PinMenu,
   FileRow,
   FileFolder,
+  ConfigFolder,
 } from './sidebar/SidebarFilesTree';
 import ThreadRow from './sidebar/SidebarThreadRow';
 import UserPopover from './sidebar/SidebarUserPopover';
@@ -98,6 +109,7 @@ export default function LeftSidebar() {
   const sidebarCollapsed = useLayoutStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useLayoutStore((s) => s.toggleSidebar);
   const openCommandPalette = useLayoutStore((s) => s.openCommandPalette);
+  const showDesk = useLayoutStore((s) => s.showDesk);
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -119,16 +131,20 @@ export default function LeftSidebar() {
   const [historyCollapsed, setHistoryCollapsed] = useState(true);
 
   const loadAllFiles = useFilesStore((s) => s.loadAll);
+  const loadKind = useFilesStore((s) => s.loadKind);
   const createFile = useFilesStore((s) => s.createFile);
   const renameFile = useFilesStore((s) => s.renameFile);
   const duplicateFile = useFilesStore((s) => s.duplicateFile);
   const deleteFile = useFilesStore((s) => s.deleteFile);
+  const createSkillSubfile = useFilesStore((s) => s.createSkillSubfile);
+  const deleteSkillSubfile = useFilesStore((s) => s.deleteSkillSubfile);
   const filesAgents = useFilesStore((s) => s.agents);
   const filesSkills = useFilesStore((s) => s.skills);
   const filesInstructions = useFilesStore((s) => s['custom-instructions']);
   const filesMcpServers = useFilesStore((s) => s['mcp-servers']);
   const filesResearch = useFilesStore((s) => s.research);
   const filesViews = useFilesStore((s) => s.views);
+  const filesConfig = useFilesStore((s) => s.config);
   const allFiles = useMemo(
     () => ({
       agents: filesAgents,
@@ -137,8 +153,9 @@ export default function LeftSidebar() {
       'mcp-servers': filesMcpServers,
       research: filesResearch,
       views: filesViews,
+      config: filesConfig,
     }),
-    [filesAgents, filesSkills, filesInstructions, filesMcpServers, filesResearch, filesViews],
+    [filesAgents, filesSkills, filesInstructions, filesMcpServers, filesResearch, filesViews, filesConfig],
   );
 
   const pinnedThreadIds = usePinsStore((s) => s.threadIds);
@@ -150,7 +167,16 @@ export default function LeftSidebar() {
     skills: false,
     'custom-instructions': false,
     'mcp-servers': false,
+    research: false,
+    views: false,
+    config: false,
   });
+
+  // Subfile creation dialog for skills (references/, scripts/, templates/).
+  const [subfileDialog, setSubfileDialog] = useState(null);
+  const [subfileFolder, setSubfileFolder] = useState('references');
+  const [subfileName, setSubfileName] = useState('');
+  const [subfileError, setSubfileError] = useState(null);
 
   // CRUD dialog state — null when closed; `{ mode, kind, slug? }` when open.
   // mode ∈ 'new' | 'rename' | 'duplicate' | 'delete'.
@@ -169,6 +195,41 @@ export default function LeftSidebar() {
   const handleRename = (kind, slug) => setFileDialog({ mode: 'rename', kind, slug });
   const handleDuplicate = (kind, slug) => setFileDialog({ mode: 'duplicate', kind, slug });
   const handleDelete = (kind, slug) => setFileDialog({ mode: 'delete', kind, slug });
+  const handleNewSubfile = (slug) => {
+    setSubfileFolder('references');
+    setSubfileName('');
+    setSubfileError(null);
+    setSubfileDialog({ slug });
+  };
+  const handleDeleteSubfile = async (slug, subpath) => {
+    if (!window.confirm(`Delete skills/${slug}/${subpath}?`)) return;
+    await deleteSkillSubfile(slug, subpath);
+    if (location.pathname === `/files/skills/${slug}/file/${subpath}`) {
+      navigate(`/files/skills/${slug}`, { replace: true });
+    }
+  };
+  const handleSubfileSubmit = async (e) => {
+    e.preventDefault();
+    if (!subfileDialog) return;
+    const clean = subfileName.trim().replace(/^\/+/, '');
+    if (!clean) {
+      setSubfileError('Enter a filename (e.g. notes.md or calc.py).');
+      return;
+    }
+    const subpath = `${subfileFolder}/${clean}`;
+    try {
+      const starter =
+        subfileFolder === 'scripts'
+          ? `# Helper script for ${subfileDialog.slug}\n`
+          : `# ${clean}\n`;
+      await createSkillSubfile(subfileDialog.slug, subpath, starter);
+      const targetSlug = subfileDialog.slug;
+      setSubfileDialog(null);
+      navigate(`/files/skills/${targetSlug}/file/${subpath}`);
+    } catch (err) {
+      setSubfileError(err.message || 'Failed to create file');
+    }
+  };
 
   const dialogTitle = (() => {
     if (!fileDialog) return '';
@@ -204,8 +265,37 @@ export default function LeftSidebar() {
     if (!fileDialog) return;
     const { kind, slug } = fileDialog;
     await deleteFile(kind, slug);
-    // Leave the editor if it was showing the deleted file.
-    if (location.pathname === `/files/${kind}/${slug}`) {
+    usePinsStore.getState().unpinFile(kind, slug);
+    // Prune client-side chat composition state so deleted items don't linger.
+    const chat = useChatStore.getState();
+    if (kind === 'agents' && chat.selectedAgent === slug) {
+      chat.setSelectedAgent(null);
+    } else if (kind === 'skills' && chat.selectedSkills.includes(slug)) {
+      chat.setSelectedSkills(chat.selectedSkills.filter((s) => s !== slug));
+    } else if (
+      kind === 'custom-instructions' &&
+      chat.selectedInstructions.includes(slug)
+    ) {
+      chat.setSelectedInstructions(
+        chat.selectedInstructions.filter((s) => s !== slug),
+      );
+    } else if (
+      kind === 'mcp-servers' &&
+      Array.isArray(chat.selectedMcpServers) &&
+      chat.selectedMcpServers.includes(slug)
+    ) {
+      chat.setSelectedMcpServers(
+        chat.selectedMcpServers.filter((s) => s !== slug),
+      );
+    }
+    // Refresh sibling kinds whose frontmatter/workflows may have been stripped.
+    if (kind !== 'agents') loadKind('agents');
+    if (kind !== 'views') loadKind('views');
+    // Leave the editor if it was showing the deleted file (or a subfile of it).
+    if (
+      location.pathname === `/files/${kind}/${slug}` ||
+      location.pathname.startsWith(`/files/${kind}/${slug}/`)
+    ) {
       navigate('/', { replace: true });
     }
   };
@@ -216,6 +306,11 @@ export default function LeftSidebar() {
   }, [loadConversations, loadAllFiles]);
 
   useEffect(() => () => clearTimeout(hoverTimeoutRef.current), []);
+
+  const goToDesk = () => {
+    showDesk();
+    navigate('/');
+  };
 
   const newChat = () => {
     clearMessages();
@@ -322,17 +417,29 @@ export default function LeftSidebar() {
       {/* Header: logo + collapse */}
       <div className={`flex items-center h-12 border-b border-border/80 shrink-0 ${sidebarCollapsed ? 'justify-center px-2' : 'px-4'}`}>
         {!sidebarCollapsed && (
-          <div className="flex-1 flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={goToDesk}
+            title="Go to Desk"
+            aria-label="Nirvana — Go to Desk"
+            className="flex-1 flex items-center gap-2 min-w-0 text-left rounded-md -ml-1.5 px-1.5 py-1 hover:bg-accent/60 transition-colors duration-fast cursor-pointer"
+          >
             <span className="h-2 w-2 rounded-full bg-primary shadow-[0_0_8px_hsl(var(--primary)/0.8)] shrink-0" />
             <span className="text-[15px] font-bold tracking-[-0.02em] text-foreground truncate">
               Nirvana
             </span>
-          </div>
+          </button>
         )}
         {sidebarCollapsed && (
-          <span className="h-7 w-7 rounded-lg bg-primary/15 text-primary ring-1 ring-inset ring-primary/30 flex items-center justify-center font-mono text-sm font-bold">
+          <button
+            type="button"
+            onClick={goToDesk}
+            title="Go to Desk"
+            aria-label="Nirvana — Go to Desk"
+            className="h-7 w-7 rounded-lg bg-primary/15 text-primary ring-1 ring-inset ring-primary/30 hover:bg-primary/25 flex items-center justify-center font-mono text-sm font-bold transition-colors duration-fast cursor-pointer"
+          >
             N
-          </span>
+          </button>
         )}
         {!sidebarCollapsed && (
           <button
@@ -347,10 +454,10 @@ export default function LeftSidebar() {
 
       {/* Scrollable nav */}
       <nav className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
-        {/* New chat / Search */}
+        {/* New thread / Search */}
         <NavRow
           icon={Plus}
-          label="New chat"
+          label="New thread"
           onClick={newChat}
           collapsed={sidebarCollapsed}
         />
@@ -510,7 +617,7 @@ export default function LeftSidebar() {
             kind={f.kind}
             label={f.label}
             icon={f.icon}
-            expanded={foldersExpanded[f.kind]}
+            expanded={Boolean(foldersExpanded[f.kind])}
             onToggle={() =>
               setFoldersExpanded((s) => ({ ...s, [f.kind]: !s[f.kind] }))
             }
@@ -519,8 +626,22 @@ export default function LeftSidebar() {
             onRename={handleRename}
             onDuplicate={handleDuplicate}
             onDelete={handleDelete}
+            onNewSubfile={f.kind === 'skills' ? handleNewSubfile : undefined}
+            onDeleteSubfile={f.kind === 'skills' ? handleDeleteSubfile : undefined}
           />
         ))}
+
+        {/* System configuration files (~/.nirvana/config/*) */}
+        {!sidebarCollapsed && <SectionHeader label="System" />}
+        <ConfigFolder
+          icon={CONFIG_FOLDER.icon}
+          label={CONFIG_FOLDER.label}
+          expanded={Boolean(foldersExpanded.config)}
+          onToggle={() =>
+            setFoldersExpanded((s) => ({ ...s, config: !s.config }))
+          }
+          collapsed={sidebarCollapsed}
+        />
       </nav>
 
       {/* Bottom: user popover + collapse-when-collapsed */}
@@ -557,14 +678,70 @@ export default function LeftSidebar() {
         onSubmit={onSlugSubmit}
         onClose={closeDialog}
       />
-      <ConfirmDialog
+      <DeleteImpactDialog
         open={fileDialog?.mode === 'delete'}
-        title={dialogTitle}
-        description="This permanently removes the file from disk. Pinned references will drop silently; any thread bound to this slug will simply lose access to it."
-        confirmLabel="Delete"
+        kind={fileDialog?.kind}
+        slug={fileDialog?.slug}
         onConfirm={onDeleteConfirm}
         onClose={closeDialog}
       />
+
+      <Dialog
+        open={Boolean(subfileDialog)}
+        onOpenChange={(o) => !o && setSubfileDialog(null)}
+      >
+        <DialogContent className="max-w-sm">
+          <form onSubmit={handleSubfileSubmit} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>Add file to skills/{subfileDialog?.slug}</DialogTitle>
+              <DialogDescription>
+                Create a file under references/, scripts/, or templates/.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <div className="flex gap-1.5">
+                {['references', 'scripts', 'templates'].map((dir) => (
+                  <button
+                    key={dir}
+                    type="button"
+                    onClick={() => setSubfileFolder(dir)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-mono border transition-colors ${
+                      subfileFolder === dir
+                        ? 'bg-primary/15 border-primary text-primary font-medium'
+                        : 'border-border text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {dir}/
+                  </button>
+                ))}
+              </div>
+              <input
+                value={subfileName}
+                onChange={(e) => {
+                  setSubfileName(e.target.value);
+                  setSubfileError(null);
+                }}
+                placeholder={subfileFolder === 'scripts' ? 'helper.py' : 'guide.md'}
+                autoFocus
+                className="w-full px-3 py-1.5 rounded-md border border-border bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/30"
+              />
+              {subfileError && (
+                <p className="text-xs text-destructive">{subfileError}</p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setSubfileDialog(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">Create file</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </aside>
   );
 }

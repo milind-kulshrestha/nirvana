@@ -594,19 +594,10 @@ scheduler.add_job(
     replace_existing=True,
 )
 
-# Job 4c: Fridays 6:30 PM ET — score mature briefing signals against realized prices.
-scheduler.add_job(
-    evaluate_signal_outcomes_job,
-    CronTrigger(
-        day_of_week="fri",
-        hour=18,
-        minute=30,
-        timezone=ET,
-    ),
-    id="evaluate_signal_outcomes",
-    name="Evaluate briefing signal outcomes",
-    replace_existing=True,
-)
+# Job 4c (parked): Weekly signal outcome review is paused while the Desk Signal
+# Outcomes UI is parked pending Milestone K4 in
+# docs/plans/2026-12-26-knowledgebase-and-autoresearch-design.md.
+# Re-enable / extend for 30/90-day theme & basket scoring once KB Lint lands.
 
 # Job 4d: hourly 24/7 — keep RSS feeds + holdings symbol links fresh for Market Radar.
 scheduler.add_job(

@@ -101,6 +101,8 @@ export default function AgentDrawer() {
   const toggle = useLayoutStore((s) => s.toggleAgentDrawer);
   const close = useLayoutStore((s) => s.closeAgentDrawer);
   const setHandoffReturn = useLayoutStore((s) => s.setHandoffReturn);
+  const showDesk = useLayoutStore((s) => s.showDesk);
+  const showThread = useLayoutStore((s) => s.showThread);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -118,9 +120,14 @@ export default function AgentDrawer() {
 
   const handleHandoffToDesk = useCallback(() => {
     setHandoffReturn(location.pathname + location.search, pageMeta.label);
+    if (messages.length > 0 || isStreaming) {
+      showThread();
+    } else {
+      showDesk();
+    }
     close();
     navigate('/');
-  }, [setHandoffReturn, location.pathname, location.search, pageMeta.label, close, navigate]);
+  }, [setHandoffReturn, location.pathname, location.search, pageMeta.label, messages.length, isStreaming, showThread, showDesk, close, navigate]);
 
   useKeyboardShortcuts({
     'mod+j': () => {

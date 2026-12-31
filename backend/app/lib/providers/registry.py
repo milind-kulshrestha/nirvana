@@ -77,8 +77,11 @@ class ProviderRegistry:
     def chain(self, op: str) -> list[Any]:
         """Return the ordered list of provider instances for an op.
 
-        Skips provider names that are not registered (logged at warning).
+        Skips provider names that are not registered (logged at warning) or
+        explicitly disabled in ``financial-data.json``.
         """
+        from app.lib.files.config_files import is_data_source_enabled
+
         out: list[Any] = []
         for name in self.chain_names(op):
             provider = self._providers.get(name)
@@ -89,11 +92,21 @@ class ProviderRegistry:
                     op,
                 )
                 continue
+            if not is_data_source_enabled(name):
+                logger.info(
+                    "Provider %r is disabled in financial-data.json; skipping for op %r.",
+                    name,
+                    op,
+                )
+                continue
             out.append(provider)
         return out
 
     def list_ops(self) -> tuple[str, ...]:
         return OPS
+
+    def registered_provider_names(self) -> list[str]:
+        return list(self._providers.keys())
 
 
 # ---------------------------------------------------------------------------
