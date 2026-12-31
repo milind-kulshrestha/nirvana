@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { API_BASE } from '../config';
+import useLayoutStore from './layoutStore';
 import {
   applySubagentStep,
   consumeSseStream,
@@ -23,13 +24,40 @@ export const emitStateChanged = (detail) => {
   }
 };
 
+const DEFAULT_MODEL_ID = 'openrouter/anthropic/claude-sonnet-4.6';
+
+// Active SSE AbortController and conversation-selection sequence counter
+// (kept outside Zustand state so non-serializable handles don't leak into snapshots).
+let activeAbortController = null;
+let selectConversationSeq = 0;
+
+function abortActiveStream() {
+  if (activeAbortController) {
+    try {
+      activeAbortController.abort();
+    } catch {
+      // ignore
+    }
+    activeAbortController = null;
+  }
+}
+
+const defaultComposerComposition = () => ({
+  selectedModel: safeStorage.getItem('nirvana_selected_model') || DEFAULT_MODEL_ID,
+  selectedAgent: safeStorage.getItem('nirvana_selected_agent') || null,
+  selectedSkills: readJSONArray('nirvana_selected_skills'),
+  selectedInstructions: readJSONArray('nirvana_selected_instructions'),
+  selectedMcpServers: null, // null = all enabled MCP servers; array = explicit per-thread scope
+});
+
 const useChatStore = create((set, get) => ({
   // State
   conversations: [],
   currentConversationId: null,
   messages: [],
+  loadingMessages: false,
   // Derived from `activeStream` — kept in sync so existing consumers
-  // (ComposeBar, CanvasStream, ChatMessageList, MessageBlock, MutationResult)
+  // (ComposeBar, CanvasStream, MessageBlock, MutationResult)
   // read one boolean. True while any conversation operation owns a stream.
   isStreaming: false,
   lastEventAt: null, // ms of the last stream event; drives the "still working" heartbeat
@@ -50,10 +78,7 @@ const useChatStore = create((set, get) => ({
   pendingActions: [],
   tokenUsage: null,
   error: null,
-  selectedModel: safeStorage.getItem('nirvana_selected_model') || 'anthropic/claude-sonnet-4-6',
-  selectedAgent: safeStorage.getItem('nirvana_selected_agent') || null,
-  selectedSkills: readJSONArray('nirvana_selected_skills'),
-  selectedInstructions: readJSONArray('nirvana_selected_instructions'),
+  ...defaultComposerComposition(),
   composerDraft: '',
 
   setComposerDraft: (draft) => set({ composerDraft: draft }),
@@ -84,6 +109,15 @@ const useChatStore = create((set, get) => ({
       writeJSONArray('nirvana_selected_instructions', instructions);
       updates.selectedSkills = skills;
       updates.selectedInstructions = instructions;
+      if (agentRecord.model) {
+        updates.selectedModel = agentRecord.model;
+      }
+      if (
+        Array.isArray(agentRecord.default_mcp_servers) &&
+        agentRecord.default_mcp_servers.length > 0
+      ) {
+        updates.selectedMcpServers = agentRecord.default_mcp_servers;
+      }
     } else if (!slug) {
       writeJSONArray('nirvana_selected_skills', []);
       writeJSONArray('nirvana_selected_instructions', []);
@@ -105,6 +139,14 @@ const useChatStore = create((set, get) => ({
     set({ selectedInstructions: value });
   },
 
+  setSelectedMcpServers: (slugs) => {
+    if (slugs === null || slugs === undefined) {
+      set({ selectedMcpServers: null });
+    } else {
+      set({ selectedMcpServers: Array.isArray(slugs) ? slugs : [] });
+    }
+  },
+
   // Conversations
   loadConversations: async () => {
     try {
@@ -121,6 +163,7 @@ const useChatStore = create((set, get) => ({
   },
 
   createConversation: async () => {
+    abortActiveStream();
     try {
       const res = await fetch(`${API_BASE}/api/chat/conversations`, {
         method: 'POST',
@@ -131,7 +174,15 @@ const useChatStore = create((set, get) => ({
         set({
           currentConversationId: conv.id,
           messages: [],
+          pendingActions: [],
+          tokenUsage: null,
+          activeStream: null,
+          isStreaming: false,
+          streamingMessageId: null,
+          error: null,
+          ...defaultComposerComposition(),
         });
+        useLayoutStore.getState().showDesk();
         return conv;
       }
     } catch (error) {
@@ -141,17 +192,40 @@ const useChatStore = create((set, get) => ({
   },
 
   selectConversation: async (conversationId) => {
-    set({ currentConversationId: conversationId, messages: [] });
+    abortActiveStream();
+    const seq = ++selectConversationSeq;
+    set({
+      currentConversationId: conversationId,
+      messages: [],
+      loadingMessages: true,
+      pendingActions: [],
+      tokenUsage: null,
+      activeStream: null,
+      isStreaming: false,
+      streamingMessageId: null,
+      error: null,
+    });
+    useLayoutStore.getState().showThread();
     // Seed composition chips from the conversation's stored values when present.
     const conv = get().conversations.find((c) => c.id === conversationId);
     if (conv) {
       if (conv.agent_slug !== undefined) set({ selectedAgent: conv.agent_slug });
-      if (conv.model) set({ selectedModel: conv.model });
+      set({
+        selectedModel:
+          conv.model || safeStorage.getItem('nirvana_selected_model') || DEFAULT_MODEL_ID,
+      });
       if (Array.isArray(conv.skill_slugs)) {
         set({ selectedSkills: conv.skill_slugs });
       }
       if (Array.isArray(conv.custom_instruction_slugs)) {
         set({ selectedInstructions: conv.custom_instruction_slugs });
+      }
+      if (conv.mcp_server_slugs !== undefined) {
+        set({
+          selectedMcpServers: Array.isArray(conv.mcp_server_slugs)
+            ? conv.mcp_server_slugs
+            : null,
+        });
       }
     }
     try {
@@ -159,12 +233,16 @@ const useChatStore = create((set, get) => ({
         `${API_BASE}/api/chat/conversations/${conversationId}/messages`,
         { credentials: 'include' }
       );
-      if (res.ok) {
+      if (res.ok && seq === selectConversationSeq) {
         const messages = await res.json();
         set({ messages });
       }
     } catch (error) {
       console.error('Failed to load messages:', error);
+    } finally {
+      if (seq === selectConversationSeq) {
+        set({ loadingMessages: false });
+      }
     }
   },
 
@@ -175,15 +253,57 @@ const useChatStore = create((set, get) => ({
         credentials: 'include',
       });
       const { currentConversationId, conversations } = get();
+      const deletedActive = currentConversationId === conversationId;
+      if (deletedActive) abortActiveStream();
       set({
         conversations: conversations.filter((c) => c.id !== conversationId),
-        ...(currentConversationId === conversationId
-          ? { currentConversationId: null, messages: [] }
+        ...(deletedActive
+          ? {
+              currentConversationId: null,
+              messages: [],
+              pendingActions: [],
+              tokenUsage: null,
+              activeStream: null,
+              isStreaming: false,
+              streamingMessageId: null,
+              error: null,
+              ...defaultComposerComposition(),
+            }
           : {}),
       });
+      if (deletedActive) {
+        useLayoutStore.getState().showDesk();
+      }
     } catch (error) {
       console.error('Failed to delete conversation:', error);
     }
+  },
+
+  stopStreaming: () => {
+    const { activeStream, streamingMessageId } = get();
+    if (!activeStream) return;
+    abortActiveStream();
+    set((s) => ({
+      activeStream: null,
+      isStreaming: false,
+      streamingMessageId: null,
+      messages: streamingMessageId
+        ? s.messages.map((m) =>
+            m.id === streamingMessageId
+              ? {
+                  ...m,
+                  status: m.status || 'incomplete',
+                  reason: m.reason || 'Stopped by user',
+                  toolCalls: (m.toolCalls || []).map((tc) =>
+                    tc.status === 'running' || tc.status === 'streaming'
+                      ? { ...tc, status: 'interrupted' }
+                      : tc
+                  ),
+                }
+              : m
+          )
+        : s.messages,
+    }));
   },
 
   // Send message with SSE streaming
@@ -193,6 +313,8 @@ const useChatStore = create((set, get) => ({
     // Serialize: never start a second operation while one owns the stream.
     // An overlapping send would race the shared streaming state (#232).
     if (activeStream) return;
+
+    useLayoutStore.getState().showThread();
 
     const streamId = `send-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -219,11 +341,15 @@ const useChatStore = create((set, get) => ({
       error: null,
     }));
 
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    activeAbortController = controller;
+
     try {
       const res = await fetch(`${API_BASE}/api/chat/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        ...(controller ? { signal: controller.signal } : {}),
         body: JSON.stringify({
           content,
           conversation_id: currentConversationId,
@@ -232,6 +358,9 @@ const useChatStore = create((set, get) => ({
           agent_slug: get().selectedAgent,
           skill_slugs: get().selectedSkills,
           custom_instruction_slugs: get().selectedInstructions,
+          ...(Array.isArray(get().selectedMcpServers)
+            ? { mcp_server_slugs: get().selectedMcpServers }
+            : {}),
         }),
       });
 
@@ -241,8 +370,13 @@ const useChatStore = create((set, get) => ({
 
       await get()._consumeStream(res, streamId);
     } catch (error) {
-      set({ error: error.message });
+      if (error?.name !== 'AbortError' && get()._ownsStream(streamId)) {
+        set({ error: error.message });
+      }
     } finally {
+      if (activeAbortController === controller) {
+        activeAbortController = null;
+      }
       // Only the owning stream tears down shared state (#232).
       get()._endStream(streamId);
       // Refresh conversations list
@@ -265,9 +399,35 @@ const useChatStore = create((set, get) => ({
 
   // Tear down shared streaming state — but only if `streamId` still owns it.
   // A late finally from a superseded stream must not idle a live one (#232).
+  // Also closes any tool cards left stuck in `running`/`streaming` after a
+  // premature SSE EOF.
   _endStream: (streamId) => {
     if (!get()._ownsStream(streamId)) return;
-    set({ activeStream: null, isStreaming: false, streamingMessageId: null });
+    const { streamingMessageId } = get();
+    set((s) => ({
+      activeStream: null,
+      isStreaming: false,
+      streamingMessageId: null,
+      messages: streamingMessageId
+        ? s.messages.map((m) =>
+            m.id === streamingMessageId &&
+            (m.toolCalls || []).some(
+              (tc) => tc.status === 'running' || tc.status === 'streaming'
+            )
+              ? {
+                  ...m,
+                  status: m.status || 'incomplete',
+                  reason: m.reason || 'Stream closed before completion',
+                  toolCalls: m.toolCalls.map((tc) =>
+                    tc.status === 'running' || tc.status === 'streaming'
+                      ? { ...tc, status: 'interrupted' }
+                      : tc
+                  ),
+                }
+              : m
+          )
+        : s.messages,
+    }));
   },
 
   // Re-fetch the server's authoritative pending list and replace the local
@@ -326,9 +486,11 @@ const useChatStore = create((set, get) => ({
       event.type === 'tool_result' ||
       event.type === 'notice' ||
       event.type === 'verifier_retry' ||
+      event.type === 'verifier_disclosure' ||
       event.type === 'subagent_step' ||
       event.type === 'incomplete' ||
       event.type === 'malformed' ||
+      event.type === 'error' ||
       event.type === 'done';
     if (streamId !== undefined && contentEvent && !get()._ownsStream(streamId)) {
       return;
@@ -640,6 +802,9 @@ const useChatStore = create((set, get) => ({
       error: null,
     }));
 
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    activeAbortController = controller;
+
     try {
       const res = await fetch(
         `${API_BASE}/api/chat/actions/${actionId}/confirm/stream`,
@@ -647,6 +812,7 @@ const useChatStore = create((set, get) => ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
+          ...(controller ? { signal: controller.signal } : {}),
           body: JSON.stringify({ model: get().selectedModel }),
         }
       );
@@ -656,10 +822,17 @@ const useChatStore = create((set, get) => ({
       await get()._consumeStream(res, streamId);
       return true;
     } catch (error) {
-      console.error('Failed to confirm action:', error);
-      set({ error: error.message });
+      if (error?.name !== 'AbortError') {
+        console.error('Failed to confirm action:', error);
+        if (get()._ownsStream(streamId)) {
+          set({ error: error.message });
+        }
+      }
       return false;
     } finally {
+      if (activeAbortController === controller) {
+        activeAbortController = null;
+      }
       get()._endStream(streamId);
       set((s) => {
         const next = { ...s.actionStates };
@@ -706,17 +879,24 @@ const useChatStore = create((set, get) => ({
   clearError: () => set({ error: null }),
 
   // Drop the active conversation + visible state so the next send opens a
-  // fresh thread. Used by sidebar "New chat" and by SendToAIButton.
-  clearMessages: () => set({
-    messages: [],
-    currentConversationId: null,
-    pendingActions: [],
-    activeStream: null,
-    actionStates: {},
-    isStreaming: false,
-    streamingMessageId: null,
-    error: null,
-  }),
+  // fresh thread. Used by sidebar "New thread" and by SendToAIButton.
+  clearMessages: () => {
+    abortActiveStream();
+    useLayoutStore.getState().showDesk();
+    set({
+      messages: [],
+      currentConversationId: null,
+      loadingMessages: false,
+      pendingActions: [],
+      tokenUsage: null,
+      activeStream: null,
+      actionStates: {},
+      isStreaming: false,
+      streamingMessageId: null,
+      error: null,
+      ...defaultComposerComposition(),
+    });
+  },
 }));
 
 export default useChatStore;

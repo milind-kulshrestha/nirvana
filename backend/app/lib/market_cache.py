@@ -24,12 +24,12 @@ import duckdb
 _NIRVANA_DIR = Path.home() / ".nirvana"
 _DB_PATH = _NIRVANA_DIR / "market_data.duckdb"
 
-_lock = threading.Lock()
+_lock = threading.RLock()
 _connection: duckdb.DuckDBPyConnection | None = None
 
 
-def _get_connection() -> duckdb.DuckDBPyConnection:
-    """Return a lazily-initialised DuckDB connection (singleton)."""
+def _get_root_connection() -> duckdb.DuckDBPyConnection:
+    """Return the lazily-initialised root DuckDB connection (singleton)."""
     global _connection
     if _connection is not None:
         return _connection
@@ -43,6 +43,18 @@ def _get_connection() -> duckdb.DuckDBPyConnection:
         _connection = duckdb.connect(str(_DB_PATH))
         _init_tables(_connection)
         return _connection
+
+
+def _get_connection() -> duckdb.DuckDBPyConnection:
+    """Return a fresh DuckDB cursor backed by the singleton connection.
+
+    DuckDB Python connections are not thread-safe for concurrent ``execute()``
+    calls across worker threads; returning a fresh lightweight cursor avoids
+    both cross-thread result corruption and stale thread-local cursor locks.
+    """
+    root = _get_root_connection()
+    cursor_fn = getattr(root, "cursor", None)
+    return cursor_fn() if callable(cursor_fn) else root
 
 
 def _init_tables(conn: duckdb.DuckDBPyConnection) -> None:
@@ -237,13 +249,14 @@ def cache_quote(symbol: str, data: dict[str, Any]) -> None:
     # Store naive UTC: DuckDB TIMESTAMP is tz-naive, so an aware value gets
     # skewed to session-local time and readers reinterpret it as UTC (#144).
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    conn.execute(
-        """
-        INSERT OR REPLACE INTO quotes_cache (symbol, data, fetched_at)
-        VALUES (?, ?::JSON, ?)
-        """,
-        [symbol.upper(), json.dumps(data), now],
-    )
+    with _lock:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO quotes_cache (symbol, data, fetched_at)
+            VALUES (?, ?::JSON, ?)
+            """,
+            [symbol.upper(), json.dumps(data), now],
+        )
 
 
 def get_quote_fetched_at(symbol: str) -> datetime | None:
@@ -312,33 +325,35 @@ def cache_history(symbol: str, records: list[dict[str, Any]]) -> None:
     """
     conn = _get_connection()
     sym = symbol.upper()
-    for rec in records:
-        conn.execute(
-            """
-            INSERT OR REPLACE INTO daily_prices
-                (symbol, date, open, high, low, close, volume)
-            VALUES (?, ?::DATE, ?, ?, ?, ?, ?)
-            """,
-            [
-                sym,
-                rec["date"],
-                rec.get("open"),
-                rec.get("high"),
-                rec.get("low"),
-                rec.get("close"),
-                rec.get("volume"),
-            ],
-        )
+    with _lock:
+        for rec in records:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO daily_prices
+                    (symbol, date, open, high, low, close, volume)
+                VALUES (?, ?::DATE, ?, ?, ?, ?, ?)
+                """,
+                [
+                    sym,
+                    rec["date"],
+                    rec.get("open"),
+                    rec.get("high"),
+                    rec.get("low"),
+                    rec.get("close"),
+                    rec.get("volume"),
+                ],
+            )
 
 
 def cache_fred_observations(series_id: str, observations: list[dict[str, Any]]) -> None:
     """Upsert FRED observations ``[{date, value}]`` for *series_id* (#313)."""
     conn = _get_connection()
-    conn.executemany(
-        "INSERT OR REPLACE INTO fred_observations (series_id, date, value) "
-        "VALUES (?, ?::DATE, ?)",
-        [[series_id.upper(), o["date"], o["value"]] for o in observations],
-    )
+    with _lock:
+        conn.executemany(
+            "INSERT OR REPLACE INTO fred_observations (series_id, date, value) "
+            "VALUES (?, ?::DATE, ?)",
+            [[series_id.upper(), o["date"], o["value"]] for o in observations],
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -388,11 +403,12 @@ def upsert_stock_metrics(
         built_at,
     ]
     placeholders = ["?", "?::DATE", *(["?"] * len(metric_cols)), "?"]
-    conn.execute(
-        f"INSERT OR REPLACE INTO stock_metrics ({', '.join(cols)}) "  # cols are constants
-        f"VALUES ({', '.join(placeholders)})",
-        values,
-    )
+    with _lock:
+        conn.execute(
+            f"INSERT OR REPLACE INTO stock_metrics ({', '.join(cols)}) "  # cols are constants
+            f"VALUES ({', '.join(placeholders)})",
+            values,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -429,13 +445,14 @@ def cache_fundamentals(symbol: str, data: dict[str, Any]) -> None:
     # Store naive UTC: DuckDB TIMESTAMP is tz-naive, so an aware value gets
     # skewed to session-local time and readers reinterpret it as UTC (#144).
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    conn.execute(
-        """
-        INSERT OR REPLACE INTO fundamentals (symbol, data, fetched_at)
-        VALUES (?, ?::JSON, ?)
-        """,
-        [symbol.upper(), json.dumps(data), now],
-    )
+    with _lock:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO fundamentals (symbol, data, fetched_at)
+            VALUES (?, ?::JSON, ?)
+            """,
+            [symbol.upper(), json.dumps(data), now],
+        )
 
 
 def get_fundamentals_fetched_at(symbol: str) -> datetime | None:
@@ -608,13 +625,14 @@ def save_etf_holdings(symbol: str, data: list[dict]) -> None:
     # Store naive UTC: DuckDB TIMESTAMP is tz-naive, so an aware value gets
     # skewed to session-local time and readers reinterpret it as UTC (#144).
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    conn.execute(
-        """
-        INSERT OR REPLACE INTO etf_holdings (symbol, data, fetched_at)
-        VALUES (?, ?, ?)
-        """,
-        [symbol.upper(), json.dumps(data), now],
-    )
+    with _lock:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO etf_holdings (symbol, data, fetched_at)
+            VALUES (?, ?, ?)
+            """,
+            [symbol.upper(), json.dumps(data), now],
+        )
 
 
 # ---------------------------------------------------------------------------

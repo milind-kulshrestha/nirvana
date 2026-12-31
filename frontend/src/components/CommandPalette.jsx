@@ -26,9 +26,9 @@ import {
 } from 'lucide-react';
 
 const STATIC_ACTIONS = [
-  { id: 'new-analysis', label: 'New Analysis', icon: Plus, category: 'Actions' },
-  { id: 'add-note', label: 'Add Note to Canvas', icon: StickyNote, category: 'Actions' },
-  { id: 'nav-agent', label: 'Go to Agent Hub', icon: Bot, category: 'Navigate', path: '/' },
+  { id: 'new-analysis', label: 'New Thread', icon: Plus, category: 'Actions' },
+  { id: 'add-note', label: 'Add Note to Thread', icon: StickyNote, category: 'Actions' },
+  { id: 'nav-agent', label: 'Go to Desk', icon: Bot, category: 'Navigate', path: '/' },
   { id: 'nav-watchlists', label: 'Go to Watchlists', icon: BarChart3, category: 'Navigate', path: '/watchlists' },
   { id: 'nav-portfolio', label: 'Go to Portfolio', icon: Briefcase, category: 'Navigate', path: '/portfolio' },
   { id: 'nav-radar', label: 'Go to Market Radar', icon: Radar, category: 'Navigate', path: '/radar' },
@@ -51,11 +51,13 @@ export default function CommandPalette() {
   const open = useLayoutStore((s) => s.commandPaletteOpen);
   const openPalette = useLayoutStore((s) => s.openCommandPalette);
   const closePalette = useLayoutStore((s) => s.closeCommandPalette);
+  const showDesk = useLayoutStore((s) => s.showDesk);
+  const showThread = useLayoutStore((s) => s.showThread);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef(null);
   const navigate = useNavigate();
-  const { createConversation, sendMessage } = useChatStore();
+  const { createConversation, sendMessage, clearMessages, isStreaming } = useChatStore();
   const { addNote } = useCanvasStore();
 
   const closeAndReset = () => {
@@ -106,6 +108,7 @@ export default function CommandPalette() {
   const executeAction = async (action) => {
     closeAndReset();
     if (action.path) {
+      if (action.path === '/') showDesk();
       navigate(action.path);
       return;
     }
@@ -115,11 +118,13 @@ export default function CommandPalette() {
         navigate('/');
         break;
       case 'add-note':
-        navigate('/');
         addNote();
+        showThread();
+        navigate('/');
         break;
       default:
         if (action.id.startsWith('prompt-')) {
+          if (!isStreaming) clearMessages();
           navigate('/');
           await sendMessage(action.label);
         }

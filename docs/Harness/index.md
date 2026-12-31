@@ -29,7 +29,7 @@ The connection timeout bounds stream acquisition and time to first chunk. The ov
 | malformed response, schema failure, or content filter | fail | typed `incomplete`; never restart |
 | cancellation | re-raise | re-raise; never restart |
 
-Attempt telemetry records only attempt number, failure class, bounded backoff, whether response data started, and outcome. It does not record exception payloads, request bodies, or credentials.
+Attempt telemetry records only attempt number, failure class, bounded backoff, whether response data started, outcome, and (on failure) the secret-free exception class name and HTTP status code. It does not record exception payloads, request bodies, or credentials.
 
 ## Concepts
 - [Design Primitives](concepts/design-primitives.md)

@@ -23,8 +23,6 @@ import {
   Zap,
   BellOff,
   RotateCcw,
-  Target,
-  RefreshCw,
 } from 'lucide-react';
 
 const QUICK_PROMPTS = [
@@ -94,16 +92,27 @@ function buildActPrompt(item) {
 
 export default function WelcomeState() {
   const navigate = useNavigate();
-  const { sendMessage, conversations, loadConversations, selectConversation } = useChatStore();
+  const {
+    isStreaming,
+    sendMessage,
+    clearMessages,
+    conversations,
+    loadConversations,
+    selectConversation,
+  } = useChatStore();
+
+  const startPromptInNewThread = (prompt) => {
+    if (isStreaming) return;
+    clearMessages();
+    sendMessage(prompt);
+  };
   const pulse = useInboxStore((s) => s.pulse);
   const snoozedItems = useInboxStore((s) => s.snoozedItems);
-  const evaluatingOutcomes = useInboxStore((s) => s.evaluatingOutcomes);
   const fetchPulse = useInboxStore((s) => s.fetchPulse);
   const fetchSnoozed = useInboxStore((s) => s.fetchSnoozed);
   const markStatus = useInboxStore((s) => s.markStatus);
   const snoozeItem = useInboxStore((s) => s.snoozeItem);
   const markAllRead = useInboxStore((s) => s.markAllRead);
-  const evaluateOutcomes = useInboxStore((s) => s.evaluateOutcomes);
 
   const [showSnoozed, setShowSnoozed] = useState(false);
 
@@ -122,7 +131,6 @@ export default function WelcomeState() {
   const armedCount = pulse?.armed_alerts_count || 0;
   const briefing = pulse?.latest_briefing;
   const regime = pulse?.regime;
-  const outcomes = pulse?.outcomes || null;
 
   const handleInspectInboxItem = (item) => {
     if (item.status === 'unread') markStatus(item.id, 'read');
@@ -135,7 +143,7 @@ export default function WelcomeState() {
       return;
     }
     if (item.kind === 'outcome_review') {
-      document.getElementById('signal-outcomes')?.scrollIntoView({ behavior: 'smooth' });
+      navigate('/views/daily-briefing');
       return;
     }
     if (item.kind === 'alert_triggered') {
@@ -149,7 +157,7 @@ export default function WelcomeState() {
 
   const handleActOnInboxItem = (item) => {
     if (item.status === 'unread') markStatus(item.id, 'read');
-    sendMessage(buildActPrompt(item));
+    startPromptInNewThread(buildActPrompt(item));
   };
 
   const handleSnoozeInboxItem = async (item, hours = 4) => {
@@ -165,22 +173,7 @@ export default function WelcomeState() {
     }
   };
 
-  const handleEvaluateOutcomes = async () => {
-    const res = await evaluateOutcomes(7);
-    if (res?.error) {
-      toast.error(res.error);
-      return;
-    }
-    const count = res?.stats?.evaluated || 0;
-    if (count > 0) {
-      toast.success(`Scored ${count} mature signal${count > 1 ? 's' : ''}`);
-    } else {
-      toast.info('All mature 7-day signals are already scored');
-    }
-  };
-
   const showInboxSection = inbox.length > 0 || snoozedCount > 0;
-  const outcomeSignals = outcomes?.signals || [];
 
   return (
     <div className="flex-1 flex items-start justify-center px-6 py-7 overflow-y-auto obsidian-grid-bg">
@@ -435,152 +428,6 @@ export default function WelcomeState() {
           </section>
         )}
 
-        {/* Signal Outcomes — "Did last week's signal play out?" */}
-        {outcomes && (
-          <section
-            id="signal-outcomes"
-            data-testid="signal-outcomes"
-            className="surface-card rounded-xl overflow-hidden"
-          >
-            <div className="px-4 py-2.5 border-b border-border/70 bg-surface-1/60 flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-2">
-                <Target className="h-3.5 w-3.5 text-primary" />
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-foreground">
-                  Signal Outcomes
-                </span>
-                <span className="text-[11px] text-muted-foreground hidden sm:inline">
-                  Did last week’s calls play out?
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                {outcomes.scored_count > 0 && (
-                  <>
-                    <span className="px-2 py-0.5 rounded-md bg-secondary/90 border border-border/60 font-mono text-[10.5px] tabular-nums text-foreground">
-                      Hit rate{' '}
-                      <strong
-                        className={
-                          outcomes.hit_rate_pct >= 50 ? 'text-success' : 'text-destructive'
-                        }
-                      >
-                        {outcomes.hit_rate_pct}%
-                      </strong>
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-secondary/90 border border-border/60 font-mono text-[10.5px] tabular-nums text-foreground">
-                      Avg 7d{' '}
-                      <strong
-                        className={
-                          outcomes.avg_return_pct >= 0 ? 'text-success' : 'text-destructive'
-                        }
-                      >
-                        {outcomes.avg_return_pct >= 0 ? '+' : ''}
-                        {outcomes.avg_return_pct.toFixed(2)}%
-                      </strong>
-                    </span>
-                  </>
-                )}
-                <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
-                  {outcomes.scored_count} scored · {outcomes.pending_count} pending
-                </span>
-                <button
-                  type="button"
-                  onClick={handleEvaluateOutcomes}
-                  disabled={evaluatingOutcomes}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-secondary/80 hover:bg-accent border border-border/70 text-[11px] font-medium text-foreground transition-colors disabled:opacity-50"
-                  title="Score mature 7-day briefing signals against realized closing prices"
-                >
-                  <RefreshCw
-                    className={`h-3 w-3 text-primary ${evaluatingOutcomes ? 'animate-spin' : ''}`}
-                  />
-                  Check outcomes
-                </button>
-              </div>
-            </div>
-
-            {outcomeSignals.length > 0 ? (
-              <div className="divide-y divide-border/50">
-                {outcomeSignals.map((sig) => {
-                  const isScored = sig.outcome_score != null;
-                  const isPos = isScored && sig.outcome_score >= 0;
-                  return (
-                    <div
-                      key={sig.id}
-                      className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-accent/35 transition-colors"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-[12px] font-bold text-foreground">
-                            {sig.subject}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded bg-secondary text-[10px] font-mono uppercase tracking-wide text-muted-foreground">
-                            {sig.signal_type}
-                          </span>
-                          <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
-                            {sig.run_date}
-                          </span>
-                          {sig.recommended_move && sig.recommended_move !== 'none' && (
-                            <span className="text-[10.5px] font-mono text-primary/90">
-                              · {sig.recommended_move}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11.5px] text-muted-foreground truncate mt-0.5">
-                          {sig.outcome_note || sig.why_now || sig.evidence}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {isScored ? (
-                          <span
-                            className={`px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold tabular-nums ${
-                              isPos
-                                ? 'bg-success/15 text-success ring-1 ring-inset ring-success/25'
-                                : 'bg-destructive/15 text-destructive ring-1 ring-inset ring-destructive/25'
-                            }`}
-                          >
-                            {isPos ? '+' : ''}
-                            {sig.outcome_score.toFixed(2)}%
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-mono text-[10.5px]">
-                            Pending 7d
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            sendMessage(
-                              isScored
-                                ? `Review why ${sig.subject} (${sig.signal_type} signal on ${sig.run_date}) moved ${sig.outcome_score >= 0 ? '+' : ''}${sig.outcome_score.toFixed(2)}% (${sig.outcome_note || sig.evidence}). What is the takeaway now?`
-                                : `Check current progress on the ${sig.subject} (${sig.signal_type}) signal from ${sig.run_date}: ${sig.evidence}`
-                            )
-                          }
-                          className="px-2 py-1 rounded-md text-[11px] font-medium text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                        >
-                          Review
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="px-4 py-4 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                <span>
-                  Briefing signals are automatically tracked and scored against realized 7-day closing prices.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => sendMessage('Run my daily market briefing and identify key signals for my holdings.')}
-                  className="shrink-0 text-primary hover:underline font-medium"
-                >
-                  Generate signals →
-                </button>
-              </div>
-            )}
-          </section>
-        )}
-
         {/* Upcoming 7-Day Catalysts */}
         {upcomingEvents.length > 0 && (
           <div>
@@ -603,7 +450,7 @@ export default function WelcomeState() {
                   key={ev.id}
                   type="button"
                   onClick={() =>
-                    sendMessage(
+                    startPromptInNewThread(
                       ev.ticker
                         ? `Prepare a concise ${ev.event_type} preview for ${ev.ticker} ahead of ${ev.event_date}.`
                         : `What should I watch for ${ev.title} on ${ev.event_date} given my portfolio?`,
@@ -636,7 +483,7 @@ export default function WelcomeState() {
                 <button
                   key={prompt.label}
                   type="button"
-                  onClick={() => sendMessage(prompt.label)}
+                  onClick={() => startPromptInNewThread(prompt.label)}
                   className="surface-card rounded-xl p-3.5 text-left hover:border-primary/40 hover:bg-accent/50 transition-all duration-fast group flex flex-col gap-2"
                 >
                   <div className="flex items-center justify-between gap-2">

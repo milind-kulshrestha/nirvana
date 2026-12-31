@@ -166,6 +166,139 @@ describe('chatStore Send-to-AI thread reset + attachment', () => {
     expect(s.error).toBeNull();
   });
 
+  it('clearMessages drops thread-inherited agent/skills/instructions after viewing another conversation (C223/C224)', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) }));
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 219,
+          title: 'Daily Briefing',
+          agent_slug: 'daily-briefing',
+          skill_slugs: ['view-authoring'],
+          custom_instruction_slugs: ['concise'],
+          mcp_server_slugs: ['sec'],
+          model: 'openrouter/anthropic/claude-sonnet-4.6',
+        },
+      ],
+    });
+    await useChatStore.getState().selectConversation(219);
+    expect(useChatStore.getState().selectedAgent).toBe('daily-briefing');
+
+    useChatStore.getState().clearMessages();
+    const s = useChatStore.getState();
+    expect(s.selectedAgent).toBeNull();
+    expect(s.selectedSkills).toEqual([]);
+    expect(s.selectedInstructions).toEqual([]);
+    expect(s.selectedMcpServers).toBeNull();
+  });
+
+  it('clearMessages restores an explicitly pinned composer agent after viewing another conversation', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) }));
+    useChatStore.getState().setSelectedAgent('macro-strategist', {
+      slug: 'macro-strategist',
+      default_skills: ['yield-curve-read'],
+      default_custom_instructions: [],
+    });
+    useChatStore.setState({
+      conversations: [
+        { id: 219, title: 'Daily Briefing', agent_slug: 'daily-briefing', skill_slugs: ['view-authoring'] },
+      ],
+    });
+    await useChatStore.getState().selectConversation(219);
+    expect(useChatStore.getState().selectedAgent).toBe('daily-briefing');
+
+    useChatStore.getState().clearMessages();
+    const s = useChatStore.getState();
+    expect(s.selectedAgent).toBe('macro-strategist');
+    expect(s.selectedSkills).toEqual(['yield-curve-read']);
+  });
+
+  it('createConversation drops thread-inherited agent from a previously viewed conversation', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    globalThis.fetch = vi.fn((url, opts) => {
+      if (opts?.method === 'POST') {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: 225 }) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+    useChatStore.setState({
+      conversations: [
+        { id: 219, title: 'Daily Briefing', agent_slug: 'daily-briefing', skill_slugs: ['view-authoring'] },
+      ],
+    });
+    await useChatStore.getState().selectConversation(219);
+    expect(useChatStore.getState().selectedAgent).toBe('daily-briefing');
+
+    await useChatStore.getState().createConversation();
+    const s = useChatStore.getState();
+    expect(s.currentConversationId).toBe(225);
+    expect(s.selectedAgent).toBeNull();
+    expect(s.selectedSkills).toEqual([]);
+  });
+
+  it('stopStreaming aborts active fetch, marks running tools interrupted, and idles stream', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    let capturedSignal = null;
+    const stream = controllableStream();
+    globalThis.fetch = vi.fn((url, opts) => {
+      if (String(url).includes('/send')) {
+        capturedSignal = opts?.signal;
+        return Promise.resolve(stream.res);
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    const sendPromise = useChatStore.getState().sendMessage('scan');
+    await Promise.resolve();
+    stream.push({ type: 'token', content: 'Working...' });
+    stream.push({ type: 'tool_call', tool: 'get_market_internals', input: {}, tool_use_id: 't1' });
+    await new Promise((r) => setTimeout(r, 0));
+
+    useChatStore.getState().stopStreaming();
+    stream.close();
+    await sendPromise;
+
+    expect(capturedSignal?.aborted).toBe(true);
+    const s = useChatStore.getState();
+    expect(s.isStreaming).toBe(false);
+    expect(s.activeStream).toBeNull();
+    const assistant = s.messages.find((m) => m.role === 'assistant');
+    expect(assistant.status).toBe('incomplete');
+    expect(assistant.reason).toBe('Stopped by user');
+    expect(assistant.toolCalls[0].status).toBe('interrupted');
+  });
+
+  it('selectConversation aborts previous stream so stale done cannot hijack currentConversationId', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    const stream = controllableStream();
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes('/send')) return Promise.resolve(stream.res);
+      if (String(url).includes('/messages')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve([{ id: 9, role: 'user', content: 'other' }]) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    useChatStore.setState({
+      conversations: [{ id: 2, title: 'Other', agent_slug: null, model: 'openrouter/anthropic/claude-sonnet-4.6' }],
+    });
+    const sendPromise = useChatStore.getState().sendMessage('first');
+    await Promise.resolve();
+
+    await useChatStore.getState().selectConversation(2);
+    // Late events from the abandoned stream must be ignored
+    stream.push({ type: 'error', message: 'stale error' });
+    stream.push({ type: 'done', conversation_id: 1 });
+    stream.close();
+    await sendPromise;
+
+    const s = useChatStore.getState();
+    expect(s.currentConversationId).toBe(2);
+    expect(s.messages.map((m) => m.content)).toEqual(['other']);
+  });
+
   it('sendMessage attaches component_context to the optimistic user message', async () => {
     const { default: useChatStore } = await import('./chatStore');
     // Mock fetch to return a body whose reader yields once and closes — enough

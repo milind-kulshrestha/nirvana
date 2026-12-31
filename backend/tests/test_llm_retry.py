@@ -80,3 +80,57 @@ async def test_shared_breaker_trips_on_cumulative_cross_call_failures(monkeypatc
             always_fails, {}, logger=logger, operation="t", breaker=breaker
         )
     assert attempts == first_call_attempts + 1
+
+
+def test_classify_failure_treats_http_402_as_auth_config():
+    """HTTP 402 (OpenRouter out-of-credit) must classify as AUTH_CONFIG, not MALFORMED (C223)."""
+    from app.lib.agent.llm_retry import FailureClass, classify_failure, user_message
+
+    class _FakePaymentError(Exception):
+        status_code = 402
+
+    err = _FakePaymentError("Insufficient credits")
+    failure_class = classify_failure(err)
+    assert failure_class is FailureClass.AUTH_CONFIG
+    msg, action = user_message(failure_class, err, "openrouter/openai/gpt-6-astra")
+    assert "credit" in msg
+    assert action == "settings"
+
+
+def test_classify_failure_reads_nested_response_status_code():
+    """Errors that attach status_code on .response still classify accurately."""
+    from types import SimpleNamespace
+    from app.lib.agent.llm_retry import FailureClass, classify_failure
+
+    err = RuntimeError("payment required")
+    err.response = SimpleNamespace(status_code=402)
+    assert classify_failure(err) is FailureClass.AUTH_CONFIG
+
+
+def test_log_attempt_records_secret_free_error_type_and_status_code():
+    """llm_attempt telemetry includes class name and HTTP status, never raw message/secrets."""
+    from app.lib.agent.llm_retry import FailureClass, log_attempt
+
+    class _ProviderError(Exception):
+        status_code = 402
+
+    turn_log = MagicMock()
+    err = _ProviderError("Bearer sk-or-v1-super-secret-token rejected")
+    log_attempt(
+        logging.getLogger("test"),
+        attempt=1,
+        failure_class=FailureClass.AUTH_CONFIG,
+        backoff_seconds=None,
+        data_started=False,
+        outcome="failed",
+        turn_log=turn_log,
+        error=err,
+    )
+
+    turn_log.log_context_event.assert_called_once()
+    args, kwargs = turn_log.log_context_event.call_args
+    assert args == ("llm_attempt",)
+    assert kwargs["error_type"] == "_ProviderError"
+    assert kwargs["status_code"] == 402
+    assert "sk-or-v1-super-secret-token" not in str(kwargs)
+

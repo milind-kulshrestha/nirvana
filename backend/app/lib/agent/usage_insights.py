@@ -52,25 +52,37 @@ def _parse_ts(value: Any) -> datetime | None:
 def _pricing_for(model: str) -> dict[str, Any]:
     """Look up per-token pricing for ``model`` via LiteLLM's cost map.
 
-    Returns ``pricing_known`` plus input/output per-token rates. An unknown
-    model is flagged (``pricing_known = False``, rates ``None``) rather than
-    guessed — LiteLLM raises for models it does not know.
+    Returns ``pricing_known`` plus input/output per-token rates. Falls back to
+    stripping ``openrouter/`` (matching ``models.cost_per_token``). Requires
+    numeric rates so ``None`` never renders as ``$0.00``.
     """
-    try:
-        import litellm
+    import litellm
 
-        info = litellm.get_model_info(model)
-        return {
-            "pricing_known": True,
-            "input_cost_per_token": info.get("input_cost_per_token"),
-            "output_cost_per_token": info.get("output_cost_per_token"),
-        }
-    except Exception:
-        return {
-            "pricing_known": False,
-            "input_cost_per_token": None,
-            "output_cost_per_token": None,
-        }
+    candidates = [model]
+    if model.startswith("openrouter/"):
+        stripped = model.removeprefix("openrouter/")
+        candidates.append(stripped)
+        if "/" in stripped:
+            candidates.append(stripped.split("/", 1)[1])
+
+    for candidate in candidates:
+        try:
+            info = litellm.get_model_info(candidate)
+        except Exception:
+            continue
+        in_rate = _as_number_or_none(info.get("input_cost_per_token"))
+        out_rate = _as_number_or_none(info.get("output_cost_per_token"))
+        if in_rate is not None and out_rate is not None:
+            return {
+                "pricing_known": True,
+                "input_cost_per_token": in_rate,
+                "output_cost_per_token": out_rate,
+            }
+    return {
+        "pricing_known": False,
+        "input_cost_per_token": None,
+        "output_cost_per_token": None,
+    }
 
 
 def _new_model_bucket() -> dict[str, Any]:
@@ -119,10 +131,10 @@ def compute_usage_insights(
         return report
 
     for path in base.glob("*.jsonl"):
-        # Model attribution: an ``llm_call`` belongs to the most recent
-        # ``turn_start`` model in the same file — that is the only place the log
-        # records which model ran (llm_call carries no model field).
+        # Model attribution: track model per turn_id (and latest fallback) even
+        # when turn_start predates cutoff so in-window calls don't become "unknown".
         current_model: str | None = None
+        turn_models: dict[str, str] = {}
         try:
             with open(path) as f:
                 for line in f:
@@ -134,14 +146,20 @@ def compute_usage_insights(
                     except json.JSONDecodeError:
                         continue
 
+                    event = entry.get("event")
+                    if event == "turn_start":
+                        m = entry.get("model")
+                        if m:
+                            current_model = m
+                            tid = entry.get("turn_id")
+                            if tid:
+                                turn_models[tid] = m
+
                     ts = _parse_ts(entry.get("ts"))
                     if ts is not None and ts < cutoff:
                         continue
 
-                    event = entry.get("event")
-                    if event == "turn_start":
-                        current_model = entry.get("model")
-                    elif event == "llm_call":
+                    if event == "llm_call":
                         in_tok = int(_as_number_or_none(entry.get("in_tok")) or 0)
                         out_tok = int(_as_number_or_none(entry.get("out_tok")) or 0)
                         cost = _as_number_or_none(entry.get("cost"))
@@ -149,7 +167,12 @@ def compute_usage_insights(
                         total_input += in_tok
                         total_output += out_tok
 
-                        model_key = current_model or "unknown"
+                        tid = entry.get("turn_id")
+                        model_key = (
+                            (turn_models.get(tid) if tid else None)
+                            or current_model
+                            or "unknown"
+                        )
                         bucket = by_model.setdefault(model_key, _new_model_bucket())
                         bucket["input_tokens"] += in_tok
                         bucket["output_tokens"] += out_tok
@@ -162,6 +185,15 @@ def compute_usage_insights(
                         else:
                             total_cost += cost
                             bucket["cost"] += cost
+                    elif event == "memory_extraction":
+                        in_tok = int(_as_number_or_none(entry.get("in_tok")) or 0)
+                        out_tok = int(_as_number_or_none(entry.get("out_tok")) or 0)
+                        cost = _as_number_or_none(entry.get("cost"))
+                        if in_tok or out_tok or cost is not None:
+                            total_input += in_tok
+                            total_output += out_tok
+                            if cost is not None:
+                                total_cost += cost
                     elif event == "tool_call":
                         tool = entry.get("tool")
                         if tool:

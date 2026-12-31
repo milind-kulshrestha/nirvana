@@ -40,7 +40,38 @@ def _litellm_types(*names: str) -> tuple[type[BaseException], ...]:
         error_type
         for name in names
         if isinstance((error_type := getattr(litellm, name, None)), type)
+        and issubclass(error_type, BaseException)
     )
+
+
+def _optional_exception_types(module_name: str, *names: str) -> tuple[type[BaseException], ...]:
+    try:
+        mod = __import__(module_name, fromlist=names)
+    except Exception:
+        return ()
+    return tuple(
+        err_t
+        for name in names
+        if isinstance((err_t := getattr(mod, name, None)), type)
+        and issubclass(err_t, BaseException)
+    )
+
+
+def _extract_status_code(error: BaseException | None) -> int | None:
+    """Return integer HTTP status code from ``error`` or ``error.response``, if present."""
+    if error is None:
+        return None
+    for candidate in (
+        getattr(error, "status_code", None),
+        getattr(getattr(error, "response", None), "status_code", None),
+    ):
+        if isinstance(candidate, bool):
+            continue
+        if isinstance(candidate, int):
+            return candidate
+        if isinstance(candidate, str) and candidate.isdigit():
+            return int(candidate)
+    return None
 
 
 def classify_failure(error: BaseException) -> FailureClass:
@@ -50,9 +81,27 @@ def classify_failure(error: BaseException) -> FailureClass:
         return FailureClass.CONTEXT_OVERFLOW
     if isinstance(error, _litellm_types("RateLimitError", "RouterRateLimitError")):
         return FailureClass.RATE_LIMIT
-    if isinstance(error, (TimeoutError, *_litellm_types("Timeout"))):
+    if isinstance(
+        error,
+        (
+            TimeoutError,
+            *_litellm_types("Timeout"),
+            *_optional_exception_types("httpx", "TimeoutException"),
+            *_optional_exception_types("openai", "APITimeoutError"),
+        ),
+    ):
         return FailureClass.TIMEOUT
-    if isinstance(error, (ConnectionError, *_litellm_types("APIConnectionError"))):
+    if isinstance(
+        error,
+        (
+            ConnectionError,
+            *_litellm_types("APIConnectionError"),
+            *_optional_exception_types(
+                "httpx", "ConnectError", "NetworkError", "RemoteProtocolError"
+            ),
+            *_optional_exception_types("openai", "APIConnectionError"),
+        ),
+    ):
         return FailureClass.CONNECTION
     if isinstance(
         error,
@@ -63,6 +112,16 @@ def classify_failure(error: BaseException) -> FailureClass:
         ),
     ):
         return FailureClass.PROVIDER_5XX
+    # Check ContentPolicyViolationError BEFORE BadRequestError (it subclasses BadRequestError).
+    if isinstance(
+        error,
+        _litellm_types(
+            "ContentPolicyViolationError",
+            "APIResponseValidationError",
+            "JSONSchemaValidationError",
+        ),
+    ):
+        return FailureClass.MALFORMED
     if isinstance(
         error,
         _litellm_types(
@@ -77,25 +136,15 @@ def classify_failure(error: BaseException) -> FailureClass:
         ),
     ):
         return FailureClass.AUTH_CONFIG
-    if isinstance(
-        error,
-        _litellm_types(
-            "APIResponseValidationError",
-            "JSONSchemaValidationError",
-            "ContentPolicyViolationError",
-            "ErrorEventError",
-        ),
-    ):
-        return FailureClass.MALFORMED
 
-    status_code = getattr(error, "status_code", None)
+    status_code = _extract_status_code(error)
     if status_code == 429:
         return FailureClass.RATE_LIMIT
     if status_code == 408:
         return FailureClass.TIMEOUT
     if isinstance(status_code, int) and status_code >= 500:
         return FailureClass.PROVIDER_5XX
-    if status_code in {400, 401, 403, 404, 422}:
+    if status_code in {400, 401, 402, 403, 404, 422}:
         return FailureClass.AUTH_CONFIG
     return FailureClass.MALFORMED
 
@@ -110,6 +159,18 @@ _PROVIDER_NAMES = {
 }
 
 
+def _provider_display_name(model: str) -> str:
+    prefix = model.split("/", 1)[0] if "/" in model else ""
+    if prefix in _PROVIDER_NAMES:
+        return _PROVIDER_NAMES[prefix]
+    lower = model.lower()
+    if lower.startswith(("gpt-", "o1", "o3", "o4")):
+        return "OpenAI"
+    if lower.startswith("claude-"):
+        return "Anthropic"
+    return "model provider"
+
+
 def user_message(
     failure_class: FailureClass, error: BaseException | None, model: str
 ) -> tuple[str, str | None]:
@@ -118,8 +179,8 @@ def user_message(
     Returns ``(message, action)``; ``action == "settings"`` means the fix is in
     Settings -> API Keys, so the UI can link there.
     """
-    provider = _PROVIDER_NAMES.get(model.split("/", 1)[0], "the model provider")
-    status = getattr(error, "status_code", None)
+    provider = _provider_display_name(model)
+    status = _extract_status_code(error)
     name = type(error).__name__ if error is not None else ""
     if failure_class == FailureClass.AUTH_CONFIG:
         if status in (401, 403) or name in ("AuthenticationError", "PermissionDeniedError"):
@@ -145,6 +206,8 @@ def user_message(
         return (f"{provider} is rate-limiting requests. Wait a minute and try again.", None)
     if failure_class == FailureClass.PROVIDER_5XX:
         return (f"{provider} is having problems right now. Try again shortly.", None)
+    if failure_class == FailureClass.CONNECTION:
+        return (f"Couldn't reach {provider}. Check your connection and try again.", None)
     if failure_class == FailureClass.TIMEOUT:
         return ("The model stopped responding (timeout).", None)
     if failure_class == FailureClass.CONTEXT_OVERFLOW:
@@ -197,21 +260,29 @@ def log_attempt(
     data_started: bool,
     outcome: str,
     turn_log: Any | None = None,
+    error: BaseException | None = None,
 ) -> None:
-    fields = {
+    fields: dict[str, Any] = {
         "attempt": attempt,
         "failure_class": failure_class.value if failure_class else None,
         "backoff_seconds": backoff_seconds,
         "data_started": data_started,
         "outcome": outcome,
     }
+    if error is not None:
+        fields["error_type"] = type(error).__name__
+        status_code = _extract_status_code(error)
+        if status_code is not None:
+            fields["status_code"] = status_code
     logger.info(
-        "LLM attempt=%d class=%s backoff=%s data_started=%s outcome=%s",
+        "LLM attempt=%d class=%s backoff=%s data_started=%s outcome=%s error_type=%s status_code=%s",
         fields["attempt"],
         fields["failure_class"],
         fields["backoff_seconds"],
         fields["data_started"],
         fields["outcome"],
+        fields.get("error_type"),
+        fields.get("status_code"),
     )
     if turn_log is not None:
         turn_log.log_context_event("llm_attempt", **fields)
@@ -234,6 +305,7 @@ async def wait_before_retry(
         data_started=False,
         outcome="retrying",
         turn_log=turn_log,
+        error=error,
     )
     await asyncio.sleep(delay)
     return delay
@@ -253,14 +325,19 @@ async def stream_chunks_with_timeouts(
                 completion(**kwargs), timeout=connection_timeout
             )
             iterator = response_stream.__aiter__()
+            idle_timeout = min(
+                settings.LLM_STREAM_IDLE_TIMEOUT_SECONDS,
+                settings.LLM_OVERALL_TIMEOUT_SECONDS,
+            )
+            # First chunk includes full prefill + reasoning TTFT, so give it
+            # the stream-idle budget (60s) rather than the 10s connect timeout.
             try:
                 first_chunk = await asyncio.wait_for(
-                    iterator.__anext__(), timeout=connection_timeout
+                    iterator.__anext__(), timeout=idle_timeout
                 )
             except StopAsyncIteration:
                 return
             yield first_chunk
-            idle_timeout = settings.LLM_STREAM_IDLE_TIMEOUT_SECONDS
             while True:
                 try:
                     chunk = await asyncio.wait_for(
@@ -287,9 +364,16 @@ async def nonstream_completion_with_retry(
     logger: logging.Logger,
     operation: str,
     breaker: CircuitBreaker | None = None,
+    turn_log: Any | None = None,
+    timeout_seconds: float | None = None,
 ) -> Any:
+    effective_timeout = (
+        timeout_seconds
+        if timeout_seconds is not None
+        else settings.LLM_OVERALL_TIMEOUT_SECONDS
+    )
     call_kwargs = dict(kwargs)
-    call_kwargs["timeout"] = settings.LLM_OVERALL_TIMEOUT_SECONDS
+    call_kwargs["timeout"] = effective_timeout
     call_kwargs["num_retries"] = 0
     # #252/#240: the breaker MUST be shared across the calls in a turn so
     # cumulative cross-call failures trip the circuit and bound turn spend
@@ -301,7 +385,7 @@ async def nonstream_completion_with_retry(
 
     for attempt in range(1, settings.LLM_RETRY_COUNT + 2):
         try:
-            async with asyncio.timeout(settings.LLM_OVERALL_TIMEOUT_SECONDS):
+            async with asyncio.timeout(effective_timeout):
                 response = await completion(**call_kwargs)
         except asyncio.CancelledError:
             log_attempt(
@@ -311,13 +395,17 @@ async def nonstream_completion_with_retry(
                 backoff_seconds=None,
                 data_started=False,
                 outcome=f"{operation}:cancelled",
+                turn_log=turn_log,
             )
             raise
         except Exception as error:
             failure_class = classify_failure(error)
             breaker.record_failure()
+            # Never blindly retry CONTEXT_OVERFLOW here — non-streaming callers
+            # don't compact/shrink the payload between attempts.
             can_retry = (
-                should_retry(failure_class, data_started=False)
+                failure_class is not FailureClass.CONTEXT_OVERFLOW
+                and should_retry(failure_class, data_started=False)
                 and attempt <= settings.LLM_RETRY_COUNT
                 and not breaker.should_stop()
             )
@@ -327,6 +415,7 @@ async def nonstream_completion_with_retry(
                     attempt=attempt,
                     failure_class=failure_class,
                     logger=logger,
+                    turn_log=turn_log,
                 )
                 continue
             log_attempt(
@@ -336,6 +425,8 @@ async def nonstream_completion_with_retry(
                 backoff_seconds=None,
                 data_started=False,
                 outcome=f"{operation}:failed",
+                turn_log=turn_log,
+                error=error,
             )
             raise
         breaker.record_success()
@@ -346,6 +437,7 @@ async def nonstream_completion_with_retry(
             backoff_seconds=None,
             data_started=True,
             outcome=f"{operation}:success",
+            turn_log=turn_log,
         )
         return response
 

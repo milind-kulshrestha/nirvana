@@ -230,3 +230,127 @@ def test_tool_registered_read():
 
     tool = build_builtin_registry().get("get_market_internals")
     assert tool.classification == ToolClassification.READ
+
+
+def test_trend_skips_ma200_when_quote_missing(monkeypatch):
+    """Short-circuit _trend when price is unavailable to avoid wasted 200DMA fetches."""
+    ma_calls = []
+    monkeypatch.setattr(
+        mi.market_data,
+        "get_quote",
+        lambda sym: {"data": None, "meta": {"error": "not found"}},
+    )
+    monkeypatch.setattr(
+        mi.market_data,
+        "get_ma_200",
+        lambda sym: ma_calls.append(sym) or {"data": 100.0, "meta": {}},
+    )
+    assert mi._trend("MAFSMKX94") is None
+    assert ma_calls == []
+
+
+@pytest.mark.asyncio
+async def test_handle_get_market_internals_does_not_block_event_loop(monkeypatch, db):
+    """C224: heavy regime computation runs off the event loop so sibling coroutines proceed."""
+    import asyncio
+    import time
+    from app.lib.agent.builtin_tools import handle_get_market_internals
+    from app.lib.agent.tool_protocol import ToolContext
+
+    finished = False
+
+    def slow_compute(symbols, cache_key=None):
+        nonlocal finished
+        time.sleep(0.15)
+        finished = True
+        return {
+            "as_of": "2026-12-30T00:00:00+00:00",
+            "regime": "neutral",
+            "score": 50,
+            "components": [],
+            "meta": {"provider": "computed", "fetched_at": "2026-12-30T00:00:00+00:00", "inputs_stale": []},
+        }
+
+    monkeypatch.setattr(mi, "compute_regime", slow_compute)
+
+    ticks_during = 0
+
+    async def ticker():
+        nonlocal ticks_during
+        for _ in range(5):
+            await asyncio.sleep(0.02)
+            if not finished:
+                ticks_during += 1
+
+    res, _ = await asyncio.gather(
+        handle_get_market_internals({}, ToolContext(db=db, user_id=1)),
+        ticker(),
+    )
+    assert res.error is None
+    assert ticks_during > 0, "handle_get_market_internals blocked the event loop"
+
+
+@pytest.mark.asyncio
+async def test_handle_get_portfolio_does_not_block_event_loop_and_fetches_quotes_concurrently(monkeypatch, db):
+    """C224: get_portfolio runs off the event loop and parallelizes per-symbol quote lookups."""
+    import asyncio
+    import time
+    from app.lib import market_data
+    from app.lib.agent.builtin_tools import handle_get_portfolio
+    from app.lib.agent.tool_protocol import ToolContext
+    from app.models.portfolio_position import PortfolioPosition
+
+    for sym in ("AAPL", "MSFT", "NVDA", "AMD"):
+        db.add(
+            PortfolioPosition(
+                account_number="81960",
+                account_name="Retirement",
+                account_type="401k",
+                symbol=sym,
+                description=sym,
+                position_type="",
+                quantity=10.0,
+                avg_cost_basis=100.0,
+                cost_basis_total=1000.0,
+                broker_price=110.0,
+                broker_price_change=0.0,
+                current_value=1100.0,
+                today_gain_loss_dollar=0.0,
+                today_gain_loss_pct=0.0,
+                total_gain_loss_dollar=100.0,
+                total_gain_loss_pct=10.0,
+                percent_of_account=25.0,
+            )
+        )
+    db.commit()
+
+    done_count = 0
+
+    def slow_quote(sym):
+        nonlocal done_count
+        time.sleep(0.12)
+        done_count += 1
+        return {"data": {"price": 120.0}, "meta": {}}
+
+    monkeypatch.setattr(market_data, "get_quote", slow_quote)
+
+    ticks_during = 0
+
+    async def ticker():
+        nonlocal ticks_during
+        for _ in range(5):
+            await asyncio.sleep(0.02)
+            if done_count < 4:
+                ticks_during += 1
+
+    t0 = time.monotonic()
+    res, _ = await asyncio.gather(
+        handle_get_portfolio({}, ToolContext(db=db, user_id=1)),
+        ticker(),
+    )
+    elapsed = time.monotonic() - t0
+    assert res.error is None
+    assert ticks_during > 0, "handle_get_portfolio blocked the event loop"
+    # 4 quotes @ 120ms each: serial would take >=0.48s; parallel should finish well under 0.35s.
+    assert elapsed < 0.35, f"portfolio quotes ran serially ({elapsed:.2f}s)"
+

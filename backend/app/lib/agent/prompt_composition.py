@@ -122,8 +122,25 @@ def compose_system_prompt_parts(
         if ci is not None:
             ci_bodies.append(ci.body)
 
+    # Resolve active skill slugs for dynamic prompt pruning.
+    available_skill_slugs: set[str] | None = None
+    if agent is not None:
+        available_skill_slugs = {entry["slug"] for entry in skill_catalog}
+    else:
+        available_skill_slugs = {s.slug for s in files_skills.list_skills()}
+
+    effective_denied = set(denied_tools or ())
+    if not available_skill_slugs:
+        effective_denied.add("skill")
+
     parts: list[tuple[str, str]] = [
-        ("system", system_layer(denied_tools=denied_tools))
+        (
+            "system",
+            system_layer(
+                denied_tools=effective_denied or None,
+                available_skill_slugs=available_skill_slugs,
+            ),
+        )
     ]
     if agent is not None:
         parts.append(

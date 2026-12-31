@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -24,6 +25,7 @@ ET = ZoneInfo("America/New_York")
 VIEW_SLUG = "daily-briefing"
 AGENT_SLUG = "daily-briefing"
 TURN_TIMEOUT_SECONDS = 600
+_BRIEFING_RUN_LOCK = threading.Lock()
 
 # Headless Ask never blocks — it creates a PendingAction and the turn moves on,
 # i.e. an un-allowed save would silently never persist. The allow-list is
@@ -45,6 +47,8 @@ RUN_DENY = (
     "save_script",
     "export_report",
     "propose_action",
+    "workspace:delete",
+    "workspace:run",
 )
 
 
@@ -159,10 +163,21 @@ async def _run_agent_turn(
     )
     final = {"content": "", "error": None}
     async for event in agent.stream_response([{"role": "user", "content": prompt}]):
-        if event["type"] == "done":
+        ev_type = event["type"]
+        if ev_type == "done":
             final["content"] = event.get("content", "")
-        elif event["type"] == "error":
+        elif ev_type == "error":
             final["error"] = event.get("message", "unknown agent error")
+        elif ev_type in ("incomplete", "malformed"):
+            final["error"] = (
+                event.get("message")
+                or f"agent turn {ev_type}: {event.get('reason', 'unknown')}"
+            )
+        elif ev_type == "waiting_for_action":
+            final["error"] = (
+                f"headless run blocked waiting for confirmation "
+                f"(action_id={event.get('action_id')})"
+            )
     return final
 
 
@@ -268,6 +283,11 @@ def run_daily_briefing(
                     timeout=TURN_TIMEOUT_SECONDS,
                 )
             )
+        except asyncio.TimeoutError:
+            final = {
+                "content": "",
+                "error": f"agent turn timed out after {TURN_TIMEOUT_SECONDS}s",
+            }
         except Exception as e:
             final = {"content": "", "error": f"agent turn crashed: {e}"}
 

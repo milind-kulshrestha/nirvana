@@ -164,7 +164,7 @@ def resolve_model(conversation) -> str:
         if agent_model and agent_model in _known_model_ids():
             return agent_model
 
-    return DEFAULT_MODEL
+    return settings.DEFAULT_MODEL
 
 
 def _known_model_ids() -> set[str]:
@@ -180,14 +180,14 @@ def _config_key_value(config_key: str) -> str | None:
 
 def _resolve_legacy_model(model_id: str | None) -> str | None:
     """Map a pre-OpenRouter built-in id: keep it when its direct provider key is
-    configured, else its OpenRouter equivalent (or DEFAULT_MODEL if it has none).
+    configured, else its OpenRouter equivalent (or settings.DEFAULT_MODEL if it has none).
     Non-legacy ids pass through unchanged."""
     if model_id not in LEGACY_BUILTINS:
         return model_id
     mapped, direct_key = LEGACY_BUILTINS[model_id]
     if _config_key_value(direct_key):
         return model_id
-    return mapped or DEFAULT_MODEL
+    return mapped or settings.DEFAULT_MODEL
 
 
 def _get_api_key_for_model(model_id: str) -> str | None:
@@ -265,8 +265,11 @@ class InvestmentAgent:
                     from dataclasses import replace
 
                     self.config = replace(self.config, permissions_config=user_config)
-            except Exception:
-                pass  # Config unavailable — use defaults
+            except Exception as perm_err:
+                logger.warning(
+                    "Failed to load permissions from config; falling back to defaults: %s",
+                    perm_err,
+                )
 
         self.skill_manager = None
         self.registry = build_builtin_registry()
@@ -276,11 +279,54 @@ class InvestmentAgent:
             conversation_id=conversation_id,
             skill_manager=self.skill_manager,
             trigger=trigger,
+            permissions_config=self.config.permissions_config,
         )
 
         # Resolve the conversation row once per turn (each chat request builds
         # a fresh InvestmentAgent; see services/chat_service.py).
         conversation = self._load_conversation()
+
+        # Dynamic skill & MCP scoping: if a skill was deleted (or none are
+        # enabled for this agent-bound thread), prune the `skill` tool so the
+        # model never sees or invokes a dead skill harness.
+        self._mcp_server_slugs: list[str] | None = None
+        active_skill_slugs: frozenset[str] | None = None
+        try:
+            from app.lib.files import agents as files_agents
+            from app.lib.files import skills as files_skills
+            from app.lib.files.base import SlugError
+
+            conv_agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
+            bound_agent = None
+            if conv_agent_slug:
+                try:
+                    bound_agent = files_agents.get_agent(conv_agent_slug)
+                except SlugError:
+                    bound_agent = None
+
+            if bound_agent is not None:
+                conv_skills = list(getattr(conversation, "skill_slugs", None) or [])
+                valid_skills: set[str] = set()
+                for s_slug in conv_skills:
+                    try:
+                        if files_skills.get_skill(s_slug) is not None:
+                            valid_skills.add(s_slug)
+                    except SlugError:
+                        continue
+                active_skill_slugs = frozenset(valid_skills)
+            else:
+                on_disk_skills = {s.slug for s in files_skills.list_skills()}
+                if not on_disk_skills:
+                    active_skill_slugs = frozenset()
+
+            if conversation is not None:
+                raw_mcp = getattr(conversation, "mcp_server_slugs", None)
+                if isinstance(raw_mcp, list):
+                    self._mcp_server_slugs = list(raw_mcp)
+        except Exception:
+            pass
+
+        self.tool_context.allowed_skill_slugs = active_skill_slugs
 
         # Model: explicit override (e.g. user picked a chip) wins, otherwise
         # silent fallback through conversation.model → agent.model → DEFAULT.
@@ -298,6 +344,9 @@ class InvestmentAgent:
             )
             or []
         )
+        if active_skill_slugs is not None and len(active_skill_slugs) == 0:
+            self.registry.unregister("skill")
+            denied_tools.add("skill")
         self.system_prompt_parts = compose_system_prompt_parts(
             conversation=conversation,
             memory_facts=memory_facts,
@@ -359,6 +408,20 @@ class InvestmentAgent:
                 cw = entry.get("context_window")
                 if isinstance(cw, int) and cw > 0:
                     return cw
+        candidates = [model]
+        if model.startswith("openrouter/"):
+            stripped = model.removeprefix("openrouter/")
+            candidates.append(stripped)
+            if "/" in stripped:
+                candidates.append(stripped.split("/", 1)[1])
+        for cand in candidates:
+            try:
+                info = litellm.get_model_info(cand)
+                cw = info.get("max_input_tokens") or info.get("max_tokens")
+                if isinstance(cw, int) and cw > 0:
+                    return cw
+            except Exception:
+                continue
         return 200_000
 
     async def _assemble_tool_pool(self) -> None:
@@ -372,7 +435,20 @@ class InvestmentAgent:
         if self.registry.is_frozen:
             return
         try:
-            self.registry.merge(await assemble_mcp_tools())
+            scoped_mcp = getattr(self, "_mcp_server_slugs", None)
+            if scoped_mcp is not None:
+                from app.lib.files import mcp_servers as mcp_files
+
+                allowed_set = set(scoped_mcp)
+                servers = [
+                    s
+                    for s in mcp_files.list_servers(enabled_only=True)
+                    if s.slug in allowed_set
+                ]
+                mcp_tools = await assemble_mcp_tools(servers=servers)
+            else:
+                mcp_tools = await assemble_mcp_tools()
+            self.registry.merge(mcp_tools)
         except Exception:  # noqa: BLE001 — MCP must never break turn assembly
             logger.warning(
                 "MCP tool assembly failed; continuing with built-ins", exc_info=True
@@ -391,14 +467,33 @@ class InvestmentAgent:
             return []
 
         facts = (
-            self.db.query(MemoryFact).filter(MemoryFact.user_id == self.user_id).all()
+            self.db.query(MemoryFact)
+            .filter(MemoryFact.user_id == self.user_id)
+            .order_by(MemoryFact.id.asc())
+            .limit(100)
+            .all()
         )
         return [{"type": f.fact_type, "content": f.content} for f in facts]
 
+    @staticmethod
+    def _supports_anthropic_cache_control(model: str) -> bool:
+        lower = (model or "").lower()
+        return "anthropic/" in lower or lower.startswith("claude-")
+
     def _build_litellm_kwargs(self, messages: list[dict], tools: list[dict]) -> dict:
         """Build kwargs for litellm.acompletion call."""
-        openai_messages = convert_messages_to_openai(messages, self.system_prompt)
-        openai_tools = anthropic_tools_to_openai(tools) if tools else []
+        cache_anthropic = self._supports_anthropic_cache_control(self.model)
+        openai_messages = convert_messages_to_openai(
+            messages,
+            self.system_prompt,
+            system_parts=getattr(self, "system_prompt_parts", None),
+            cache_anthropic=cache_anthropic,
+        )
+        openai_tools = (
+            anthropic_tools_to_openai(tools, cache_anthropic=cache_anthropic)
+            if tools
+            else []
+        )
         api_key = _get_api_key_for_model(self.model)
         kwargs: dict = {
             "model": self.model,
@@ -438,6 +533,7 @@ class InvestmentAgent:
         leave the turn with no ``turn_end`` at all (#321, C188).
         """
         self._turn_log = None
+        self._in_flight_tools: list[str] = []
         inner = self._stream_response(messages, resume_context=resume_context)
         try:
             async with aclosing(inner):
@@ -446,9 +542,22 @@ class InvestmentAgent:
         except (asyncio.CancelledError, GeneratorExit):
             turn_log = self._turn_log
             if turn_log is not None and not turn_log.ended:
-                turn_log.log_context_event("cancelled", phase="tools")
+                extra: dict = {"phase": "tools"}
+                if self._in_flight_tools:
+                    extra["in_flight"] = list(self._in_flight_tools)
+                turn_log.log_context_event("cancelled", **extra)
                 turn_log.log_turn_end()
             raise
+        except Exception as exc:
+            turn_log = self._turn_log
+            if turn_log is not None and not turn_log.ended:
+                turn_log.log_context_event(
+                    "error", error_type=type(exc).__name__
+                )
+                turn_log.log_turn_end()
+            raise
+        finally:
+            self._in_flight_tools = []
 
     async def _drain_tool_events(self, coro, holder: dict):
         """Run ``coro`` while yielding events tools push via ``ToolContext.emit``.
@@ -480,6 +589,10 @@ class InvestmentAgent:
                 getter.cancel()
             if not task.done():
                 task.cancel()
+                try:
+                    await task
+                except BaseException:
+                    pass
 
     async def _stream_response(
         self,
@@ -540,7 +653,11 @@ class InvestmentAgent:
         else:
             query_text = str(raw_content)
 
-        scratchpad = Scratchpad(query_text, conversation_id=self.conversation_id)
+        scratchpad = Scratchpad(
+            query_text,
+            conversation_id=self.conversation_id,
+            turn_scoped=(resume_context is None),
+        )
 
         # Resume-after-confirmation: prime the scratchpad with the executed
         # tool result so the agent can continue its plan instead of stalling.
@@ -586,7 +703,10 @@ class InvestmentAgent:
                     conversation.session_memory = _sm_copy
                     self.db.commit()
                 except Exception:
-                    pass  # non-fatal
+                    try:
+                        self.db.rollback()
+                    except Exception:
+                        pass
         # iteration 1: raw query, or the resume prompt when continuing after a
         # confirmed action (already carries the executed tool result).
         current_prompt = resume_prompt if resume_prompt else query_text
@@ -640,6 +760,9 @@ class InvestmentAgent:
                     self.model,
                     exc,
                     extra=self._log_extra(iteration),
+                )
+                turn_log.log_context_event(
+                    "unmapped_model", iteration=iteration, model=self.model
                 )
                 turn_log.log_turn_end()
                 yield {"type": "error", "message": str(exc)}
@@ -733,12 +856,20 @@ class InvestmentAgent:
                         hidden = getattr(cost_chunk, "_hidden_params", None)
                         if hidden:
                             response_cost = hidden.get("response_cost")
+                    # OpenRouter reports actual billed USD on usage.cost while
+                    # LiteLLM leaves streaming _hidden_params["response_cost"] = None.
+                    if response_cost is None and usage is not None:
+                        raw_usage_cost = getattr(usage, "cost", None)
+                        if isinstance(raw_usage_cost, (int, float)) and not isinstance(
+                            raw_usage_cost, bool
+                        ):
+                            response_cost = float(raw_usage_cost)
                     if response_cost is None and usage is not None:
                         try:
                             prompt_cost, completion_cost = cost_per_token(
                                 model=self.model,
-                                prompt_tokens=usage.prompt_tokens,
-                                completion_tokens=usage.completion_tokens,
+                                prompt_tokens=usage.prompt_tokens or 0,
+                                completion_tokens=usage.completion_tokens or 0,
                             )
                             response_cost = (prompt_cost or 0.0) + (
                                 completion_cost or 0.0
@@ -760,8 +891,8 @@ class InvestmentAgent:
                     )
                     turn_log.log_llm_call(
                         iteration=iteration,
-                        input_tokens=usage.prompt_tokens if usage else 0,
-                        output_tokens=usage.completion_tokens if usage else 0,
+                        input_tokens=usage.prompt_tokens if usage else None,
+                        output_tokens=usage.completion_tokens if usage else None,
                         cost_usd=response_cost,
                         duration_ms=llm_duration_ms,
                         finish_reason=finish_reason,
@@ -829,7 +960,7 @@ class InvestmentAgent:
                     turn_log.log_context_event("cancelled", iteration=iteration)
                     turn_log.log_turn_end()
                     raise
-                except litellm.ContextWindowExceededError:
+                except litellm.ContextWindowExceededError as error:
                     failure_class = FailureClass.CONTEXT_OVERFLOW
                     llm_breaker.record_failure()
                     self._log_interrupted_call(
@@ -849,11 +980,15 @@ class InvestmentAgent:
                             data_started=True,
                             outcome="incomplete",
                             turn_log=turn_log,
+                            error=error,
                         )
                         turn_log.log_turn_end()
+                        message, action = user_message(failure_class, error, self.model)
                         yield {
                             "type": "incomplete",
                             "reason": failure_class.value,
+                            "message": message,
+                            "action": action,
                             "content": full_response_text or None,
                         }
                         return
@@ -870,20 +1005,36 @@ class InvestmentAgent:
                             data_started=False,
                             outcome="retrying",
                             turn_log=turn_log,
+                            error=error,
                         )
                         turn_log.log_context_event(
                             "overflow_retry",
                             iteration=iteration,
                             retry=overflow_retries,
                         )
-                        scratchpad.clear_oldest_tool_results(
+                        # Escalate across retries: retry 1 keeps overflow_keep_tool_uses;
+                        # retry 2+ clears all tool results and trims oldest prior history.
+                        keep_n = (
                             self.config.overflow_keep_tool_uses
+                            if overflow_retries == 1
+                            else 0
                         )
-                        current_prompt = build_iteration_prompt(
-                            query_text,
-                            scratchpad.get_tool_results(),
-                            scratchpad.format_tool_usage_for_prompt(),
-                        )
+                        cleared = scratchpad.clear_oldest_tool_results(keep_n)
+                        if (overflow_retries >= 2 or cleared == 0) and context_messages:
+                            drop = max(1, len(context_messages) // 2)
+                            context_messages = context_messages[drop:]
+                            while (
+                                context_messages
+                                and context_messages[0].get("role") != "user"
+                            ):
+                                context_messages.pop(0)
+                        tool_text = scratchpad.get_tool_results()
+                        if tool_text:
+                            current_prompt = build_iteration_prompt(
+                                query_text,
+                                tool_text,
+                                scratchpad.format_tool_usage_for_prompt(),
+                            )
                         restart_iteration = True
                         break
                     log_attempt(
@@ -896,14 +1047,18 @@ class InvestmentAgent:
                             "circuit-open" if llm_breaker.should_stop() else "exhausted"
                         ),
                         turn_log=turn_log,
+                        error=error,
                     )
                     turn_log.log_context_event(
                         "overflow_exhausted", iteration=iteration
                     )
                     turn_log.log_turn_end()
+                    message, action = user_message(failure_class, error, self.model)
                     yield {
                         "type": "error",
-                        "message": "Context overflow after bounded retries.",
+                        "message": message,
+                        "kind": failure_class.value,
+                        "action": action,
                     }
                     return
                 except Exception as error:
@@ -926,6 +1081,7 @@ class InvestmentAgent:
                             data_started=True,
                             outcome="incomplete",
                             turn_log=turn_log,
+                            error=error,
                         )
                         turn_log.log_turn_end()
                         message, action = user_message(failure_class, error, self.model)
@@ -961,6 +1117,7 @@ class InvestmentAgent:
                             "circuit-open" if llm_breaker.should_stop() else "failed"
                         ),
                         turn_log=turn_log,
+                        error=error,
                     )
                     turn_log.log_turn_end()
                     message, action = user_message(failure_class, error, self.model)
@@ -1165,31 +1322,28 @@ class InvestmentAgent:
                                 conv.session_memory = existing
                                 self.db.commit()
                         except Exception:
-                            pass  # non-fatal — feedback injection is best-effort
-                turn_log.log_turn_end(response_length=len(full_response_text))
-                # Extract session memory at end of turn (F-M4). Extraction is
-                # best-effort and typed: only a ``success`` outcome with a real
-                # summary is persisted; failure is non-fatal and observable via
-                # the memory_extraction telemetry event (#236).
+                            try:
+                                self.db.rollback()
+                            except Exception:
+                                pass
+                # Extract session memory at end of turn (F-M4) BEFORE closing
+                # turn_log so its telemetry belongs to this turn.
                 if self.config.session_memory_enabled and self.conversation_id:
                     try:
                         from app.lib.agent import session_memory
 
+                        fresh_conv = self._load_conversation()
                         prior_summary = None
-                        if conversation is not None and isinstance(
-                            conversation.session_memory, dict
+                        if fresh_conv is not None and isinstance(
+                            fresh_conv.session_memory, dict
                         ):
-                            prior_summary = conversation.session_memory.get("summary")
+                            prior_summary = fresh_conv.session_memory.get("summary")
                         summary_result = await session_memory.extract_session_summary(
                             tool_results=scratchpad.get_tool_results(),
                             query=query_text,
                             assistant_response=full_response_text,
                             prior_summary=prior_summary,
                             turn_log=turn_log,
-                            # #252: share the turn-scoped llm breaker so this
-                            # end-of-turn extraction counts against the same
-                            # cumulative failure/spend bound as the turn's LLM
-                            # calls, instead of getting a fresh retry budget.
                             breaker=llm_breaker,
                         )
                         if (
@@ -1203,6 +1357,7 @@ class InvestmentAgent:
                             )
                     except Exception as e:
                         logger.debug("Session memory extraction failed: %s", e)
+                turn_log.log_turn_end(response_length=len(full_response_text))
                 return
 
             # ── Parse all pending tool calls ────────────────────────────
@@ -1226,6 +1381,12 @@ class InvestmentAgent:
                         "Malformed tool arguments for %s — failing closed",
                         tool_name,
                         extra=self._log_extra(iteration),
+                    )
+                    turn_log.log_context_event(
+                        "malformed_tool_args",
+                        iteration=iteration,
+                        tool=tool_name,
+                        reason="tool_arguments",
                     )
                     turn_log.log_turn_end()
                     yield {
@@ -1281,6 +1442,12 @@ class InvestmentAgent:
                             exc.message,
                             extra=self._log_extra(iteration),
                         )
+                        turn_log.log_context_event(
+                            "malformed_tool_args",
+                            iteration=iteration,
+                            tool=tool_name,
+                            reason=reason,
+                        )
                         turn_log.log_turn_end()
                         yield {
                             "type": "malformed",
@@ -1335,7 +1502,24 @@ class InvestmentAgent:
                             skill_name,
                             extra=self._log_extra(iteration),
                         )
-                        results[pos] = None  # sentinel: skip
+                        skip_msg = json.dumps(
+                            {
+                                "status": "already_loaded",
+                                "skill": skill_name,
+                                "message": f"Skill '{skill_name}' was already loaded in this turn.",
+                            }
+                        )
+                        results[pos] = skip_msg
+                        turn_log.log_tool_call(
+                            iteration=iteration,
+                            tool_name=tool_name,
+                            tool_input=tool_input,
+                            output=skip_msg,
+                            duration_ms=0,
+                            success=True,
+                            permission="allow",
+                            permission_source="dedup",
+                        )
                         continue
 
                 # Soft limit check (keyed by tool:operation for composites)
@@ -1354,8 +1538,20 @@ class InvestmentAgent:
 
                 tool = self.registry.get(tool_name)
                 if tool is None:
-                    results[pos] = json.dumps({"error": f"Unknown tool: {tool_name}"})
+                    err_msg = f"Unknown tool: {tool_name}"
+                    results[pos] = json.dumps({"error": err_msg})
                     tool_breaker.record_failure()
+                    turn_log.log_tool_call(
+                        iteration=iteration,
+                        tool_name=tool_name,
+                        tool_input=tool_input,
+                        output=results[pos],
+                        duration_ms=0,
+                        success=False,
+                        error=err_msg,
+                        permission="deny",
+                        permission_source="unknown_tool",
+                    )
                     yield {
                         "type": "permission_decision",
                         "tool": tool_name,
@@ -1388,21 +1584,44 @@ class InvestmentAgent:
                     tool, tool_input, self.tool_context, classification
                 )
                 if violation is not None:
+                    err_msg = (
+                        f"Mutation blocked by rule '{violation.rule}': "
+                        f"{violation.message}"
+                    )
                     results[pos] = json.dumps(
                         {
-                            "error": (
-                                f"Mutation blocked by rule '{violation.rule}': "
-                                f"{violation.message}"
-                            ),
+                            "error": err_msg,
                             "rule": violation.rule,
                         }
                     )
                     tool_breaker.record_failure()
+                    turn_log.log_tool_call(
+                        iteration=iteration,
+                        tool_name=tool_name,
+                        tool_input=tool_input,
+                        output=results[pos],
+                        duration_ms=0,
+                        success=False,
+                        error=err_msg,
+                        permission="deny",
+                        permission_source=f"rule:{violation.rule}",
+                    )
                     continue
 
                 if isinstance(decision, Deny):
-                    results[pos] = json.dumps(
-                        {"error": f"Tool denied: {decision.message}"}
+                    err_msg = f"Tool denied: {decision.message}"
+                    results[pos] = json.dumps({"error": err_msg})
+                    tool_breaker.record_failure()
+                    turn_log.log_tool_call(
+                        iteration=iteration,
+                        tool_name=tool_name,
+                        tool_input=tool_input,
+                        output=results[pos],
+                        duration_ms=0,
+                        success=False,
+                        error=err_msg,
+                        permission="deny",
+                        permission_source=getattr(decision, "source", None),
                     )
                 elif isinstance(decision, Ask):
                     # Ask must run serially (needs DB interaction)
@@ -1432,26 +1651,17 @@ class InvestmentAgent:
                         }
                     )
 
-                batch_start = time.monotonic()
-                # Drain progress events tools emit while they run (e.g. a
-                # delegate_task's subagent steps) so a long tool isn't a black
-                # box (#322). ponytail: read batch only — the serial path runs
-                # WRITE tools, none of which emit yet.
-                holder: dict = {}
-                async for tool_event in self._drain_tool_events(
-                    execute_tool_batch(
-                        batch_calls,
-                        self.tool_context,
-                        concurrency=self.config.read_concurrency,
-                    ),
-                    holder,
-                ):
-                    yield tool_event
-                batch_results = holder["result"]
-                batch_elapsed_ms = int((time.monotonic() - batch_start) * 1000)
-                per_tool_ms = batch_elapsed_ms // max(len(batch_results), 1)
+                in_flight_by_idx: dict[int, str] = {
+                    idx: pc["tool_name"] for idx, (_pos, pc) in enumerate(read_batch)
+                }
+                self._in_flight_tools = list(in_flight_by_idx.values())
 
-                for (pos, _pc), result_obj in zip(read_batch, batch_results):
+                def _on_read_complete(
+                    batch_idx: int, result_obj, tool_elapsed_ms: int
+                ) -> None:
+                    in_flight_by_idx.pop(batch_idx, None)
+                    self._in_flight_tools = list(in_flight_by_idx.values())
+                    pos, _pc = read_batch[batch_idx]
                     result_str = (
                         json.dumps(result_obj.error_payload())
                         if result_obj.is_error
@@ -1463,7 +1673,7 @@ class InvestmentAgent:
                         tool_name=_pc["tool_name"],
                         tool_input=_pc["tool_input"],
                         output=result_str,
-                        duration_ms=per_tool_ms,
+                        duration_ms=tool_elapsed_ms,
                         success=not result_obj.is_error,
                         error=result_obj.error if result_obj.is_error else None,
                         permission="allow"
@@ -1483,6 +1693,23 @@ class InvestmentAgent:
                     else:
                         tool_breaker.record_success()
                         results[pos] = str(result_obj)
+
+                # Drain progress events tools emit while they run (e.g. a
+                # delegate_task's subagent steps) so a long tool isn't a black
+                # box (#322). ponytail: read batch only — the serial path runs
+                # WRITE tools, none of which emit yet.
+                holder: dict = {}
+                async for tool_event in self._drain_tool_events(
+                    execute_tool_batch(
+                        batch_calls,
+                        self.tool_context,
+                        concurrency=self.config.read_concurrency,
+                        on_complete=_on_read_complete,
+                    ),
+                    holder,
+                ):
+                    yield tool_event
+                self._in_flight_tools = []
 
             # ── Execute serial queue one at a time ───────────────────
             for pos, pc in serial_queue:
@@ -1614,6 +1841,7 @@ class InvestmentAgent:
                 else:
                     # Allow — execute immediately
                     serial_start = time.monotonic()
+                    self._in_flight_tools = [tool_name]
                     try:
                         if tool_name == "propose_action" and self.conversation_id:
                             tool_input["_conversation_id"] = self.conversation_id
@@ -1678,6 +1906,7 @@ class InvestmentAgent:
                             permission="allow",
                             permission_source=getattr(decision, "source", None),
                         )
+                    self._in_flight_tools = []
 
             # ── Emit results in original order ───────────────────────
             for pos, pc in enumerate(parsed_calls):
@@ -1697,9 +1926,14 @@ class InvestmentAgent:
                     tool_name, tool_input
                 )
                 scratchpad.record_tool_call(tool_key, query_arg)
-                result_handle, model_view = result_store.store(
-                    self.conversation_id, tool_name, tool_input, result
-                )
+                # Never re-spill read_result's own bounded slice into a new
+                # receipt handle (prevents infinite receipt loops).
+                if tool_name == "read_result":
+                    result_handle, model_view = None, result
+                else:
+                    result_handle, model_view = result_store.store(
+                        self.conversation_id, tool_name, tool_input, result
+                    )
                 scratchpad.add_tool_result(
                     tool_name,
                     tool_input,
@@ -1782,44 +2016,54 @@ class InvestmentAgent:
                 }
                 return
 
-            # Context threshold management
+            # Context threshold management — adapt to smaller model windows too.
             from app.lib.agent.compaction import should_compact, compact_context
 
-            token_count = scratchpad.estimate_tokens(
-                self.system_prompt,
-                query_text,
-                model=self.model,
-                prior_messages=context_messages,
-                tools=all_tool_schemas,
+            effective_threshold = min(
+                self.config.context_threshold,
+                max(8_000, int(self._model_context_window() * 0.6)),
             )
+
+            def _current_tokens() -> int:
+                return scratchpad.estimate_tokens(
+                    self.system_prompt,
+                    query_text,
+                    model=self.model,
+                    prior_messages=context_messages,
+                    tools=all_tool_schemas,
+                )
+
+            token_count = _current_tokens()
             if should_compact(
-                token_count=token_count, threshold=self.config.context_threshold
+                token_count=token_count, threshold=effective_threshold
             ):
                 await run_hooks(
                     "pre_compaction",
                     {
                         "conversation_id": self.conversation_id,
                         "token_count": token_count,
-                        "threshold": self.config.context_threshold,
+                        "threshold": effective_threshold,
                     },
                 )
                 result = compact_context(
                     scratchpad=scratchpad,
                     token_count=token_count,
-                    threshold=self.config.context_threshold,
+                    threshold=effective_threshold,
                     keep_tool_uses=self.config.keep_tool_uses,
+                    recheck_tokens=_current_tokens,
                 )
                 if result["cleared"] > 0:
+                    kept = result.get("kept", self.config.keep_tool_uses)
                     turn_log.log_context_event(
                         "compaction",
                         tier=result["tier"],
                         cleared=result["cleared"],
-                        kept=self.config.keep_tool_uses,
+                        kept=kept,
                     )
                     yield {
                         "type": "context_cleared",
                         "cleared_count": result["cleared"],
-                        "kept_count": self.config.keep_tool_uses,
+                        "kept_count": kept,
                         "tier": result["tier"],
                     }
 
@@ -1916,6 +2160,8 @@ async def extract_memory_facts(
             },
             logger=logger,
             operation="memory-facts",
+            turn_log=turn_log,
+            timeout_seconds=min(settings.LLM_OVERALL_TIMEOUT_SECONDS, 30.0),
         )
         result = validate_long_term_facts(response)
         fill_cost_fallback(

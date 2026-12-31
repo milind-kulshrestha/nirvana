@@ -66,13 +66,20 @@ class VerifierResult:
     repaired: bool = False
 
 
+def _parse_utc_dt(raw: str) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(raw)
+    except (ValueError, TypeError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 def _as_of_dt(claim: NumericClaim) -> datetime | None:
     if not claim.as_of:
         return None
-    try:
-        return datetime.fromisoformat(claim.as_of)
-    except ValueError:
-        return None
+    return _parse_utc_dt(claim.as_of)
 
 
 def _is_stale(claim: NumericClaim, envelope: Any, *, now: datetime) -> bool:
@@ -82,6 +89,8 @@ def _is_stale(claim: NumericClaim, envelope: Any, *, now: datetime) -> bool:
     ``expires_at`` wins over ``ttl_seconds`` when set. Recomputed here because
     the frozen ``is_stale`` reflects when the tool ran, not now.
     """
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
     as_of = _as_of_dt(claim)
     if as_of is None:
         # No timestamp to judge — treated as a provenance gap, not freshness.
@@ -89,10 +98,9 @@ def _is_stale(claim: NumericClaim, envelope: Any, *, now: datetime) -> bool:
     meta = envelope.get("meta", {}) if isinstance(envelope, dict) else {}
     expires_raw = meta.get("expires_at")
     if expires_raw:
-        try:
-            return now > datetime.fromisoformat(expires_raw)
-        except ValueError:
-            pass
+        expires_dt = _parse_utc_dt(str(expires_raw))
+        if expires_dt is not None:
+            return now > expires_dt
     ttl = meta.get("ttl_seconds")
     if not isinstance(ttl, (int, float)):
         return False

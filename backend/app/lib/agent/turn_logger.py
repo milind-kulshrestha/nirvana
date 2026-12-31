@@ -86,6 +86,7 @@ class TurnLogger:
         self._total_input_tokens: int = 0
         self._total_output_tokens: int = 0
         self._total_cost: float = 0.0
+        self._has_cost: bool = False
         self._total_tool_calls: int = 0
         self._iterations: int = 0
         self._response_length: int = 0
@@ -138,7 +139,9 @@ class TurnLogger:
         # contribute 0 to the running totals rather than crashing on None (#230).
         self._total_input_tokens += input_tokens or 0
         self._total_output_tokens += output_tokens or 0
-        self._total_cost += cost or 0.0
+        if cost is not None:
+            self._total_cost += cost
+            self._has_cost = True
         if response_text:
             self._response_length = len(response_text)
 
@@ -204,13 +207,31 @@ class TurnLogger:
                 entry["perm_source"] = permission_source
         self._append(entry)
 
+    _ALWAYS_LOG_CONTEXT_KINDS = frozenset(
+        {
+            "llm_attempt",
+            "cancelled",
+            "overflow_retry",
+            "overflow_exhausted",
+            "breaker_tripped",
+            "verifier_retry",
+            "waiting_for_action",
+            "iteration_limit",
+            "duplicate_resume_rejected",
+            "child_timeout",
+            "error",
+            "malformed_tool_args",
+            "unmapped_model",
+        }
+    )
+
     def log_context_event(
         self,
         kind: str,
         **kwargs: Any,
     ) -> None:
         """Log compaction, overflow retry, or circuit breaker events."""
-        if not self.detailed:
+        if not self.detailed and kind not in self._ALWAYS_LOG_CONTEXT_KINDS:
             return
         entry: dict[str, Any] = {
             "event": "context_event",
@@ -262,6 +283,11 @@ class TurnLogger:
         usage, cost, and a short content-free ``reason`` code.
         """
         cost = _as_number_or_none(cost_usd)
+        self._total_input_tokens += input_tokens or 0
+        self._total_output_tokens += output_tokens or 0
+        if cost is not None:
+            self._total_cost += cost
+            self._has_cost = True
         entry: dict[str, Any] = {
             "event": "memory_extraction",
             "ts": _now_iso(),
@@ -284,10 +310,10 @@ class TurnLogger:
             "iters": self._iterations,
             "in_tok": self._total_input_tokens,
             "out_tok": self._total_output_tokens,
-            "cost": self._total_cost if self._total_cost else None,
+            "cost": self._total_cost if self._has_cost else None,
             "dur_ms": elapsed_ms,
             "tools": self._total_tool_calls,
-            "resp_len": response_length or self._response_length,
+            "resp_len": response_length if response_length is not None else self._response_length,
         }
         self.ended = True
         self._append(entry)
@@ -367,17 +393,32 @@ def _cache_tokens(usage: Any) -> tuple[int | None, int | None]:
     """
     if usage is None:
         return None, None
-    details = getattr(usage, "prompt_tokens_details", None)
-    if details is None:
-        return None, None
 
     def _int_or_none(value) -> int | None:
         return value if isinstance(value, int) and not isinstance(value, bool) else None
 
-    return (
-        _int_or_none(getattr(details, "cached_tokens", None)),
-        _int_or_none(getattr(details, "cache_write_tokens", None)),
+    details = getattr(usage, "prompt_tokens_details", None)
+    cache_read = (
+        _int_or_none(getattr(details, "cached_tokens", None))
+        if details is not None
+        else None
     )
+    if cache_read is None:
+        cache_read = _int_or_none(getattr(usage, "cache_read_input_tokens", None))
+
+    cache_write = None
+    if details is not None:
+        # LiteLLM PromptTokensDetailsWrapper uses cache_creation_tokens; keep
+        # cache_write_tokens as fallback for mocks/legacy payloads.
+        cache_write = _int_or_none(
+            getattr(details, "cache_creation_tokens", None)
+        )
+        if cache_write is None:
+            cache_write = _int_or_none(getattr(details, "cache_write_tokens", None))
+    if cache_write is None:
+        cache_write = _int_or_none(getattr(usage, "cache_creation_input_tokens", None))
+
+    return cache_read, cache_write
 
 
 def _as_number_or_none(value) -> float | None:
@@ -434,6 +475,7 @@ def list_logged_conversations() -> list[dict]:
         event_count = 0
         last_ts = None
         total_cost = 0.0
+        has_cost = False
         total_in_tok = 0
         total_out_tok = 0
         total_tools = 0
@@ -448,16 +490,18 @@ def list_logged_conversations() -> list[dict]:
                         event_count += 1
                         last_ts = entry.get("ts", last_ts)
                         event = entry.get("event")
-                        # Cost aggregates from every llm_call — the ground-truth
-                        # per-call record — so interrupted turns that never reach
-                        # turn_end still count (#233). turn_end.cost is a summary
-                        # of its own calls; summing it too would double-count.
-                        if event == "llm_call":
-                            total_cost += _as_number(entry.get("cost"))
-                        elif event == "turn_end":
+                        # Aggregate ground-truth per-call records so interrupted
+                        # turns without turn_end still report accurate cost,
+                        # tokens, and tool calls (#233).
+                        if event in ("llm_call", "memory_extraction"):
+                            c = _as_number_or_none(entry.get("cost"))
+                            if c is not None:
+                                total_cost += c
+                                has_cost = True
                             total_in_tok += int(_as_number(entry.get("in_tok")))
                             total_out_tok += int(_as_number(entry.get("out_tok")))
-                            total_tools += int(_as_number(entry.get("tools")))
+                        elif event == "tool_call":
+                            total_tools += 1
                     except json.JSONDecodeError:
                         pass
         except OSError:
@@ -467,7 +511,7 @@ def list_logged_conversations() -> list[dict]:
                 "conversation_id": cid,
                 "event_count": event_count,
                 "last_ts": last_ts,
-                "total_cost": total_cost if total_cost else None,
+                "total_cost": total_cost if has_cost else None,
                 "total_input_tokens": total_in_tok,
                 "total_output_tokens": total_out_tok,
                 "total_tool_calls": total_tools,

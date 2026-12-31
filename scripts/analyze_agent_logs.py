@@ -58,6 +58,9 @@ DEFAULT_LOGS_DIR = Path.home() / ".nirvana" / "logs"
 # repo_root/scripts/analyze_agent_logs.py -> repo_root
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOOLS_PY = REPO_ROOT / "backend" / "app" / "lib" / "agent" / "tools.py"
+REGISTRY_PY = (
+    REPO_ROOT / "backend" / "app" / "lib" / "agent" / "builtin_tools" / "registry.py"
+)
 
 # Heuristic thresholds (the *script* only flags; the *skill* judges).
 TERSE_DESC_CHARS = 45  # tool descriptions shorter than this are "terse"
@@ -180,9 +183,10 @@ def _round(x: float | None, n: int = 2) -> float | None:
 
 
 def load_builtin_tool_defs() -> list[dict] | None:
-    """Extract TOOL_DEFINITIONS from tools.py via AST (safe literal eval)."""
+    """Extract builtin tool definitions from tools.py + registry.py via AST."""
     if not TOOLS_PY.exists():
         return None
+    defs: list[dict] | None = None
     try:
         tree = ast.parse(TOOLS_PY.read_text())
     except (OSError, SyntaxError):
@@ -192,10 +196,57 @@ def load_builtin_tool_defs() -> list[dict] | None:
             for tgt in node.targets:
                 if isinstance(tgt, ast.Name) and tgt.id == "TOOL_DEFINITIONS":
                     try:
-                        return ast.literal_eval(node.value)
+                        defs = list(ast.literal_eval(node.value))
                     except (ValueError, SyntaxError):
                         return None
-    return None
+    if defs is None:
+        return None
+
+    # Also discover composite & builtin tools registered directly in registry.py
+    # (e.g. watchlist, stocks, macro, filings, workspace, alerts, read_result,
+    # delegate_task, skill_manage) so they aren't misclassified as custom/MCP.
+    known = {d.get("name") for d in defs}
+    if REGISTRY_PY.exists():
+        try:
+            reg_tree = ast.parse(REGISTRY_PY.read_text())
+            for node in ast.walk(reg_tree):
+                if isinstance(node, ast.Call):
+                    fn_name = (
+                        node.func.id
+                        if isinstance(node.func, ast.Name)
+                        else getattr(node.func, "attr", "")
+                    )
+                    if fn_name in ("Tool", "build_delegate_task_tool"):
+                        if fn_name == "build_delegate_task_tool":
+                            if "delegate_task" not in known:
+                                defs.append(
+                                    {
+                                        "name": "delegate_task",
+                                        "description": "Delegate research to isolated read-only subagents.",
+                                        "input_schema": {},
+                                    }
+                                )
+                                known.add("delegate_task")
+                            continue
+                        name_val = None
+                        desc_val = ""
+                        for kw in node.keywords:
+                            if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                                name_val = kw.value.value
+                            elif kw.arg == "description" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                                desc_val = kw.value.value
+                        if name_val and name_val not in known:
+                            defs.append(
+                                {
+                                    "name": name_val,
+                                    "description": desc_val or f"Builtin tool {name_val} registered via registry.py.",
+                                    "input_schema": {},
+                                }
+                            )
+                            known.add(name_val)
+        except (OSError, SyntaxError):
+            pass
+    return defs
 
 
 def audit_schema(defn: dict) -> list[str]:
@@ -247,12 +298,15 @@ def analyze(convos: list[dict]) -> dict:
     by_model: dict[str, dict] = defaultdict(
         lambda: {"calls": 0, "in_tok": 0, "out_tok": 0, "cost": 0.0}
     )
-    # map cid -> model from turn_start (llm_call has no model field)
+    # map (cid, turn_id) -> model from turn_start so multi-model convos stay accurate
+    turn_model: dict[tuple[Any, Any], str] = {}
     cid_model: dict[Any, str] = {}
     for c in convos:
         for e in c["events"]:
             if e.get("event") == "turn_start" and e.get("model"):
                 cid_model[c["cid"]] = e["model"]
+                if e.get("turn_id"):
+                    turn_model[(c["cid"], e["turn_id"])] = e["model"]
 
     total_in = total_out = 0
     total_cost = 0.0
@@ -260,13 +314,17 @@ def analyze(convos: list[dict]) -> dict:
     truncations = 0
     usage_missing = 0
     for c in convos:
-        model = cid_model.get(c["cid"], "unknown")
         for e in c["events"]:
             if e.get("event") != "llm_call":
                 continue
+            model = (
+                turn_model.get((c["cid"], e.get("turn_id")))
+                or cid_model.get(c["cid"], "unknown")
+            )
             itok = e.get("in_tok") or 0
             otok = e.get("out_tok") or 0
-            cost = e.get("cost") or 0.0
+            raw_cost = e.get("cost")
+            cost = float(raw_cost) if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool) else 0.0
             total_in += itok
             total_out += otok
             total_cost += cost
@@ -274,7 +332,7 @@ def analyze(convos: list[dict]) -> dict:
                 durations.append(e["dur_ms"])
             if e.get("finish") == "length":
                 truncations += 1
-            if itok == 0 and otok == 0:
+            if itok == 0 and otok == 0 and e.get("status") != "interrupted":
                 usage_missing += 1
             m = by_model[model]
             m["calls"] += 1
@@ -650,7 +708,30 @@ def render_timeline(convos: list[dict]) -> str:
                     line += f" error={str(e['error'])[:100]}"
                 w(line)
             elif ev == "context_event":
-                w(f"  · context_event kind={e.get('kind')}")
+                details = [
+                    f"{k}={e[k]}"
+                    for k in (
+                        "outcome",
+                        "failure_class",
+                        "error_type",
+                        "status_code",
+                        "phase",
+                        "in_flight",
+                    )
+                    if e.get(k) is not None
+                ]
+                suffix = (" " + " ".join(details)) if details else ""
+                w(f"  · context_event kind={e.get('kind')}{suffix}")
+            elif ev == "verify_analysis":
+                w(
+                    f"  · verify_analysis passed={e.get('passed')} "
+                    f"repaired={e.get('repaired')} failed_checks={e.get('failed_checks')}"
+                )
+            elif ev == "memory_extraction":
+                w(
+                    f"  · memory_extraction kind={e.get('kind')} outcome={e.get('outcome')} "
+                    f"in/out={e.get('in_tok')}/{e.get('out_tok')} cost=${e.get('cost')} dur={e.get('dur_ms')}ms"
+                )
             elif ev == "turn_end":
                 w(
                     f"[{ts}] turn_end iters={e.get('iters')} tools={e.get('tools')} "

@@ -493,7 +493,12 @@ def _find_rows(value, depth=0):
 def result(handle):
     """A stored tool result by handle (e.g. "r3"): its table as a DataFrame,
     or the raw payload when it has no table."""
-    path = _os.path.join(_RESULTS_DIR, f"{handle}.json")
+    if not isinstance(handle, str) or not handle.startswith("r") or not handle[1:].isdigit():
+        raise ValueError(f"Invalid result handle: {handle!r}")
+    base = _os.path.realpath(_RESULTS_DIR)
+    path = _os.path.realpath(_os.path.join(base, f"{handle}.json"))
+    if _os.path.dirname(path) != base:
+        raise ValueError(f"Invalid result handle: {handle!r}")
     with open(path) as f:
         payload = _json.load(f)["result"]
     rows = _find_rows(payload)
@@ -551,13 +556,15 @@ def _export_cache_snapshot(snapshot: Path, db_path: Path | str | None) -> None:
     if db_path is None:
         from app.lib import market_cache
 
-        con = market_cache._get_connection().cursor()
-        owned = None
+        lock = market_cache._lock
+        con = owned = market_cache._get_connection()
     else:
+        lock = None
         con = owned = duckdb.connect(str(db_path))
     snapshot.unlink(missing_ok=True)
     alias = f"snap_{uuid.uuid4().hex[:8]}"
-    try:
+
+    def _copy():
         con.execute(f"ATTACH '{snapshot}' AS {alias}")
         try:
             tables = con.execute(
@@ -570,6 +577,13 @@ def _export_cache_snapshot(snapshot: Path, db_path: Path | str | None) -> None:
                 )
         finally:
             con.execute(f"DETACH {alias}")
+
+    try:
+        if lock is not None:
+            with lock:
+                _copy()
+        else:
+            _copy()
     finally:
         if owned is not None:
             owned.close()

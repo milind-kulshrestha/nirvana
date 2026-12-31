@@ -98,6 +98,8 @@ class Scratchpad:
         query: str,
         conversation_id: int | None = None,
         scratchpad_dir: Path | None = None,
+        *,
+        turn_scoped: bool = False,
     ):
         self._scratchpad_dir = scratchpad_dir or (_NIRVANA_DIR / "scratchpad")
         self._scratchpad_dir.mkdir(parents=True, exist_ok=True)
@@ -109,12 +111,18 @@ class Scratchpad:
             query_hash = md5(query.encode()).hexdigest()[:12]
             self._filepath = self._scratchpad_dir / f"{timestamp}_{query_hash}.jsonl"
 
+        self._turn_scoped = turn_scoped
         self._tool_call_counts: dict[str, int] = {}
         self._tool_queries: dict[str, list[str]] = {}
         self._cleared_tool_indices: set[int] = set()
+        self._entries: list[dict] = []
 
-        # Replay existing log to restore state (session continuity)
-        if self._filepath.exists():
+        # Replay existing log only when session-scoped (e.g., resume after Ask
+        # or standalone session inspection). New user turns set turn_scoped=True
+        # so prior turns' tool outputs, soft limits, and skill runs never bleed
+        # into Turn 2+ while preserving the full append-only JSONL on disk.
+        if not turn_scoped and self._filepath.exists():
+            self._entries = self._parse_jsonl(self._filepath)
             self._replay_log()
 
         self._append(
@@ -378,10 +386,11 @@ class Scratchpad:
                     self._cleared_tool_indices.add(idx)
 
     def _append(self, entry: dict) -> None:
-        """Append a JSON entry to the scratchpad file."""
+        """Append a JSON entry to the scratchpad file and in-memory buffer."""
         # ``agent`` identifies the writer so H2 (#202) parallel agents can tag
         # their entries without a schema migration. None for the primary agent.
         entry.setdefault("agent", None)
+        self._entries.append(entry)
         try:
             with open(self._filepath, "a") as f:
                 f.write(json.dumps(entry) + "\n")
@@ -389,8 +398,8 @@ class Scratchpad:
             logger.warning(f"Scratchpad write failed: {e}")
 
     def _read_entries(self) -> list[dict]:
-        """Read all valid JSONL entries from the scratchpad file."""
-        return self._parse_jsonl(self._filepath)
+        """Return active scratchpad entries (in-memory, avoiding repeated disk parses)."""
+        return list(self._entries)
 
     @classmethod
     def read_entries(

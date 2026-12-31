@@ -139,6 +139,42 @@ class TestExecuteToolBatch:
         results = await execute_tool_batch([], ctx)
         assert results == []
 
+    @pytest.mark.asyncio
+    async def test_on_complete_fires_per_tool_with_individual_durations(self, ctx):
+        """Each tool invokes on_complete as soon as it finishes, with its own elapsed_ms."""
+        async def _delayed(input: dict, ctx: ToolContext) -> ToolResult:
+            await asyncio.sleep(input["delay"])
+            return ToolResult(output={"name": input["name"]})
+
+        fast = Tool(
+            name="fast_tool", description="", input_schema={},
+            classification=ToolClassification.READ, handler=_delayed,
+        )
+        slow = Tool(
+            name="slow_tool", description="", input_schema={},
+            classification=ToolClassification.READ, handler=_delayed,
+        )
+        calls = [
+            {"tool": slow, "input": {"name": "slow", "delay": 0.15}, "tool_use_id": "id_0"},
+            {"tool": fast, "input": {"name": "fast", "delay": 0.01}, "tool_use_id": "id_1"},
+        ]
+        completed: list[tuple[int, str, int]] = []
+
+        def _on_complete(idx: int, res: ToolResult, elapsed_ms: int) -> None:
+            completed.append((idx, res.output["name"], elapsed_ms))
+
+        results = await execute_tool_batch(
+            calls, ctx, concurrency=4, on_complete=_on_complete
+        )
+        # Returned list still preserves input order (slow, fast)
+        assert [r.output["name"] for r in results] == ["slow", "fast"]
+        # Callback fired fast first, slow second, with distinct durations
+        assert [name for _, name, _ in completed] == ["fast", "slow"]
+        fast_ms = completed[0][2]
+        slow_ms = completed[1][2]
+        assert slow_ms >= fast_ms + 80
+
+
 
 class ResultShape(BaseModel):
     model_config = ConfigDict(extra="forbid")

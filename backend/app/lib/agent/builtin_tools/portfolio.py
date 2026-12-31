@@ -1,8 +1,11 @@
 """Watchlist, portfolio, and undo tool handlers."""
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import sys
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from app.lib import market_data
 from app.lib.agent.builtin_tools.common import _QUOTE_TTL_SECONDS
@@ -265,27 +268,34 @@ async def handle_watchlist_performance(input: dict, ctx: ToolContext) -> ToolRes
     if not unique:
         return ToolResult(error="No symbols found in watchlist(s)")
 
-    rows = []
-    for sym, wl_name in unique:
+    def _fetch_row(pair: tuple[str, str]) -> dict:
+        sym, wl_name = pair
         perf = market_data.get_performance(sym).get("data") or {}
         tech = market_data.get_technicals(sym).get("data") or {}
         fund = market_data.get_fundamentals(sym).get("data") or {}
-        rows.append(
-            {
-                "symbol": sym,
-                "watchlist": wl_name,
-                "name": fund.get("name"),
-                "sector": fund.get("sector"),
-                "one_day": perf.get("one_day_return"),
-                "one_week": perf.get("one_week_return"),
-                "one_month": perf.get("one_month_return"),
-                "three_month": perf.get("three_month_return"),
-                "ytd": perf.get("ytd_return"),
-                "rsi_14": tech.get("rsi_14"),
-                "dist_ma200": tech.get("dist_ma200"),
-                "vol_30d": tech.get("vol_30d"),
-            }
-        )
+        return {
+            "symbol": sym,
+            "watchlist": wl_name,
+            "name": fund.get("name"),
+            "sector": fund.get("sector"),
+            "one_day": perf.get("one_day_return"),
+            "one_week": perf.get("one_week_return"),
+            "one_month": perf.get("one_month_return"),
+            "three_month": perf.get("three_month_return"),
+            "ytd": perf.get("ytd_return"),
+            "rsi_14": tech.get("rsi_14"),
+            "dist_ma200": tech.get("dist_ma200"),
+            "vol_30d": tech.get("vol_30d"),
+        }
+
+    def _fetch_all() -> list[dict]:
+        if len(unique) == 1:
+            return [_fetch_row(unique[0])]
+        workers = min(8, len(unique))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            return list(pool.map(_fetch_row, unique))
+
+    rows = await asyncio.to_thread(_fetch_all)
 
     def _rank(key: str) -> list[dict]:
         return sorted(
@@ -371,12 +381,56 @@ def _resolve_account_filter(input: dict, rows):
     return [r for r in rows if r.account_number in matched_numbers], accounts, None
 
 
+def _is_tradeable_position(row) -> bool:
+    ptype = (row.position_type or "").lower()
+    return (
+        "cash" not in ptype
+        and "money market" not in ptype
+        and bool(row.symbol)
+        and "**" not in row.symbol
+    )
+
+
+def _snapshot_rows(rows) -> list[SimpleNamespace]:
+    """Copy ORM row fields into plain objects before offloading to a worker thread."""
+    return [
+        SimpleNamespace(
+            account_number=r.account_number,
+            account_name=r.account_name,
+            account_type=r.account_type,
+            symbol=r.symbol,
+            description=r.description,
+            position_type=r.position_type,
+            quantity=r.quantity,
+            cost_basis_total=r.cost_basis_total,
+            avg_cost_basis=r.avg_cost_basis,
+            current_value=r.current_value,
+        )
+        for r in rows
+    ]
+
+
 def _positions_from_rows(rows) -> list[dict]:
     """Build per-position rows, attaching live quotes to tradeable holdings.
 
     Shared by ``handle_get_portfolio_positions`` and the merged
     ``handle_get_portfolio`` read — the live-quote math lives here once.
     """
+    tradeable_symbols = list(
+        dict.fromkeys(r.symbol for r in rows if _is_tradeable_position(r))
+    )
+    quotes_by_symbol: dict[str, dict] = {}
+    if len(tradeable_symbols) == 1:
+        sym = tradeable_symbols[0]
+        quotes_by_symbol[sym] = market_data.get_quote(sym)
+    elif len(tradeable_symbols) > 1:
+        workers = min(8, len(tradeable_symbols))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for sym, env in zip(
+                tradeable_symbols, pool.map(market_data.get_quote, tradeable_symbols)
+            ):
+                quotes_by_symbol[sym] = env
+
     positions = []
     for r in rows:
         pos = {
@@ -392,14 +446,8 @@ def _positions_from_rows(rows) -> list[dict]:
             "current_value": r.current_value,
         }
         # Try to get live quote for tradeable positions
-        ptype = (r.position_type or "").lower()
-        if (
-            "cash" not in ptype
-            and "money market" not in ptype
-            and r.symbol
-            and "**" not in r.symbol
-        ):
-            env = market_data.get_quote(r.symbol)
+        if _is_tradeable_position(r):
+            env = quotes_by_symbol.get(r.symbol) or {"data": None}
             if env["data"] is not None:
                 live_price = env["data"].get("price", 0)
                 qty = r.quantity or 0
@@ -506,9 +554,10 @@ async def handle_get_portfolio_positions(input: dict, ctx: ToolContext) -> ToolR
     if no_match:
         return ToolResult(output=no_match)
 
-    positions = _positions_from_rows(rows)
+    accounts = _distinct_accounts(rows)
+    positions = await asyncio.to_thread(_positions_from_rows, _snapshot_rows(rows))
     data = {
-        "accounts": _distinct_accounts(rows),
+        "accounts": accounts,
         "positions": positions,
         "count": len(positions),
     }
@@ -557,10 +606,13 @@ async def handle_get_portfolio(input: dict, ctx: ToolContext) -> ToolResult:
     if no_match:
         return ToolResult(output=no_match)
 
+    accounts = _distinct_accounts(rows)
+    summary = _summary_from_rows(rows)
+    positions = await asyncio.to_thread(_positions_from_rows, _snapshot_rows(rows))
     data = {
-        "accounts": _distinct_accounts(rows),
-        "positions": _positions_from_rows(rows),
-        "summary": _summary_from_rows(rows),
+        "accounts": accounts,
+        "positions": positions,
+        "summary": summary,
     }
     return ToolResult(
         output=wrap_market_result(

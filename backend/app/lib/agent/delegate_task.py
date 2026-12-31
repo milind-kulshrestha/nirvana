@@ -21,6 +21,7 @@ follow-up (per the locked contract).
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import time
@@ -28,7 +29,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from app.lib.agent import result_store
+from app.lib.agent import permissions, result_store
 from app.lib.agent.prompts import build_iteration_prompt, system_layer
 from app.lib.agent.result_models import DelegateTaskResult
 from app.lib.agent.scratchpad import Scratchpad
@@ -60,6 +61,33 @@ _PARTIAL_FINDINGS_CHARS = 3000
 # Child conversation ids live in their own high range so they never collide with
 # real conversation ids in the shared logs/scratchpad dirs.
 _CHILD_ID_BASE = 900_000
+_CHILD_ID_SEQ = itertools.count(1)
+
+
+def _next_child_id() -> int:
+    """Monotonic process-unique child ID in the 900k+ range (never collides)."""
+    return _CHILD_ID_BASE + ((int(time.time() * 1000) % 90_000) * 100) + (
+        next(_CHILD_ID_SEQ) % 100
+    )
+
+
+def _open_child_db_session(parent_db: Any):
+    """Create an isolated SQLAlchemy Session for a child coroutine when backed
+    by a real engine; returns ``(session, should_close)``. Keeps Mock DBs in tests."""
+    get_bind = getattr(parent_db, "get_bind", None)
+    if callable(get_bind):
+        try:
+            from sqlalchemy.orm import Session, sessionmaker
+
+            if isinstance(parent_db, Session):
+                bind = get_bind()
+                if bind is not None:
+                    return sessionmaker(
+                        autocommit=False, autoflush=False, bind=bind
+                    )(), True
+        except Exception:
+            pass
+    return parent_db, False
 
 _CompletionFn = Callable[..., Awaitable[Any]]
 
@@ -122,16 +150,26 @@ def _emit(ctx: ToolContext, event: dict) -> None:
         emit(event)
 
 
-def _extract_tool_calls(message: Any) -> list[dict]:
-    """Pull tool calls off a non-streaming LiteLLM message into plain dicts."""
+def _extract_tool_calls(message: Any) -> tuple[list[dict], str | None]:
+    """Pull tool calls off a non-streaming LiteLLM message into plain dicts.
+
+    Returns ``(calls, error)``. Malformed JSON arguments fail closed instead of
+    being coerced to ``{}``.
+    """
     calls = []
     for tc in getattr(message, "tool_calls", None) or []:
-        try:
-            args = json.loads(tc.function.arguments) if tc.function.arguments else {}
-        except (json.JSONDecodeError, TypeError):
+        raw_args = tc.function.arguments
+        if raw_args:
+            try:
+                args = json.loads(raw_args)
+            except (json.JSONDecodeError, TypeError):
+                return [], f"Malformed tool arguments for {tc.function.name}"
+            if not isinstance(args, dict):
+                return [], f"Malformed tool arguments for {tc.function.name}"
+        else:
             args = {}
         calls.append({"id": tc.id, "name": tc.function.name, "input": args})
-    return calls
+    return calls, None
 
 
 async def run_child(
@@ -212,11 +250,26 @@ async def run_child(
             messages = convert_messages_to_openai(
                 [{"role": "user", "content": prompt}], system_prompt
             )
-            kwargs: dict = {"model": model, "messages": messages, "stream": False}
+            kwargs: dict = {
+                "model": model,
+                "messages": messages,
+                "stream": False,
+                "num_retries": 0,
+            }
+            try:
+                from app.lib.agent.harness import _required_output_limit
+
+                output_limit = _required_output_limit(model)
+                if output_limit is not None:
+                    kwargs["max_tokens"] = output_limit
+            except Exception:
+                pass
             if api_key:
                 kwargs["api_key"] = api_key
             if base_url:
                 kwargs["api_base"] = base_url
+                if not api_key:
+                    kwargs["api_key"] = "local"
             if openai_tools:
                 kwargs["tools"] = openai_tools
                 kwargs["tool_choice"] = "auto"
@@ -231,24 +284,76 @@ async def run_child(
             except asyncio.TimeoutError:
                 raise  # the budget, handled below — not a provider failure
             except Exception as exc:  # noqa: BLE001 — surface as summary, never crash parent
+                from app.lib.agent.llm_retry import classify_failure, log_attempt
+
+                turn_log.log_llm_call(
+                    iteration=iteration,
+                    input_tokens=None,
+                    output_tokens=None,
+                    cost_usd=None,
+                    duration_ms=int((time.monotonic() - llm_start) * 1000),
+                    finish_reason=None,
+                    status="interrupted",
+                )
+                log_attempt(
+                    logger,
+                    attempt=1,
+                    failure_class=classify_failure(exc),
+                    backoff_seconds=None,
+                    data_started=False,
+                    outcome="failed",
+                    turn_log=turn_log,
+                    error=exc,
+                )
                 logger.warning("delegate child %s LLM call failed: %s", child_id, exc)
                 final_text = f"[child failed: {exc}]"
                 break
 
-            message = response.choices[0].message
+            choices = getattr(response, "choices", None) or []
+            if not choices:
+                final_text = "[child failed: empty model response]"
+                break
+            message = choices[0].message
+            finish_reason = getattr(choices[0], "finish_reason", None)
             usage = getattr(response, "usage", None)
+            hidden = getattr(response, "_hidden_params", None) or {}
+            child_cost = hidden.get("response_cost")
+            if child_cost is None and usage is not None:
+                child_cost = getattr(usage, "cost", None)
+            if child_cost is None and usage is not None:
+                try:
+                    from app.lib.agent.models import cost_per_token
+
+                    p_cost, c_cost = cost_per_token(
+                        model=model,
+                        prompt_tokens=getattr(usage, "prompt_tokens", None) or 0,
+                        completion_tokens=getattr(usage, "completion_tokens", None) or 0,
+                    )
+                    child_cost = (p_cost or 0.0) + (c_cost or 0.0)
+                except Exception:
+                    child_cost = None
             turn_log.log_llm_call(
                 iteration=iteration,
                 input_tokens=getattr(usage, "prompt_tokens", None),
                 output_tokens=getattr(usage, "completion_tokens", None),
-                cost_usd=None,
+                cost_usd=child_cost,
                 duration_ms=int((time.monotonic() - llm_start) * 1000),
-                finish_reason=getattr(response.choices[0], "finish_reason", None),
+                finish_reason=finish_reason,
+                usage=usage,
             )
 
-            tool_calls = _extract_tool_calls(message)
+            tool_calls, tc_error = _extract_tool_calls(message)
+            if tc_error is not None:
+                final_text = f"[child failed: {tc_error}]"
+                break
             if not tool_calls:
                 final_text = (message.content or "").strip()
+                if finish_reason and finish_reason not in ("stop",):
+                    final_text = (
+                        f"[child response truncated ({finish_reason})]\n{final_text}"
+                        if final_text
+                        else f"[child response truncated ({finish_reason})]"
+                    )
                 break
 
             for call in tool_calls:
@@ -265,12 +370,20 @@ async def run_child(
                     ok = False
                     err = result_text
                 else:
-                    result = await asyncio.wait_for(
-                        execute_tool(tool, call["input"], ctx), timeout=remaining()
+                    decision = permissions.resolve(
+                        tool, call["input"], config=ctx.permissions_config
                     )
-                    result_text = str(result)
-                    ok = not result.is_error
-                    err = result.error
+                    if isinstance(decision, permissions.Deny):
+                        result_text = f"Error: Tool denied: {decision.message}"
+                        ok = False
+                        err = decision.message
+                    else:
+                        result = await asyncio.wait_for(
+                            execute_tool(tool, call["input"], ctx), timeout=remaining()
+                        )
+                        result_text = str(result)
+                        ok = not result.is_error
+                        err = result.error
                 step("tool", tool=call["name"], ok=ok)
                 if not ok:
                     from app.lib.agent.harness import _missing_config_notice
@@ -399,10 +512,10 @@ def build_delegate_task_tool(
 
         child_registry = registry or read_only_registry()
 
-        from app.lib.agent.models import DEFAULT_MODEL
+        from app.config import settings
 
-        # Children run on the parent turn's model (#320).
-        model = ctx.model or DEFAULT_MODEL
+        # Children run on the parent turn's model (#320), falling back to settings.DEFAULT_MODEL.
+        model = ctx.model or settings.DEFAULT_MODEL
         if completion is not None:
             completion_fn = completion
             api_key = None
@@ -419,11 +532,6 @@ def build_delegate_task_tool(
             api_key = _get_api_key_for_model(model)
             base_url = _get_base_url_for_model(model)
 
-        # Distinct child ids per invocation so parallel children never share a
-        # scratchpad/log file. Salt with the wall clock so overlapping parent
-        # turns don't collide either.
-        salt = _CHILD_ID_BASE + (int(time.time() * 1000) % 90_000) * 10
-
         if child_budget_s is not None:
             budget = child_budget_s
         else:
@@ -437,24 +545,47 @@ def build_delegate_task_tool(
 
         async def _run_one(index: int, task: dict) -> dict:
             async with sem:
-                summary = await run_child(
-                    goal=task["goal"],
-                    context=task["context"],
-                    registry=child_registry,
-                    ctx=ctx,
-                    model=model,
-                    completion=completion_fn,
-                    child_id=salt + index,
-                    api_key=api_key,
-                    base_url=base_url,
-                    scratchpad_dir=scratchpad_dir,
-                    budget_s=budget,
-                    index=index,
-                )
+                child_db, should_close = _open_child_db_session(ctx.db)
+                child_ctx = replace(ctx, db=child_db) if should_close else ctx
+                try:
+                    summary = await run_child(
+                        goal=task["goal"],
+                        context=task["context"],
+                        registry=child_registry,
+                        ctx=child_ctx,
+                        model=model,
+                        completion=completion_fn,
+                        child_id=_next_child_id(),
+                        api_key=api_key,
+                        base_url=base_url,
+                        scratchpad_dir=scratchpad_dir,
+                        budget_s=budget,
+                        index=index,
+                    )
+                finally:
+                    if should_close:
+                        try:
+                            child_db.close()
+                        except Exception:
+                            pass
             return {"goal": task["goal"], "summary": summary}
 
-        results = await asyncio.gather(*(_run_one(i, t) for i, t in enumerate(tasks)))
-        return ToolResult(output={"results": list(results)})
+        raw_results = await asyncio.gather(
+            *(_run_one(i, t) for i, t in enumerate(tasks)),
+            return_exceptions=True,
+        )
+        results = []
+        for task, item in zip(tasks, raw_results):
+            if isinstance(item, asyncio.CancelledError):
+                raise item
+            if isinstance(item, BaseException):
+                logger.warning("delegate child raised unhandled error: %s", item)
+                results.append(
+                    {"goal": task["goal"], "summary": f"[child failed: {item}]"}
+                )
+            else:
+                results.append(item)
+        return ToolResult(output={"results": results})
 
     return Tool(
         name="delegate_task",

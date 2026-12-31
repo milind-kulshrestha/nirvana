@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+import time
+from typing import Any, Callable
 
 from pydantic import ValidationError
 
@@ -69,6 +70,14 @@ async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolRe
         result = await tool.handler(tool_input, ctx)
     except Exception as exc:
         logger.warning("Tool %s failed: %s", tool_name, exc)
+        # Keep the shared SQLAlchemy session out of PendingRollbackError state.
+        db = getattr(ctx, "db", None)
+        rollback = getattr(db, "rollback", None)
+        if callable(rollback):
+            try:
+                rollback()
+            except Exception:
+                pass
         result = ToolResult(error=str(exc), error_code="tool_execution_error")
         await run_hooks(
             "post_tool_use",
@@ -83,7 +92,7 @@ async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolRe
         return result
 
     if not isinstance(result, ToolResult):
-        return _invalid_result(
+        invalid = _invalid_result(
             tool,
             "Handlers must return ToolResult.",
             [
@@ -94,6 +103,18 @@ async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolRe
                 }
             ],
         )
+        logger.warning("Tool %s returned invalid type: %s", tool_name, type(result).__name__)
+        await run_hooks(
+            "post_tool_use",
+            {
+                "conversation_id": conv_id,
+                "tool_input": tool_input,
+                "is_error": True,
+                "error": invalid.error,
+            },
+            tool_name=tool_name,
+        )
+        return invalid
 
     if result.is_error:
         await run_hooks(
@@ -113,9 +134,21 @@ async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolRe
         validated = result_model.model_validate(result.output, strict=True)
     except ValidationError as exc:
         details = _validation_details(exc)
-        return _invalid_result(tool, "Result schema validation failed.", details)
+        invalid = _invalid_result(tool, "Result schema validation failed.", details)
+        logger.warning("Tool %s result schema invalid: %s", tool_name, invalid.error)
+        await run_hooks(
+            "post_tool_use",
+            {
+                "conversation_id": conv_id,
+                "tool_input": tool_input,
+                "is_error": True,
+                "error": invalid.error,
+            },
+            tool_name=tool_name,
+        )
+        return invalid
     except (TypeError, ValueError) as exc:
-        return _invalid_result(
+        invalid = _invalid_result(
             tool,
             "Result schema validation failed.",
             [
@@ -126,6 +159,18 @@ async def execute_tool(tool: Tool, tool_input: dict, ctx: ToolContext) -> ToolRe
                 }
             ],
         )
+        logger.warning("Tool %s result validation error: %s", tool_name, invalid.error)
+        await run_hooks(
+            "post_tool_use",
+            {
+                "conversation_id": conv_id,
+                "tool_input": tool_input,
+                "is_error": True,
+                "error": invalid.error,
+            },
+            tool_name=tool_name,
+        )
+        return invalid
 
     result.output = validated.model_dump(mode="json")
     await run_hooks(
@@ -145,6 +190,7 @@ async def execute_tool_batch(
     ctx: ToolContext,
     *,
     concurrency: int = DEFAULT_CONCURRENCY,
+    on_complete: Callable[[int, ToolResult, int], None] | None = None,
 ) -> list[ToolResult]:
     """Execute a batch of tool calls concurrently with a semaphore.
 
@@ -152,6 +198,8 @@ async def execute_tool_batch(
         calls: List of ``{"tool": Tool, "input": dict, "tool_use_id": str}``.
         ctx: Shared tool context.
         concurrency: Max concurrent executions.
+        on_complete: Optional callback ``(idx, result, elapsed_ms)`` invoked as
+            soon as each individual tool finishes.
 
     Returns:
         List of ToolResult in the same order as *calls*.
@@ -161,8 +209,13 @@ async def execute_tool_batch(
 
     sem = asyncio.Semaphore(concurrency)
 
-    async def _run(call: dict) -> ToolResult:
+    async def _run(idx: int, call: dict) -> ToolResult:
         async with sem:
-            return await execute_tool(call["tool"], call["input"], ctx)
+            t0 = time.monotonic()
+            result = await execute_tool(call["tool"], call["input"], ctx)
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+        if on_complete is not None:
+            on_complete(idx, result, elapsed_ms)
+        return result
 
-    return list(await asyncio.gather(*(_run(c) for c in calls)))
+    return list(await asyncio.gather(*(_run(i, c) for i, c in enumerate(calls))))

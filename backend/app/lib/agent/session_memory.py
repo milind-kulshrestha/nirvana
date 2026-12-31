@@ -113,6 +113,11 @@ async def extract_session_summary(
             logger=logger,
             operation="session-memory",
             breaker=breaker,
+            turn_log=turn_log,
+            timeout_seconds=min(
+                __import__("app.config", fromlist=["settings"]).settings.LLM_OVERALL_TIMEOUT_SECONDS,
+                30.0,
+            ),
         )
         result = validate_session_summary(response)
         fill_cost_fallback(
@@ -153,14 +158,32 @@ def update_session_memory(
     if not conv:
         return
 
-    existing = conv.session_memory or {}
-    merged_facts = list(
-        set(existing.get("key_facts", []) + summary.get("key_facts", []))
-    )
+    existing = dict(conv.session_memory or {})
+    # Preserve deterministic order (newest facts kept, case-insensitive dedup)
+    # and cap stored key_facts so DB rows stay bounded and prompt slices keep
+    # the freshest facts.
+    seen_norm: set[str] = set()
+    ordered_facts: list[str] = []
+    for fact in list(existing.get("key_facts", [])) + list(summary.get("key_facts", [])):
+        text = str(fact).strip()
+        if not text:
+            continue
+        key = text.lower()
+        if key in seen_norm:
+            continue
+        seen_norm.add(key)
+        ordered_facts.append(text)
+    merged_facts = ordered_facts[-30:]
 
-    conv.session_memory = {
-        "summary": summary.get("summary", existing.get("summary", "")),
-        "key_facts": merged_facts,
-        "updated_at": summary.get("updated_at", datetime.now(timezone.utc).isoformat()),
-    }
+    # Preserve extra keys (e.g. verifier_feedback written moments earlier).
+    existing.update(
+        {
+            "summary": summary.get("summary", existing.get("summary", "")),
+            "key_facts": merged_facts,
+            "updated_at": summary.get(
+                "updated_at", datetime.now(timezone.utc).isoformat()
+            ),
+        }
+    )
+    conv.session_memory = existing
     db.commit()

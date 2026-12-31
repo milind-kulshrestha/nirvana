@@ -104,8 +104,11 @@ def _price(symbol: str) -> float | None:
 
 
 def _trend(symbol: str) -> float | None:
-    last, ma = _price(symbol), _ok(market_data.get_ma_200(symbol))
-    if last is None or not ma:
+    last = _price(symbol)
+    if last is None:
+        return None
+    ma = _ok(market_data.get_ma_200(symbol))
+    if not ma:
         return None
     return last / ma - 1
 
@@ -230,8 +233,8 @@ def compute_regime(watchlist_symbols: list[str], cache_key: str | None = None) -
     return result
 
 
-def regime_for_user(db, user_id: int) -> dict:
-    """compute_regime with breadth over ``user_id``'s watchlists ∪ portfolio."""
+def user_breadth_symbols(db, user_id: int) -> list[str]:
+    """Return sorted distinct symbols from ``user_id``'s watchlists ∪ portfolio."""
     from app.models.portfolio_position import PortfolioPosition
     from app.models.watchlist import Watchlist
     from app.models.watchlist_item import WatchlistItem
@@ -253,4 +256,11 @@ def regime_for_user(db, user_id: int) -> dict:
         )
     except Exception:
         pass
-    return compute_regime(sorted(symbols), cache_key=f"__regime__:{user_id}")
+    return sorted(symbols)
+
+
+def regime_for_user(db, user_id: int) -> dict:
+    """compute_regime with breadth over ``user_id``'s watchlists ∪ portfolio."""
+    return compute_regime(
+        user_breadth_symbols(db, user_id), cache_key=f"__regime__:{user_id}"
+    )

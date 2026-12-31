@@ -24,16 +24,25 @@ export function computeLogSummary(events) {
     totalTools: 0,
     totalDuration: 0,
   };
+  let turnEndTokens = 0;
+  let callTokens = 0;
+  let turnEndTools = 0;
+  let rawTools = 0;
   for (const e of events) {
-    if (e.event === 'llm_call') {
+    if (e.event === 'llm_call' || e.event === 'memory_extraction') {
       summary.totalCost += num(e.cost);
+      callTokens += num(e.in_tok) + num(e.out_tok);
     } else if (e.event === 'turn_start') {
       summary.turns += 1;
+    } else if (e.event === 'tool_call') {
+      rawTools += 1;
     } else if (e.event === 'turn_end') {
-      summary.totalTokens += num(e.in_tok) + num(e.out_tok);
-      summary.totalTools += num(e.tools);
+      turnEndTokens += num(e.in_tok) + num(e.out_tok);
+      turnEndTools += num(e.tools);
       summary.totalDuration += num(e.dur_ms);
     }
   }
+  summary.totalTokens = Math.max(turnEndTokens, callTokens);
+  summary.totalTools = Math.max(turnEndTools, rawTools);
   return summary;
 }

@@ -1,5 +1,6 @@
 """Market data, macro, SEC filings, stock metrics, and DuckDB SQL tools."""
 
+import asyncio
 import logging
 import re
 import sys
@@ -38,12 +39,12 @@ async def handle_get_quote(input: dict, ctx: ToolContext) -> ToolResult:
 
     if not is_batch:
         symbol = symbols[0]
-        quote_env = market_data.get_quote(symbol)
+        quote_env = await asyncio.to_thread(market_data.get_quote, symbol)
         if quote_env["data"] is None:
             return ToolResult(
                 error=quote_env["meta"].get("error") or "Quote unavailable"
             )
-        ma_env = market_data.get_ma_200(symbol)
+        ma_env = await asyncio.to_thread(market_data.get_ma_200, symbol)
         data = {**quote_env["data"], "symbol": symbol, "ma_200": ma_env["data"]}
         return ToolResult(output={"data": data, "meta": quote_env["meta"]})
 
@@ -89,7 +90,7 @@ async def handle_get_quote(input: dict, ctx: ToolContext) -> ToolResult:
 async def handle_get_fundamentals(input: dict, ctx: ToolContext) -> ToolResult:
     """Fetch company fundamentals (profile, valuation, margins, balance sheet)."""
     symbol = input["symbol"].upper()
-    env = market_data.get_fundamentals(symbol)
+    env = await asyncio.to_thread(market_data.get_fundamentals, symbol)
     if env["data"] is None:
         return ToolResult(
             error=env["meta"].get("error") or f"Fundamentals unavailable for {symbol}"
@@ -100,7 +101,7 @@ async def handle_get_fundamentals(input: dict, ctx: ToolContext) -> ToolResult:
 async def handle_get_earnings(input: dict, ctx: ToolContext) -> ToolResult:
     """Fetch quarterly earnings history (EPS/revenue actuals)."""
     symbol = input["symbol"].upper()
-    env = market_data.get_earnings(symbol)
+    env = await asyncio.to_thread(market_data.get_earnings, symbol)
     if env["data"] is None:
         return ToolResult(
             error=env["meta"].get("error") or f"Earnings unavailable for {symbol}"
@@ -111,7 +112,7 @@ async def handle_get_earnings(input: dict, ctx: ToolContext) -> ToolResult:
 async def handle_get_insider_trades(input: dict, ctx: ToolContext) -> ToolResult:
     """Fetch SEC Form 4 insider transactions and 3-month summary."""
     symbol = input["symbol"].upper()
-    env = market_data.get_insider_trading(symbol)
+    env = await asyncio.to_thread(market_data.get_insider_trading, symbol)
     if env["data"] is None:
         return ToolResult(
             error=env["meta"].get("error")
@@ -146,8 +147,12 @@ async def handle_get_price_history(input: dict, ctx: ToolContext) -> ToolResult:
         )
     if not is_batch:
         symbol = symbols[0]
-        env = market_data.get_history(
-            symbol, months=months, interval=interval, adjusted=adjusted
+        env = await asyncio.to_thread(
+            market_data.get_history,
+            symbol,
+            months=months,
+            interval=interval,
+            adjusted=adjusted,
         )
         if env["data"] is None:
             return ToolResult(
@@ -215,8 +220,12 @@ async def handle_macro_series(input: dict, ctx: ToolContext) -> ToolResult:
     frequency = input.get("frequency")
     if not is_batch:
         return _envelope_result(
-            market_data.get_fred_series(
-                sids[0], start=start, end=end, frequency=frequency
+            await asyncio.to_thread(
+                market_data.get_fred_series,
+                sids[0],
+                start=start,
+                end=end,
+                frequency=frequency,
             )
         )
 
@@ -257,13 +266,14 @@ async def handle_macro_series(input: dict, ctx: ToolContext) -> ToolResult:
 
 async def handle_macro_search(input: dict, ctx: ToolContext) -> ToolResult:
     """Search FRED for series ids (#313)."""
-    return _envelope_result(market_data.search_fred(input["query"]))
+    return _envelope_result(await asyncio.to_thread(market_data.search_fred, input["query"]))
 
 
 async def handle_filings_list(input: dict, ctx: ToolContext) -> ToolResult:
     """List recent SEC EDGAR filings (10-K, 10-Q, 8-K, etc.) for one symbol."""
     return _envelope_result(
-        market_data.get_sec_filings(
+        await asyncio.to_thread(
+            market_data.get_sec_filings,
             input["symbol"],
             forms=input.get("forms"),
             limit=int(input.get("limit") or 10),
@@ -274,7 +284,8 @@ async def handle_filings_list(input: dict, ctx: ToolContext) -> ToolResult:
 async def handle_filings_facts(input: dict, ctx: ToolContext) -> ToolResult:
     """Fetch multi-year standardized GAAP financials from SEC XBRL companyfacts."""
     return _envelope_result(
-        market_data.get_sec_xbrl_facts(
+        await asyncio.to_thread(
+            market_data.get_sec_xbrl_facts,
             input["symbol"],
             metrics=input.get("metrics"),
             years=int(input.get("years") or 5),
@@ -286,7 +297,8 @@ async def handle_filings_facts(input: dict, ctx: ToolContext) -> ToolResult:
 async def handle_filings_read(input: dict, ctx: ToolContext) -> ToolResult:
     """Fetch and clean text (or a named Item section) from a specific SEC filing."""
     return _envelope_result(
-        market_data.read_sec_filing(
+        await asyncio.to_thread(
+            market_data.read_sec_filing,
             input["symbol"],
             accession_number=input.get("accession_number"),
             form=input.get("form") or "10-K",
@@ -338,7 +350,7 @@ async def handle_get_stock_metrics(input: dict, ctx: ToolContext) -> ToolResult:
     sections = input.get("sections")
 
     if not is_batch:
-        data, meta = _single_stock_metrics(symbols[0], sections)
+        data, meta = await asyncio.to_thread(_single_stock_metrics, symbols[0], sections)
         if data is None:
             return ToolResult(error=meta.get("error") or "Metrics unavailable")
         return ToolResult(output={"data": data, "meta": meta})
@@ -378,7 +390,7 @@ async def handle_search_symbol(input: dict, ctx: ToolContext) -> ToolResult:
     try:
         import yfinance as yf
 
-        results = yf.Search(query, max_results=10)
+        results = await asyncio.to_thread(yf.Search, query, max_results=10)
         quotes = results.quotes or []
         if not quotes:
             return ToolResult(output={"results": [], "message": "No results found"})
@@ -448,4 +460,10 @@ async def handle_get_market_internals(input: dict, ctx: ToolContext) -> ToolResu
     """Regime composite (schema A) — breadth over the user's watchlists (#181)."""
     from app.lib import market_internals
 
-    return ToolResult(output=market_internals.regime_for_user(ctx.db, ctx.user_id))
+    symbols = market_internals.user_breadth_symbols(ctx.db, ctx.user_id)
+    output = await asyncio.to_thread(
+        market_internals.compute_regime,
+        symbols,
+        f"__regime__:{ctx.user_id}",
+    )
+    return ToolResult(output=output)

@@ -25,18 +25,34 @@ def compact_context(
     token_count: int,
     threshold: int,
     keep_tool_uses: int = 5,
+    recheck_tokens=None,
 ) -> dict:
     """Run tiered compaction on the scratchpad.
 
-    Returns a dict describing what happened: {"tier": int, "cleared": int}.
+    Returns a dict describing what happened:
+    ``{"tier": int, "cleared": int, "kept": int}``.
+    When ``recheck_tokens`` is provided and Tier 1 still leaves the context
+    over ``threshold``, escalates directly to Tier 2 in the same pass.
     """
     # Tier 1: standard clear
-    cleared = scratchpad.clear_oldest_tool_results(keep_tool_uses)
-    if cleared > 0:
-        logger.debug("Tier-1 compaction: cleared %d tool results", cleared)
-        return {"tier": 1, "cleared": cleared}
+    cleared_t1 = scratchpad.clear_oldest_tool_results(keep_tool_uses)
+    if cleared_t1 > 0:
+        if recheck_tokens is None or not should_compact(
+            token_count=recheck_tokens(), threshold=threshold
+        ):
+            logger.debug("Tier-1 compaction: cleared %d tool results", cleared_t1)
+            return {"tier": 1, "cleared": cleared_t1, "kept": keep_tool_uses}
+        # Still over threshold after Tier 1 — escalate to Tier 2 immediately.
+        cleared_t2 = scratchpad.clear_oldest_tool_results(_AGGRESSIVE_KEEP)
+        total_cleared = cleared_t1 + cleared_t2
+        logger.debug(
+            "Tier-2 compaction (escalated): cleared %d tool results, kept %d",
+            total_cleared,
+            _AGGRESSIVE_KEEP,
+        )
+        return {"tier": 2, "cleared": total_cleared, "kept": _AGGRESSIVE_KEEP}
 
     # Tier 2: aggressive — keep only 2
     cleared = scratchpad.clear_oldest_tool_results(_AGGRESSIVE_KEEP)
     logger.debug("Tier-2 compaction: aggressive clear, kept %d", _AGGRESSIVE_KEEP)
-    return {"tier": 2, "cleared": cleared}
+    return {"tier": 2, "cleared": cleared, "kept": _AGGRESSIVE_KEEP}

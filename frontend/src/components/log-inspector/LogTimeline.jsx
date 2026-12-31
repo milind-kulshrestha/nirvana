@@ -18,6 +18,7 @@ import { formatCost } from './formatCost';
 import { computeLogSummary } from './logSummary';
 
 function formatTokens(n) {
+  if (n == null) return '—';
   if (!n) return '0';
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
   return String(n);
@@ -118,6 +119,9 @@ function LlmCallEvent({ event, detailed }) {
           <Clock className="h-2 w-2" />
           {formatMs(event.dur_ms)}
         </Chip>
+        {event.status === 'interrupted' && (
+          <Chip className="bg-red-500/10 text-red-400">interrupted</Chip>
+        )}
         {event.finish && (
           <Chip className={`${event.finish === 'stop' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}`}>
             {event.finish}
@@ -160,7 +164,7 @@ function ToolCallEvent({ event, detailed }) {
         </Chip>
         {event.perm && (
           <Chip className={`${event.perm === 'allow' ? 'bg-emerald-500/10 text-emerald-400' : event.perm === 'ask' ? 'bg-amber-500/10 text-amber-400' : 'bg-red-500/10 text-red-400'}`}>
-            {event.perm}
+            {event.perm}{event.perm_source ? ` · ${event.perm_source}` : ''}
           </Chip>
         )}
       </div>
@@ -190,6 +194,28 @@ function ContextEventItem({ event }) {
     <div>
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-xs font-medium text-foreground">{event.kind}</span>
+        {event.outcome && (
+          <Chip className={`${event.outcome === 'success' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}`}>
+            {event.outcome}
+          </Chip>
+        )}
+        {event.failure_class && (
+          <Chip className="bg-red-500/10 text-red-400">{event.failure_class}</Chip>
+        )}
+        {event.error_type && (
+          <Chip className="bg-red-500/10 text-red-400 font-mono">{event.error_type}</Chip>
+        )}
+        {event.status_code != null && (
+          <Chip className="bg-red-500/10 text-red-400">HTTP {event.status_code}</Chip>
+        )}
+        {event.phase && (
+          <Chip className="bg-muted text-muted-foreground">phase: {event.phase}</Chip>
+        )}
+        {Array.isArray(event.in_flight) && event.in_flight.length > 0 && (
+          <Chip className="bg-amber-500/10 text-amber-400 font-mono">
+            in-flight: {event.in_flight.join(', ')}
+          </Chip>
+        )}
         {event.tier != null && <Chip className="bg-muted text-muted-foreground">tier {event.tier}</Chip>}
         {event.cleared != null && (
           <Chip className="bg-red-500/10 text-red-400">cleared {event.cleared}</Chip>
@@ -200,10 +226,63 @@ function ContextEventItem({ event }) {
         {event.retry != null && (
           <Chip className="bg-amber-500/10 text-amber-400">retry #{event.retry}</Chip>
         )}
+        {event.attempt != null && (
+          <Chip className="bg-muted text-muted-foreground">attempt #{event.attempt}</Chip>
+        )}
         {event.iteration != null && (
           <Chip className="bg-muted text-muted-foreground">iter {event.iteration}</Chip>
         )}
       </div>
+    </div>
+  );
+}
+
+function VerifyAnalysisEvent({ event }) {
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      <span className="text-xs font-medium text-foreground">Numeric verification</span>
+      <Chip className={event.passed ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}>
+        {event.passed ? 'passed' : 'flagged'}
+      </Chip>
+      {event.repaired && (
+        <Chip className="bg-blue-500/10 text-blue-400">repaired</Chip>
+      )}
+      {Array.isArray(event.failed_checks) && event.failed_checks.length > 0 && (
+        <Chip className="bg-amber-500/10 text-amber-400 font-mono">
+          {event.failed_checks.join(', ')}
+        </Chip>
+      )}
+    </div>
+  );
+}
+
+function MemoryExtractionEvent({ event }) {
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      <span className="text-xs font-medium text-foreground">
+        Memory extraction ({event.kind || 'memory'})
+      </span>
+      {event.outcome && (
+        <Chip className={event.outcome === 'success' || event.outcome === 'no-facts' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}>
+          {event.outcome}
+        </Chip>
+      )}
+      {(event.in_tok != null || event.out_tok != null) && (
+        <Chip className="bg-blue-500/10 text-blue-400">
+          {formatTokens(event.in_tok)} in / {formatTokens(event.out_tok)} out
+        </Chip>
+      )}
+      {event.cost != null && (
+        <Chip className="bg-emerald-500/10 text-emerald-400">
+          {formatCost(event.cost)}
+        </Chip>
+      )}
+      {event.dur_ms != null && (
+        <Chip className="bg-muted text-muted-foreground">{formatMs(event.dur_ms)}</Chip>
+      )}
+      {event.reason && (
+        <Chip className="bg-muted text-muted-foreground">{event.reason}</Chip>
+      )}
     </div>
   );
 }
@@ -340,6 +419,12 @@ export default function LogTimeline() {
                 break;
               case 'context_event':
                 content = <ContextEventItem event={event} />;
+                break;
+              case 'verify_analysis':
+                content = <VerifyAnalysisEvent event={event} />;
+                break;
+              case 'memory_extraction':
+                content = <MemoryExtractionEvent event={event} />;
                 break;
               case 'turn_end':
                 content = <TurnEndEvent event={event} />;

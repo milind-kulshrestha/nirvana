@@ -35,6 +35,8 @@ class ToolContext:
     conversation_id: int | None = None
     skill_manager: Any = None
     trigger: MutationTrigger | None = None
+    # Active skill slugs for this turn (None = unscoped, frozenset = strict allowlist).
+    allowed_skill_slugs: frozenset[str] | None = None
     # The turn's resolved model, so delegated subagents run on the model the
     # user picked rather than DEFAULT_MODEL (#320).
     model: str | None = None
@@ -42,6 +44,9 @@ class ToolContext:
     # progress events (e.g. subagent steps) onto the live stream (#322).
     # Never enters the model's context.
     emit: Callable[[dict], None] | None = None
+    # Active permission config (allow/deny lists), propagated to subagents so
+    # delegate_task enforces user & headless runner deny rules.
+    permissions_config: dict | None = None
 
 
 @dataclass

@@ -1,21 +1,26 @@
 import { useState, useRef, useEffect } from 'react';
 import useChatStore from '../../stores/chatStore';
 import useAIContextStore from '../../stores/aiContextStore';
-import { ArrowUp, Loader2, X } from 'lucide-react';
+import { ArrowUp, Square, X } from 'lucide-react';
 import CompositionChips from '../composer/CompositionChips';
 
-export default function ComposeBar({ compact = false }) {
+export default function ComposeBar({ compact = false, startNewThread = false }) {
   const {
+    messages,
     isStreaming,
     sendMessage,
+    stopStreaming,
+    clearMessages,
     selectedAgent,
     setSelectedAgent,
     selectedModel,
     setSelectedModel,
     selectedSkills,
     selectedInstructions,
+    selectedMcpServers,
     setSelectedSkills,
     setSelectedInstructions,
+    setSelectedMcpServers,
     composerDraft,
     setComposerDraft,
   } = useChatStore();
@@ -38,9 +43,17 @@ export default function ComposeBar({ compact = false }) {
     e?.preventDefault();
     if (!input.trim() || isStreaming) return;
     const content = input.trim();
-    const context = attachedContexts.length > 0 ? { attachedContexts } : null;
+    const context =
+      attachedContexts.length > 0 ? { data: { attachedContexts } } : null;
+    const chosenMcpServers = selectedMcpServers;
     setInput('');
     clearContexts();
+    if (startNewThread && messages.length > 0) {
+      clearMessages();
+      if (Array.isArray(chosenMcpServers)) {
+        setSelectedMcpServers(chosenMcpServers);
+      }
+    }
     await sendMessage(content, context);
   };
 
@@ -79,9 +92,11 @@ export default function ComposeBar({ compact = false }) {
             onModelChange={setSelectedModel}
             skills={selectedSkills}
             instructions={selectedInstructions}
-            onToolsChange={(s, i) => {
+            mcpServers={selectedMcpServers}
+            onToolsChange={(s, i, m) => {
               setSelectedSkills(s);
               setSelectedInstructions(i);
+              if (m !== undefined) setSelectedMcpServers(m);
             }}
             disabled={isStreaming}
           />
@@ -134,18 +149,26 @@ export default function ComposeBar({ compact = false }) {
             rows={1}
             className="flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground/70 resize-none outline-none disabled:opacity-50 leading-relaxed max-h-[200px]"
           />
-          <button
-            type="submit"
-            disabled={isStreaming || !input.trim()}
-            className="shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm transition-all duration-fast disabled:opacity-30 disabled:hover:bg-primary active:scale-[0.96]"
-            aria-label="Send message"
-          >
-            {isStreaming ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={stopStreaming}
+              className="shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-destructive/90 hover:bg-destructive text-destructive-foreground shadow-sm transition-all duration-fast active:scale-[0.96]"
+              aria-label="Stop response"
+              title="Stop response"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              className="shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm transition-all duration-fast disabled:opacity-30 disabled:hover:bg-primary active:scale-[0.96]"
+              aria-label="Send message"
+            >
               <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
-            )}
-          </button>
+            </button>
+          )}
         </form>
 
         <div className="flex flex-wrap items-center justify-between text-[10.5px] text-muted-foreground/70 min-h-[1rem]">

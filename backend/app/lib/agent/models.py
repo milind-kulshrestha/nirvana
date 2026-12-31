@@ -76,16 +76,22 @@ _PROVIDER_CONFIG_KEY: dict[str, str] = {
 }
 
 
-def get_model_registry() -> list[dict]:
-    """Return the live model list from config, seeding it from _BUILTIN_REGISTRY on first call."""
+def get_model_registry(*, include_disabled: bool = False) -> list[dict]:
+    """Return the live model list from config, seeding it from _BUILTIN_REGISTRY on first call.
+
+    Models with ``enabled: false`` are omitted unless ``include_disabled=True``
+    (used by the models.json config editor).
+    """
     from app.lib.config_manager import config_manager
 
     rewrite_stored_registry()  # no-op unless legacy ids are still stored
     stored = config_manager.get("model_registry")
     if stored is None:
         config_manager.set("model_registry", _BUILTIN_REGISTRY)
-        return list(_BUILTIN_REGISTRY)
-    return stored
+        stored = list(_BUILTIN_REGISTRY)
+    if include_disabled:
+        return list(stored)
+    return [m for m in stored if m.get("enabled", True) is not False]
 
 
 def get_model_ids() -> set[str]:
@@ -117,20 +123,27 @@ def rewrite_stored_registry() -> bool:
     return True
 
 
-def cost_per_token(model: str, prompt_tokens: int, completion_tokens: int):
+def cost_per_token(model: str, prompt_tokens: int | None, completion_tokens: int | None):
     """``litellm.cost_per_token`` with a fallback to the id minus ``openrouter/``
     for OpenRouter slugs LiteLLM's price map doesn't know yet."""
     import litellm
 
-    try:
-        return litellm.cost_per_token(
-            model=model, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens
-        )
-    except Exception:
-        if not model.startswith("openrouter/"):
-            raise
-        return litellm.cost_per_token(
-            model=model.removeprefix("openrouter/"),
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-        )
+    pt = int(prompt_tokens or 0)
+    ct = int(completion_tokens or 0)
+    candidates = [model]
+    if model.startswith("openrouter/"):
+        stripped = model.removeprefix("openrouter/")
+        candidates.append(stripped)
+        if "/" in stripped:
+            candidates.append(stripped.split("/", 1)[1])
+
+    last_err: Exception | None = None
+    for candidate in candidates:
+        try:
+            return litellm.cost_per_token(
+                model=candidate, prompt_tokens=pt, completion_tokens=ct
+            )
+        except Exception as err:
+            last_err = err
+    assert last_err is not None
+    raise last_err

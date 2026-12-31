@@ -72,6 +72,16 @@ def effective_classification(
     return classification
 
 
+def _scoped_name(tool_name: str, tool_input: dict[str, Any] | None) -> str | None:
+    """Return ``tool:operation`` when *tool_input* carries a non-empty operation."""
+    if not isinstance(tool_input, dict):
+        return None
+    op = tool_input.get("operation")
+    if isinstance(op, str) and op.strip():
+        return f"{tool_name}:{op.strip()}"
+    return None
+
+
 def resolve(
     tool: Tool,
     tool_input: dict[str, Any],
@@ -82,8 +92,10 @@ def resolve(
     """Resolve a permission decision for a tool invocation.
 
     Resolution order:
-      1. Config deny list wins over everything (supports fnmatch wildcards).
-      2. Config allow list overrides classification default.
+      1. Config deny list wins over everything (matches ``tool`` or ``tool:operation``).
+      2. Config allow list overrides classification — except a bare composite
+         name (e.g. ``workspace``) never auto-allows a ``DESTRUCTIVE`` operation
+         unless explicitly matched as ``tool:operation``.
       3. ``propose_action`` is always auto-allowed.
       4. READ -> Allow, WRITE/DESTRUCTIVE -> Ask.
     """
@@ -91,23 +103,30 @@ def resolve(
     perms = config.get("permissions", {})
     deny_patterns: list[str] = perms.get("deny", [])
     allow_patterns: list[str] = perms.get("allow", [])
+    scoped = _scoped_name(tool.name, tool_input)
 
-    # 1. Deny list takes priority
-    if _matches_any(tool.name, deny_patterns):
-        return Deny(source="config", message=f"{tool.name} is denied by config")
+    # 1. Deny list takes priority (supports bare tool name and tool:operation)
+    if _matches_any(tool.name, deny_patterns) or (
+        scoped is not None and _matches_any(scoped, deny_patterns)
+    ):
+        return Deny(source="config", message=f"{scoped or tool.name} is denied by config")
+
+    # Resolve effective classification early so bare allow patterns cannot
+    # silently auto-allow DESTRUCTIVE operations on composite tools.
+    classification = classification or effective_classification(tool, tool_input)
 
     # 2. Allow list overrides classification
-    if _matches_any(tool.name, allow_patterns):
+    if scoped is not None and _matches_any(scoped, allow_patterns):
         return Allow(source="config")
+    if _matches_any(tool.name, allow_patterns):
+        if classification != ToolClassification.DESTRUCTIVE or scoped is None:
+            return Allow(source="config")
 
     # 3. propose_action is always allowed
     if tool.name == "propose_action":
         return Allow(source="propose_action")
 
-    # 4. Effective classification. A tool may provide a per-invocation hook
-    #    (e.g. execute_python's Tier A/B split by script content); it overrides
-    #    the static classification and fails closed to WRITE on any error.
-    classification = classification or effective_classification(tool, tool_input)
+    # 4. Effective classification.
     if classification == ToolClassification.READ:
         return Allow(source="classification")
 

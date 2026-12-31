@@ -123,6 +123,100 @@ class TestHarnessParallelReads:
         assert len(tool_results) == 3
 
     @pytest.mark.asyncio
+    async def test_cancel_mid_batch_logs_finished_tools_and_in_flight(self, tmp_path, monkeypatch):
+        """Cancelling a slow read batch preserves finished tools in turn_log and names in_flight tools (C224)."""
+        from app.lib.agent.harness import InvestmentAgent
+        from app.lib.agent.turn_logger import read_log
+
+        monkeypatch.setenv("NIRVANA_LOGS_DIR", str(tmp_path))
+        fast_done = asyncio.Event()
+
+        async def fast_tool(input: dict, ctx: ToolContext) -> ToolResult:
+            fast_done.set()
+            return ToolResult(output={"ok": True})
+
+        async def hanging_tool(input: dict, ctx: ToolContext) -> ToolResult:
+            await asyncio.sleep(10)
+            return ToolResult(output={"ok": True})
+
+        async def fake_acompletion(**kwargs):
+            async def _gen():
+                yield _make_chunk(content="Starting tools.")
+                yield _make_tool_call_chunk(0, "c0", "fast_read", "{}")
+                yield _make_tool_call_chunk(1, "c1", "slow_read", "{}")
+                yield _make_chunk(finish_reason="tool_calls")
+
+            return _gen()
+
+        db = MagicMock()
+        db.query.return_value.filter.return_value.all.return_value = []
+        db.query.return_value.filter.return_value.first.return_value = None
+
+        registry = ToolRegistry()
+        registry.register(
+            Tool(
+                name="fast_read",
+                description="",
+                input_schema={"type": "object", "properties": {}},
+                classification=ToolClassification.READ,
+                handler=fast_tool,
+            )
+        )
+        registry.register(
+            Tool(
+                name="slow_read",
+                description="",
+                input_schema={"type": "object", "properties": {}},
+                classification=ToolClassification.READ,
+                handler=hanging_tool,
+            )
+        )
+        registry.freeze()
+
+        with (
+            patch(
+                "app.lib.agent.harness.litellm.acompletion", side_effect=fake_acompletion
+            ),
+            patch(
+                "app.lib.agent.turn_logger.TurnLogger._read_config_level",
+                return_value=True,
+            ),
+        ):
+            agent = InvestmentAgent.__new__(InvestmentAgent)
+            agent.user_id = 1
+            agent.db = db
+            agent.conversation_id = 22401
+            agent.model = "anthropic/claude-sonnet-4-6"
+            agent.system_prompt = "Test"
+            agent.skill_manager = MagicMock()
+            agent.config = HarnessConfig()
+            agent.registry = registry
+            agent.tool_context = ToolContext(
+                db=db, user_id=1, trigger=MutationTrigger.USER_TURN
+            )
+
+            async def _consume():
+                async for _ in agent.stream_response([{"role": "user", "content": "scan"}]):
+                    pass
+
+            task = asyncio.create_task(_consume())
+            await asyncio.wait_for(fast_done.wait(), timeout=2.0)
+            await asyncio.sleep(0.05)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        entries = read_log(22401, log_dir=tmp_path)
+        tool_entries = [e for e in entries if e.get("event") == "tool_call"]
+        assert [e["tool"] for e in tool_entries] == ["fast_read"]
+        cancel_entry = next(
+            e for e in entries
+            if e.get("event") == "context_event" and e.get("kind") == "cancelled"
+        )
+        assert cancel_entry["phase"] == "tools"
+        assert cancel_entry["in_flight"] == ["slow_read"]
+
+    @pytest.mark.asyncio
     async def test_write_tools_still_serial(self):
         """Write tools must NOT be batched — they run one at a time."""
         from app.lib.agent.harness import InvestmentAgent

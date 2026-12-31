@@ -34,7 +34,8 @@ async def list_logs(
     """List all conversations that have log files, enriched with titles."""
     logs = list_logged_conversations()
 
-    # Batch-fetch conversation titles
+    # Batch-fetch conversation titles scoped to current_user; also excludes
+    # orphaned/subagent child logs (900xxx) and other users' logs in multi-user mode.
     cids = [l["conversation_id"] for l in logs]
     if cids:
         convos = (
@@ -46,12 +47,16 @@ async def list_logs(
     else:
         title_map = {}
 
+    visible = []
     for log in logs:
         cid = log["conversation_id"]
+        if cid not in title_map:
+            continue
         log["short_name"] = conversation_short_name(cid)
-        log["title"] = title_map.get(cid, f"Conversation {cid}")
+        log["title"] = title_map.get(cid) or f"Conversation {cid}"
+        visible.append(log)
 
-    return logs
+    return visible
 
 
 @router.get("/insights")

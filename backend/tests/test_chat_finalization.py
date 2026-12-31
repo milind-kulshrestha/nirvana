@@ -238,3 +238,42 @@ async def test_failure_before_any_output_is_still_saved_with_its_message(monkeyp
         "reason": "Your OpenRouter API key was rejected.",
         "action": "settings",
     }
+
+
+@pytest.mark.asyncio
+async def test_cancelled_turn_persists_partial_output_as_incomplete(monkeypatch):
+    """C224: cancelling a turn mid-tools must keep streamed assistant text/tool calls in DB."""
+    import asyncio
+    from app.services import chat_service as cs_mod
+    from app.services.chat_service import ChatService
+
+    svc = ChatService(db=MagicMock(), user_id=1)
+    svc.save_user_message = MagicMock()
+    svc.save_assistant_message = MagicMock()
+    svc.get_conversation_messages = MagicMock(
+        return_value=[{"role": "user", "content": "Scan my watchlist"}]
+    )
+
+    class _FakeAgent:
+        def __init__(self, **kwargs):
+            pass
+
+        async def stream_response(self, messages, **kwargs):
+            yield {"type": "token", "content": "Gathering data..."}
+            yield {"type": "tool_call", "tool": "get_market_internals", "input": {}, "tool_use_id": "t1"}
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(cs_mod, "InvestmentAgent", _FakeAgent)
+
+    with pytest.raises(asyncio.CancelledError):
+        async for _ in svc.stream_chat(_make_conversation(), "Scan my watchlist"):
+            pass
+
+    svc.save_assistant_message.assert_called_once()
+    args = svc.save_assistant_message.call_args
+    assert args.args[1] == "Gathering data..."
+    meta = args.kwargs["metadata"]
+    assert meta["status"] == "incomplete"
+    assert meta["reason"] == "cancelled"
+    assert meta["tool_calls"][0]["tool"] == "get_market_internals"
+

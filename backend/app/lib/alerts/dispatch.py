@@ -44,6 +44,12 @@ INVESTIGATION_DENY = (
     "export_report",
     "propose_action",
     "undo_last_action",
+    "watchlist:create",
+    "watchlist:add",
+    "watchlist:remove",
+    "watchlist:delete",
+    "workspace:delete",
+    "workspace:run",
 )
 
 
@@ -138,10 +144,21 @@ async def _run_investigation_turn(db, user_id: int, conversation_id: int, prompt
     )
     final = {"content": "", "error": None}
     async for ev in agent.stream_response([{"role": "user", "content": prompt}]):
-        if ev["type"] == "done":
+        ev_type = ev["type"]
+        if ev_type == "done":
             final["content"] = ev.get("content", "")
-        elif ev["type"] == "error":
+        elif ev_type == "error":
             final["error"] = ev.get("message", "investigation failed")
+        elif ev_type in ("incomplete", "malformed"):
+            final["error"] = (
+                ev.get("message")
+                or f"investigation {ev_type}: {ev.get('reason', 'unknown')}"
+            )
+        elif ev_type == "waiting_for_action":
+            final["error"] = (
+                f"investigation blocked waiting for confirmation "
+                f"(action_id={ev.get('action_id')})"
+            )
     return final
 
 

@@ -385,6 +385,11 @@ async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
     slug = input.get("skill", "")
     if not slug:
         return ToolResult(error="Skill slug is required.")
+    if (
+        ctx.allowed_skill_slugs is not None
+        and slug not in ctx.allowed_skill_slugs
+    ):
+        return ToolResult(error=f"Skill '{slug}' is not enabled for this conversation.")
     try:
         skill = skills_files.get_skill(slug)
     except SlugError as exc:
@@ -400,6 +405,10 @@ async def handle_skill(input: dict, ctx: ToolContext) -> ToolResult:
 async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
     """Search the web using Exa API with highlights for token efficiency."""
     from app.config import settings
+    from app.lib.files.config_files import is_data_source_enabled
+
+    if not is_data_source_enabled("exa"):
+        return ToolResult(error="Exa web search is disabled in financial-data.json.")
 
     api_key = settings.EXA_API_KEY
     if not api_key:
@@ -431,7 +440,7 @@ async def handle_web_search(input: dict, ctx: ToolContext) -> ToolResult:
         if include_domains:
             kwargs["include_domains"] = include_domains
 
-        result = exa.search(**kwargs)
+        result = await asyncio.to_thread(exa.search, **kwargs)
 
         results = []
         for r in result.results:
@@ -772,7 +781,9 @@ async def handle_run_script(input: dict, ctx: ToolContext) -> ToolResult:
     from app.lib.agent import scripts
 
     try:
-        result = scripts.run_script(input["slug"], params=input.get("params"))
+        result = await asyncio.to_thread(
+            scripts.run_script, input["slug"], params=input.get("params")
+        )
     except KeyError as e:
         return ToolResult(error=f"missing required field: {e}")
     except FileNotFoundError as e:
