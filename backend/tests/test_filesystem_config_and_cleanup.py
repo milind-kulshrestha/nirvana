@@ -272,7 +272,7 @@ def test_deep_delete_skill_cleans_agents_views_conversations_usage_and_tombstone
     db.add(conv)
     db.commit()
 
-    # Check impact preview before deleting
+    # Check impact preview before deleting — existing conversations are not modified
     impact = client.get("/api/files/skills/bear-case/impact")
     assert impact.status_code == 200
     body = impact.json()
@@ -281,18 +281,19 @@ def test_deep_delete_skill_cleans_agents_views_conversations_usage_and_tombstone
     assert any(f.endswith("references/checklist.md") for f in body["files"])
     assert [a["slug"] for a in body["referencing_agents"]] == ["analyst"]
     assert [v["slug"] for v in body["referencing_views"]] == ["weekly"]
-    assert body["referencing_conversations"] == 1
+    assert body["referencing_conversations"] == 0
+    assert not any("pruned from the agent tool pool" in e for e in body["harness_effects"])
 
     # Perform deep delete
     resp = client.delete("/api/files/skills/bear-case")
     assert resp.status_code == 204
     assert skills_lib.get_skill("bear-case") is None
 
-    # References stripped everywhere
+    # Agent/view definitions stripped for future runs; existing conversation preserved
     assert agents_lib.get_agent("analyst").default_skills == ["other-skill"]
     assert views_lib.get_view("weekly").workflow["skill_slugs"] == []
     db.refresh(conv)
-    assert conv.skill_slugs == ["other-skill"]
+    assert conv.skill_slugs == ["bear-case", "other-skill"]
 
     # Usage telemetry pruned
     usage = json.loads((nirvana / "skills" / "_usage.json").read_text())
@@ -390,7 +391,7 @@ def test_deep_delete_mcp_cleans_permissions_hooks_and_pending_actions(client, en
 
 
 @pytest.mark.asyncio
-async def test_harness_prunes_skill_tool_and_scopes_mcp_servers(env_setup):
+async def test_harness_keeps_skill_tool_permanent_and_scopes_mcp_servers(env_setup):
     _nirvana, db, user = env_setup
     from unittest.mock import AsyncMock, patch
 
@@ -399,9 +400,11 @@ async def test_harness_prunes_skill_tool_and_scopes_mcp_servers(env_setup):
     from app.lib.agent.tool_protocol import Tool, ToolClassification, ToolResult
     from app.lib.files import agents as agents_lib
     from app.lib.files import mcp_servers as mcp_lib
+    from app.lib.files import skills as skills_lib
     from app.models.conversation import Conversation
 
-    # No skills on disk → skill tool and view-authoring prompt ref are pruned!
+    # Even with 0 skills on disk, `skill` stays permanently registered and
+    # the framework `system` prompt layer stays cache-stable.
     agents_lib.save_agent(
         "clean-bot",
         {"name": "Clean Bot", "description": "Minimal", "default_skills": []},
@@ -436,13 +439,25 @@ async def test_harness_prunes_skill_tool_and_scopes_mcp_servers(env_setup):
     db.add(conv)
     db.commit()
 
-    agent = InvestmentAgent(user_id=user.id, db=db, conversation_id=conv.id)
-    assert "skill" not in agent.registry.names
-    assert "- **skill**:" not in agent.system_prompt
-    assert "view-authoring" not in agent.system_prompt
+    agent_zero_skills = InvestmentAgent(user_id=user.id, db=db, conversation_id=conv.id)
+    assert "skill" in agent_zero_skills.registry.names
+    assert "- **skill**:" in agent_zero_skills.system_prompt
+    system_part_before = dict(agent_zero_skills.system_prompt_parts)["system"]
+
+    # Adding a skill on disk does not mutate the stable `system` layer prefix
+    # or the existing conversation's scoped skill catalog.
+    skills_lib.save_skill(
+        "view-authoring",
+        {"name": "View Authoring", "description": "Compose views"},
+        "Build custom views.",
+    )
+    agent_after_add = InvestmentAgent(user_id=user.id, db=db, conversation_id=conv.id)
+    assert "skill" in agent_after_add.registry.names
+    assert dict(agent_after_add.system_prompt_parts)["system"] == system_part_before
+    assert "Compose views" not in agent_after_add.system_prompt
 
     # Calling handle_skill directly with scoped ToolContext rejects unlisted skill
-    res = await handle_skill({"skill": "anything"}, agent.tool_context)
+    res = await handle_skill({"skill": "view-authoring"}, agent_after_add.tool_context)
     assert res.is_error
     assert "not enabled" in res.error
 
@@ -462,7 +477,7 @@ async def test_harness_prunes_skill_tool_and_scopes_mcp_servers(env_setup):
         ]
 
     with patch("app.lib.agent.harness.assemble_mcp_tools", side_effect=fake_assemble):
-        await agent._assemble_tool_pool()
+        await agent_after_add._assemble_tool_pool()
 
     assert [s.slug for s in captured_servers] == ["alpha"]
-    assert "mcp__alpha__ping" in agent.registry.names
+    assert "mcp__alpha__ping" in agent_after_add.registry.names

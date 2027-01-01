@@ -133,6 +133,19 @@ const useChatStore = create((set, get) => ({
     set({ selectedSkills: value });
   },
 
+  // When a skill is deleted, remove it from saved defaults for future
+  // conversations without mutating an active existing conversation.
+  pruneDeletedSkillForNextConversation: (slug) => {
+    const stored = readJSONArray('nirvana_selected_skills').filter((s) => s !== slug);
+    writeJSONArray('nirvana_selected_skills', stored);
+    const { currentConversationId, messages, selectedSkills } = get();
+    const isExistingConversation =
+      Boolean(currentConversationId) && messages.length > 0;
+    if (!isExistingConversation && selectedSkills.includes(slug)) {
+      set({ selectedSkills: selectedSkills.filter((s) => s !== slug) });
+    }
+  },
+
   setSelectedInstructions: (slugs) => {
     const value = Array.isArray(slugs) ? slugs : [];
     writeJSONArray('nirvana_selected_instructions', value);

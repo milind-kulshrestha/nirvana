@@ -238,6 +238,34 @@ describe('chatStore Send-to-AI thread reset + attachment', () => {
     expect(s.selectedSkills).toEqual([]);
   });
 
+  it('pruneDeletedSkillForNextConversation preserves active conversation skills and updates defaults for next conversation', async () => {
+    const { default: useChatStore } = await import('./chatStore');
+    globalThis.fetch = vi.fn((url, opts) => {
+      if (opts?.method === 'POST') {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: 300 }) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+    });
+
+    useChatStore.getState().setSelectedSkills(['yield-curve-read', 'research-stock']);
+    useChatStore.setState({
+      currentConversationId: 42,
+      messages: [{ id: 1, role: 'user', content: 'hello' }],
+    });
+
+    useChatStore.getState().pruneDeletedSkillForNextConversation('yield-curve-read');
+
+    // Active existing conversation keeps its bound skills untouched
+    expect(useChatStore.getState().selectedSkills).toEqual([
+      'yield-curve-read',
+      'research-stock',
+    ]);
+
+    // Next conversation picks up the pruned default
+    await useChatStore.getState().createConversation();
+    expect(useChatStore.getState().selectedSkills).toEqual(['research-stock']);
+  });
+
   it('stopStreaming aborts active fetch, marks running tools interrupted, and idles stream', async () => {
     const { default: useChatStore } = await import('./chatStore');
     let capturedSignal = null;

@@ -270,8 +270,8 @@ export default function LeftSidebar() {
     const chat = useChatStore.getState();
     if (kind === 'agents' && chat.selectedAgent === slug) {
       chat.setSelectedAgent(null);
-    } else if (kind === 'skills' && chat.selectedSkills.includes(slug)) {
-      chat.setSelectedSkills(chat.selectedSkills.filter((s) => s !== slug));
+    } else if (kind === 'skills') {
+      chat.pruneDeletedSkillForNextConversation(slug);
     } else if (
       kind === 'custom-instructions' &&
       chat.selectedInstructions.includes(slug)

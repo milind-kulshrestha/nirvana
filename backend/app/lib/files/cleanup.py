@@ -180,9 +180,8 @@ def _inspect_db_references(
             conv_count = (
                 db.query(Conversation).filter(Conversation.agent_slug == slug).count()
             )
-        elif kind in ("skills", "custom-instructions", "mcp-servers"):
+        elif kind in ("custom-instructions", "mcp-servers"):
             col_name = {
-                "skills": "skill_slugs",
                 "custom-instructions": "custom_instruction_slugs",
                 "mcp-servers": "mcp_server_slugs",
             }[kind]
@@ -240,13 +239,8 @@ def _describe_harness_effects(
     effects: list[str] = []
     if kind == "skills":
         effects.append(
-            f"Removes skill '{slug}' (SKILL.md + any scripts/references/templates) from the skill catalog and blocks `skill(slug=\"{slug}\")`."
+            f"Removes skill '{slug}' (SKILL.md + any scripts/references/templates) from the skill catalog for new conversations. The `skill` tool stays registered and existing conversations are not modified."
         )
-        remaining = [s for s in skills_lib.list_skills() if s.slug != slug]
-        if not remaining:
-            effects.append(
-                "This is the last skill — the `skill` tool will also be pruned from the agent tool pool until a new skill is added."
-            )
     elif kind == "mcp-servers":
         effects.append(
             f"Unmounts all `mcp__{slug}__*` tools from the agent harness tool pool immediately."
@@ -465,9 +459,8 @@ def _clean_db_references(kind: FileKind, slug: str, db: Session | None) -> None:
             for conv in rows:
                 conv.agent_slug = None
                 dirty = True
-        elif kind in ("skills", "custom-instructions", "mcp-servers"):
+        elif kind in ("custom-instructions", "mcp-servers"):
             col_name = {
-                "skills": "skill_slugs",
                 "custom-instructions": "custom_instruction_slugs",
                 "mcp-servers": "mcp_server_slugs",
             }[kind]

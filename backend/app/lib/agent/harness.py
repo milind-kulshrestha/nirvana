@@ -286,14 +286,14 @@ class InvestmentAgent:
         # a fresh InvestmentAgent; see services/chat_service.py).
         conversation = self._load_conversation()
 
-        # Dynamic skill & MCP scoping: if a skill was deleted (or none are
-        # enabled for this agent-bound thread), prune the `skill` tool so the
-        # model never sees or invokes a dead skill harness.
+        # Dynamic skill & MCP scoping: the `skill` tool stays permanently
+        # registered (preserving tool-schema & system-layer prompt cache
+        # stability even when skills are added/removed). Per-thread scoping is
+        # enforced at runtime in `handle_skill` via `allowed_skill_slugs`.
         self._mcp_server_slugs: list[str] | None = None
         active_skill_slugs: frozenset[str] | None = None
         try:
             from app.lib.files import agents as files_agents
-            from app.lib.files import skills as files_skills
             from app.lib.files.base import SlugError
 
             conv_agent_slug = getattr(conversation, "agent_slug", None) if conversation else None
@@ -306,18 +306,9 @@ class InvestmentAgent:
 
             if bound_agent is not None:
                 conv_skills = list(getattr(conversation, "skill_slugs", None) or [])
-                valid_skills: set[str] = set()
-                for s_slug in conv_skills:
-                    try:
-                        if files_skills.get_skill(s_slug) is not None:
-                            valid_skills.add(s_slug)
-                    except SlugError:
-                        continue
-                active_skill_slugs = frozenset(valid_skills)
-            else:
-                on_disk_skills = {s.slug for s in files_skills.list_skills()}
-                if not on_disk_skills:
-                    active_skill_slugs = frozenset()
+                active_skill_slugs = frozenset(
+                    s for s in conv_skills if isinstance(s, str) and s
+                )
 
             if conversation is not None:
                 raw_mcp = getattr(conversation, "mcp_server_slugs", None)
@@ -344,9 +335,6 @@ class InvestmentAgent:
             )
             or []
         )
-        if active_skill_slugs is not None and len(active_skill_slugs) == 0:
-            self.registry.unregister("skill")
-            denied_tools.add("skill")
         self.system_prompt_parts = compose_system_prompt_parts(
             conversation=conversation,
             memory_facts=memory_facts,
