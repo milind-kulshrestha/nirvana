@@ -40,18 +40,9 @@ class TestStarterContentContracts:
         assert 'watchlist(operation="list")' in text or 'watchlist(operation="performance")' in text
         assert 'watchlist(operation="items")' not in text
 
-    def test_quick_quote_matches_quote_payload_fields(self):
-        text = (DATA_DIR / "starter_skills/quick-quote/SKILL.md").read_text()
-        assert "market cap ${cap}" not in text
-        assert "{minutes-old}" not in text
-        assert "meta.as_of" in text
-
     def test_sec_citation_instructions_never_suggest_page_numbers(self):
         cite_sec = (DATA_DIR / "starter_custom-instructions/cite-sec.md").read_text()
-        recap = (DATA_DIR / "starter_skills/earnings-recap/SKILL.md").read_text()
         assert "p. 18" not in cite_sec
-        assert "p. 12" not in recap
-        assert "&lt;" not in recap and "&gt;" not in recap
 
     def test_portfolio_risk_uses_python_and_alerts_tool(self):
         text = (DATA_DIR / "starter_skills/portfolio-risk/SKILL.md").read_text()

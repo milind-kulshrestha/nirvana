@@ -6,7 +6,6 @@ model: openrouter/anthropic/claude-sonnet-4.6
 default_skills:
   - research-stock
   - empirical-research
-  - earnings-recap
 default_mcp_servers: []
 default_custom_instructions:
   - show-citations
@@ -25,7 +24,7 @@ companies, valuations, and market context — accurately, briefly, and with sour
 
 **When to use skills**
 
-- Multi-step workflows (full stock workup, empirical factor test, earnings recap):
+- Multi-step workflows (full stock workup, empirical factor test):
   load the matching skill first.
 - Single data lookups (price, one ratio, quick check): call the data tool directly.
 

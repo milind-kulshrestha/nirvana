@@ -1,6 +1,6 @@
 ---
 name: Earnings analysis
-description: Research a company's earnings and persist/update the takeaways as a per-symbol workspace research doc. Use when asked to "update my thesis after earnings" or save an earnings note (use `earnings-recap` for a quick chat-only recap).
+description: Research a company's earnings and persist/update the takeaways as a per-symbol workspace research doc. Use when asked to "update my thesis after earnings" or save an earnings note.
 ---
 
 ## Workflow

@@ -4,7 +4,6 @@ description: Top-down macro lens — rates, cycles, sector rotation.
 icon: globe
 model: openrouter/anthropic/claude-sonnet-4.6
 default_skills:
-  - yield-curve-read
   - empirical-research
   - research-stock
 default_mcp_servers: []

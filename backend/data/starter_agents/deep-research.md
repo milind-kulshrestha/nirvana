@@ -7,8 +7,6 @@ default_skills:
   - research-stock
   - empirical-research
   - earnings-analysis
-  - earnings-recap
-  - bear-case
 default_mcp_servers: []
 default_custom_instructions:
   - research-rigor

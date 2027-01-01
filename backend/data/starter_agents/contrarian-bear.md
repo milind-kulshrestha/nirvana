@@ -4,7 +4,6 @@ description: Devil's-advocate analyst that hunts the bear case.
 icon: bear
 model: openrouter/anthropic/claude-sonnet-4.6
 default_skills:
-  - bear-case
   - research-stock
 default_mcp_servers: []
 default_custom_instructions:

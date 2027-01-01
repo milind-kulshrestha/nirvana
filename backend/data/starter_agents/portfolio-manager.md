@@ -6,7 +6,6 @@ model: openrouter/anthropic/claude-sonnet-4.6
 default_skills:
   - portfolio-risk
   - alert-setup
-  - factor-screen
 default_mcp_servers: []
 default_custom_instructions:
   - show-citations

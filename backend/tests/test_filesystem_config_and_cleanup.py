@@ -233,21 +233,21 @@ def test_deep_delete_skill_cleans_agents_views_conversations_usage_and_tombstone
     from app.lib.files import views as views_lib
     from app.models.conversation import Conversation
 
-    # Seed starter skill `bear-case`
+    # Seed starter skill `research-stock`
     skills_lib.save_skill(
-        "bear-case",
-        {"name": "Bear Case", "description": "Stress test"},
-        "Challenge the bull thesis.",
+        "research-stock",
+        {"name": "Research a stock", "description": "Deep stock research"},
+        "Run a comprehensive single-name equity workup.",
     )
-    skills_lib.write_subfile("bear-case", "references/checklist.md", "# Checklist\n")
-    record_skill_usage("bear-case")
+    skills_lib.write_subfile("research-stock", "references/checklist.md", "# Checklist\n")
+    record_skill_usage("research-stock")
 
     agents_lib.save_agent(
         "analyst",
         {
             "name": "Analyst",
             "description": "Test",
-            "default_skills": ["bear-case", "other-skill"],
+            "default_skills": ["research-stock", "other-skill"],
         },
         "You are an analyst.",
     )
@@ -260,20 +260,20 @@ def test_deep_delete_skill_cleans_agents_views_conversations_usage_and_tombstone
             "workflow": {
                 "prompt": "Run weekly",
                 "agent_slug": "analyst",
-                "skill_slugs": ["bear-case"],
+                "skill_slugs": ["research-stock"],
             },
         },
     )
     conv = Conversation(
         user_id=user.id,
         agent_slug="analyst",
-        skill_slugs=["bear-case", "other-skill"],
+        skill_slugs=["research-stock", "other-skill"],
     )
     db.add(conv)
     db.commit()
 
     # Check impact preview before deleting — existing conversations are not modified
-    impact = client.get("/api/files/skills/bear-case/impact")
+    impact = client.get("/api/files/skills/research-stock/impact")
     assert impact.status_code == 200
     body = impact.json()
     assert body["is_starter"] is True
@@ -285,27 +285,27 @@ def test_deep_delete_skill_cleans_agents_views_conversations_usage_and_tombstone
     assert not any("pruned from the agent tool pool" in e for e in body["harness_effects"])
 
     # Perform deep delete
-    resp = client.delete("/api/files/skills/bear-case")
+    resp = client.delete("/api/files/skills/research-stock")
     assert resp.status_code == 204
-    assert skills_lib.get_skill("bear-case") is None
+    assert skills_lib.get_skill("research-stock") is None
 
     # Agent/view definitions stripped for future runs; existing conversation preserved
     assert agents_lib.get_agent("analyst").default_skills == ["other-skill"]
     assert views_lib.get_view("weekly").workflow["skill_slugs"] == []
     db.refresh(conv)
-    assert conv.skill_slugs == ["bear-case", "other-skill"]
+    assert conv.skill_slugs == ["research-stock", "other-skill"]
 
     # Usage telemetry pruned
     usage = json.loads((nirvana / "skills" / "_usage.json").read_text())
-    assert "bear-case" not in usage
+    assert "research-stock" not in usage
 
     # Boot seeding must NOT resurrect tombstoned starter
     seed_lib.seed_kind("skills")
-    assert skills_lib.get_skill("bear-case") is None
+    assert skills_lib.get_skill("research-stock") is None
 
     # Explicit reset-starters DOES restore it
     seed_lib.seed_all(include_deleted=True)
-    assert skills_lib.get_skill("bear-case") is not None
+    assert skills_lib.get_skill("research-stock") is not None
 
 
 def test_deep_delete_mcp_cleans_permissions_hooks_and_pending_actions(client, env_setup):

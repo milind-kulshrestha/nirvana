@@ -82,7 +82,7 @@ def test_artifact_starters_load_through_strict_validators(tmp_home):
     builder = agents.load_agent_strict("artifact-builder")
     assert "view-authoring" in builder.default_skills
 
-    for slug in ("view-authoring", "earnings-analysis", "empirical-research", "yield-curve-read", "factor-screen"):
+    for slug in ("view-authoring", "earnings-analysis", "empirical-research", "research-stock", "portfolio-risk", "alert-setup"):
         assert skills.load_strict(slug).body.strip()
 
     from app.lib.files import instructions
